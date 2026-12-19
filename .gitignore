@@ -1,0 +1,10 @@
+node_modules
+dist
+.output
+coverage
+*.log
+.DS_Store
+.env
+.env.local
+apps/api/prisma/*.db
+.turbo

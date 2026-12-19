@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  clampInt,
+  parsePeriods,
+  type IndicatorConfig,
+} from '@/features/market/lib/indicators';
+
+interface Props {
+  config: IndicatorConfig;
+  onChange: (config: IndicatorConfig) => void;
+}
+
+interface PeriodsInputProps {
+  value: number[];
+  onCommit: (periods: number[]) => void;
+}
+
+function PeriodsInput({ value, onCommit }: PeriodsInputProps) {
+  const [text, setText] = useState(value.join(','));
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setText(value.join(','));
+  }, [value]);
+
+  const commit = () => {
+    const periods = parsePeriods(text, value);
+    setText(periods.join(','));
+    onCommit(periods);
+  };
+
+  return (
+    <input
+      className="num periods"
+      value={text}
+      title="多个周期用逗号分隔"
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        commit();
+      }}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commit();
+      }}
+    />
+  );
+}
+
+interface NumberFieldProps {
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}
+
+function NumberField({ value, min, max, onChange }: NumberFieldProps) {
+  return (
+    <input
+      className="num"
+      type="number"
+      min={min}
+      max={max}
+      value={value}
+      onChange={(event) => onChange(clampInt(event.target.value, min, max, value))}
+    />
+  );
+}
+
+export function IndicatorSettings({ config, onChange }: Props) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  const update = (patch: Partial<IndicatorConfig>) =>
+    onChange({ ...config, ...patch });
+
+  return (
+    <div className="settings-wrap" ref={wrapRef}>
+      <button
+        className={`settings-btn ${open ? 'active' : ''}`}
+        onClick={() => setOpen(!open)}
+      >
+        指标设置
+      </button>
+
+      {open ? (
+        <div className="settings-panel">
+          <div className="group">
+            <div className="group-title">主图叠加</div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.ma.enabled}
+                  onChange={(event) =>
+                    update({ ma: { ...config.ma, enabled: event.target.checked } })
+                  }
+                />
+                <span>MA</span>
+              </label>
+              <span className="hint">周期</span>
+              <PeriodsInput
+                value={config.ma.periods}
+                onCommit={(periods) => update({ ma: { ...config.ma, periods } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.ema.enabled}
+                  onChange={(event) =>
+                    update({ ema: { ...config.ema, enabled: event.target.checked } })
+                  }
+                />
+                <span>EMA</span>
+              </label>
+              <span className="hint">周期</span>
+              <PeriodsInput
+                value={config.ema.periods}
+                onCommit={(periods) => update({ ema: { ...config.ema, periods } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.boll.enabled}
+                  onChange={(event) =>
+                    update({ boll: { ...config.boll, enabled: event.target.checked } })
+                  }
+                />
+                <span>BOLL</span>
+              </label>
+              <span className="hint">N</span>
+              <NumberField
+                value={config.boll.period}
+                min={2}
+                max={500}
+                onChange={(period) =>
+                  update({ boll: { ...config.boll, period } })
+                }
+              />
+              <span className="hint">倍数</span>
+              <NumberField
+                value={config.boll.mult}
+                min={1}
+                max={10}
+                onChange={(mult) => update({ boll: { ...config.boll, mult } })}
+              />
+            </div>
+          </div>
+
+          <div className="group">
+            <div className="group-title">副图</div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.volume.enabled}
+                  onChange={(event) =>
+                    update({
+                      volume: { ...config.volume, enabled: event.target.checked },
+                    })
+                  }
+                />
+                <span>成交量</span>
+              </label>
+              <span className="hint">均量</span>
+              <PeriodsInput
+                value={config.volume.maPeriods}
+                onCommit={(maPeriods) =>
+                  update({ volume: { ...config.volume, maPeriods } })
+                }
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.macd.enabled}
+                  onChange={(event) =>
+                    update({ macd: { ...config.macd, enabled: event.target.checked } })
+                  }
+                />
+                <span>MACD</span>
+              </label>
+              <NumberField
+                value={config.macd.fast}
+                min={2}
+                max={200}
+                onChange={(fast) => update({ macd: { ...config.macd, fast } })}
+              />
+              <NumberField
+                value={config.macd.slow}
+                min={3}
+                max={300}
+                onChange={(slow) => update({ macd: { ...config.macd, slow } })}
+              />
+              <NumberField
+                value={config.macd.signal}
+                min={2}
+                max={100}
+                onChange={(signal) => update({ macd: { ...config.macd, signal } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.kdj.enabled}
+                  onChange={(event) =>
+                    update({ kdj: { ...config.kdj, enabled: event.target.checked } })
+                  }
+                />
+                <span>KDJ</span>
+              </label>
+              <NumberField
+                value={config.kdj.n}
+                min={2}
+                max={200}
+                onChange={(n) => update({ kdj: { ...config.kdj, n } })}
+              />
+              <NumberField
+                value={config.kdj.k}
+                min={2}
+                max={100}
+                onChange={(k) => update({ kdj: { ...config.kdj, k } })}
+              />
+              <NumberField
+                value={config.kdj.d}
+                min={2}
+                max={100}
+                onChange={(d) => update({ kdj: { ...config.kdj, d } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.rsi.enabled}
+                  onChange={(event) =>
+                    update({ rsi: { ...config.rsi, enabled: event.target.checked } })
+                  }
+                />
+                <span>RSI</span>
+              </label>
+              <PeriodsInput
+                value={config.rsi.periods}
+                onCommit={(periods) => update({ rsi: { ...config.rsi, periods } })}
+              />
+            </div>
+          </div>
+
+          <div className="panel-foot">指标本地计算，副图开关与参数即时生效</div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

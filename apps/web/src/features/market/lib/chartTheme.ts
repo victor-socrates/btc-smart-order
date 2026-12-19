@@ -1,0 +1,257 @@
+import {
+  CandleType,
+  LineType,
+  PolygonType,
+  TooltipShowRule,
+  TooltipShowType,
+  YAxisPosition,
+  YAxisType,
+  type DeepPartial,
+  type Styles,
+} from 'klinecharts';
+
+const FONT = '-apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
+
+export type Theme = 'light' | 'dark';
+export type ColorMode = 'green-up' | 'red-up';
+
+export interface Palette {
+  chartBg: string;
+  grid: string;
+  axisText: string;
+  border: string;
+  crosshair: string;
+  tagBg: string;
+  tagText: string;
+  up: string;
+  down: string;
+  upVol: string;
+  downVol: string;
+  ema: string[];
+  ma: string[];
+  boll: string[];
+  rsi: string[];
+  macd: string[];
+  kdj: string[];
+  vol: string[];
+}
+
+const INDICATOR_COLORS = {
+  ema: ['#30d2b3', '#ffb400', '#28afe3', '#b2df8a', '#ed4a54'],
+  rsi: ['#30d2b3', '#ffb400', '#e848b9'],
+  kdj: ['#30d2b3', '#ffb400', '#e848b9'],
+  macd: ['#30d2b3', '#ffb400'],
+};
+
+/** 主题 + 涨跌配色 → 画布调色板 */
+export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
+  const light = theme === 'light';
+  // 新版 AICoin：绿涨 #26A380 / 红跌 #CF3E3E
+  const up = colorMode === 'green-up' ? '#26a380' : '#cf3e3e';
+  const down = colorMode === 'green-up' ? '#cf3e3e' : '#26a380';
+  const volUp = colorMode === 'green-up' ? '#31a853' : '#cc1313';
+  const volDown = colorMode === 'green-up' ? '#cc1313' : '#31a853';
+
+  return {
+    chartBg: light ? '#ffffff' : '#111111',
+    grid: light ? '#f2f3f5' : '#1a1b1f',
+    axisText: light ? '#8c96a3' : '#747a8a',
+    border: light ? '#e7e7e7' : '#1a1b1f',
+    crosshair: '#747a8a',
+    tagBg: '#59677b',
+    tagText: '#c4c7cc',
+    up,
+    down,
+    upVol: volUp,
+    downVol: volDown,
+    ema: INDICATOR_COLORS.ema,
+    ma: light
+      ? ['#555b66', '#c9a227', '#28afe3', '#2abb93']
+      : ['#dddddd', '#ded645', '#b2df8a', '#28afe3'],
+    boll: ['#8c96a3', '#ded645', '#8c96a3'],
+    rsi: INDICATOR_COLORS.rsi,
+    macd: INDICATOR_COLORS.macd,
+    kdj: INDICATOR_COLORS.kdj,
+    vol: light ? ['#2abb93', '#ffb400'] : ['#dddddd', '#ded645'],
+  };
+}
+
+/** AICoin 盘面样式：实心蜡烛、1px 网格、虚线十字光标、无浮动 tooltip */
+export function createChartStyles(
+  theme: Theme,
+  colorMode: ColorMode,
+): DeepPartial<Styles> {
+  const palette = createPalette(theme, colorMode);
+
+  const axisText = {
+    color: palette.axisText,
+    size: 12,
+    family: FONT,
+    weight: 'normal',
+    marginStart: 6,
+    marginEnd: 6,
+  };
+
+  const crosshairTag = {
+    show: true,
+    style: PolygonType.Fill,
+    color: '#ffffff',
+    size: 12,
+    family: FONT,
+    weight: 'normal',
+    borderStyle: LineType.Solid,
+    borderSize: 0,
+    borderColor: 'transparent',
+    borderRadius: 2,
+    backgroundColor: palette.tagBg,
+    paddingLeft: 4,
+    paddingRight: 4,
+    paddingTop: 2,
+    paddingBottom: 2,
+  };
+
+  return {
+    grid: {
+      show: true,
+      horizontal: {
+        show: true,
+        color: palette.grid,
+        size: 1,
+        style: LineType.Solid,
+        dashedValue: [1, 1],
+      },
+      vertical: {
+        show: true,
+        color: palette.grid,
+        size: 1,
+        style: LineType.Solid,
+        dashedValue: [1, 1],
+      },
+    },
+    candle: {
+      type: CandleType.CandleSolid,
+      bar: {
+        upColor: palette.up,
+        downColor: palette.down,
+        noChangeColor: palette.axisText,
+        upBorderColor: palette.up,
+        downBorderColor: palette.down,
+        noChangeBorderColor: palette.axisText,
+        upWickColor: palette.up,
+        downWickColor: palette.down,
+        noChangeWickColor: palette.axisText,
+      },
+      priceMark: {
+        show: true,
+        high: {
+          show: true,
+          color: palette.axisText,
+          textOffset: 6,
+          textSize: 11,
+          textFamily: FONT,
+          textWeight: 'normal',
+        },
+        low: {
+          show: true,
+          color: palette.axisText,
+          textOffset: 6,
+          textSize: 11,
+          textFamily: FONT,
+          textWeight: 'normal',
+        },
+        last: {
+          show: true,
+          upColor: palette.up,
+          downColor: palette.down,
+          noChangeColor: palette.axisText,
+          line: { show: true, style: LineType.Dashed, dashedValue: [4, 6], size: 1 },
+          // 当前价标签改由外层 DOM 绘制（带收盘倒计时），这里只保留虚线
+          text: { show: false },
+        },
+      },
+      tooltip: {
+        showRule: TooltipShowRule.None,
+        showType: TooltipShowType.Standard,
+        icons: [],
+      },
+    },
+    indicator: {
+      ohlc: {
+        upColor: palette.up,
+        downColor: palette.down,
+        noChangeColor: palette.axisText,
+      },
+      bars: [
+        {
+          upColor: palette.upVol,
+          downColor: palette.downVol,
+          noChangeColor: palette.axisText,
+        },
+      ],
+      lines: [
+        {
+          color: palette.ema[0],
+          size: 1.5,
+          style: LineType.Solid,
+          smooth: false,
+          dashedValue: [2, 2],
+        },
+      ],
+      lastValueMark: { show: false },
+      tooltip: {
+        showRule: TooltipShowRule.None,
+        showType: TooltipShowType.Standard,
+        icons: [],
+      },
+    },
+    xAxis: {
+      show: true,
+      size: 22,
+      axisLine: { show: false, color: palette.border, size: 1 },
+      tickLine: { show: false, color: palette.border, size: 1, length: 3 },
+      tickText: axisText,
+    },
+    yAxis: {
+      show: true,
+      size: 60,
+      position: YAxisPosition.Right,
+      type: YAxisType.Normal,
+      inside: false,
+      reverse: false,
+      axisLine: { show: true, color: palette.border, size: 1 },
+      tickLine: { show: false, color: palette.border, size: 1, length: 3 },
+      tickText: axisText,
+    },
+    separator: {
+      size: 1,
+      color: palette.border,
+      fill: true,
+      activeBackgroundColor: palette.grid,
+    },
+    crosshair: {
+      show: true,
+      horizontal: {
+        show: true,
+        line: {
+          show: true,
+          style: LineType.Dashed,
+          dashedValue: [4, 6],
+          size: 1,
+          color: palette.crosshair,
+        },
+        text: crosshairTag,
+      },
+      vertical: {
+        show: true,
+        line: {
+          show: true,
+          style: LineType.Dashed,
+          dashedValue: [4, 6],
+          size: 1,
+          color: palette.crosshair,
+        },
+        text: crosshairTag,
+      },
+    },
+  };
+}

@@ -1,0 +1,19 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// 自选盘面：为后续「多标的 / 多周期」监控与提醒预留的持久化模型
+model MarketWatch {
+  id        String   @id @default(uuid())
+  symbol    String
+  timeframe String   @default("1h")
+  createdAt DateTime @default(now())
+
+  @@unique([symbol, timeframe])
+  @@map("market_watches")
+}

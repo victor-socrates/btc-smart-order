@@ -1,0 +1,17 @@
+{
+  "name": "btc-smart-order",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:api": "pnpm --filter @btc-smart-order/api dev",
+    "dev:web": "pnpm --filter @btc-smart-order/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "fmt": "pnpm --filter @btc-smart-order/web fmt",
+    "db:generate": "pnpm --filter @btc-smart-order/api prisma:generate",
+    "db:migrate": "pnpm --filter @btc-smart-order/api prisma:migrate"
+  }
+}
