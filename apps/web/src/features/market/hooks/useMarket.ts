@@ -65,9 +65,13 @@ export function useMarket() {
 
   // 实时推送：服务端 SSE 转发交易所逐笔成交与 24h 行情
   useEffect(() => {
-    const stream = new EventSource('/api/market/stream');
+    let stream: EventSource | null = null;
+    let lastMessageAt = Date.now();
 
-    const onOpen = () => setConnState('live');
+    const onOpen = () => {
+      lastMessageAt = Date.now();
+      setConnState('live');
+    };
     const onError = () => setConnState('reconnecting');
 
     const onState = (event: MessageEvent) => {
@@ -75,10 +79,12 @@ export function useMarket() {
     };
 
     const onTicker = (event: MessageEvent) => {
+      lastMessageAt = Date.now();
       setLiveTicker(JSON.parse(event.data as string) as Ticker);
     };
 
     const onTrade = (event: MessageEvent) => {
+      lastMessageAt = Date.now();
       const trade = JSON.parse(event.data as string) as StreamTrade;
       const current = timeframeRef.current;
 
@@ -118,22 +124,51 @@ export function useMarket() {
       });
     };
 
-    stream.addEventListener('open', onOpen);
-    stream.addEventListener('error', onError);
-    stream.addEventListener('state', onState);
-    stream.addEventListener('ticker', onTicker);
-    stream.addEventListener('trade', onTrade);
+    const onHeartbeat = () => {
+      lastMessageAt = Date.now();
+    };
+
+    const attach = () => {
+      const source = new EventSource('/api/market/stream');
+      stream = source;
+      source.addEventListener('open', onOpen);
+      source.addEventListener('error', onError);
+      source.addEventListener('state', onState);
+      source.addEventListener('ticker', onTicker);
+      source.addEventListener('trade', onTrade);
+      source.addEventListener('heartbeat', onHeartbeat);
+    };
+
+    const detach = () => {
+      const current = stream;
+      if (!current) return;
+      current.removeEventListener('open', onOpen);
+      current.removeEventListener('error', onError);
+      current.removeEventListener('state', onState);
+      current.removeEventListener('ticker', onTicker);
+      current.removeEventListener('trade', onTrade);
+      current.removeEventListener('heartbeat', onHeartbeat);
+      current.close();
+      stream = null;
+    };
+
+    attach();
+
+    // EventSource 在 TCP 半开时不会触发 error，会一直停在 open 状态收不到数据；
+    // 服务端每 15s 发一次心跳，超过 45s 完全没有消息就强制重建连接
+    const watchdog = window.setInterval(() => {
+      if (Date.now() - lastMessageAt < 45_000) return;
+      detach();
+      lastMessageAt = Date.now();
+      setConnState('reconnecting');
+      attach();
+    }, 10_000);
 
     return () => {
-      stream.removeEventListener('open', onOpen);
-      stream.removeEventListener('error', onError);
-      stream.removeEventListener('state', onState);
-      stream.removeEventListener('ticker', onTicker);
-      stream.removeEventListener('trade', onTrade);
-      stream.close();
+      window.clearInterval(watchdog);
+      detach();
     };
   }, []);
-
   const setTimeframe = useCallback((next: Timeframe) => {
     if (timeframeRef.current === next) return;
     timeframeRef.current = next;

@@ -36,6 +36,8 @@ export function MarketView() {
   }, [theme, colorMode]);
 
   const showLoadingCover = market.loading && market.candles.length === 0;
+  /** 当前视图所属的一级分类：一级选中态与二级行的显隐都由它决定 */
+  const activeGroup = groupOfView(view);
 
   // 盘面与情绪页用用户自己的选择；策略页用该策略实际计算的指标组合
   const displayConfig =
@@ -76,7 +78,7 @@ export function MarketView() {
 
       <nav className="view-tabs" role="tablist" aria-label="视图分类">
         {VIEW_GROUPS.map((group) => {
-          const active = group.id === groupOfView(view).id;
+          const active = group.id === activeGroup.id;
           return (
             <button
               key={group.id}
@@ -97,9 +99,10 @@ export function MarketView() {
         })}
       </nav>
 
-      {groupOfView(view).id === 'chart' ? null : (
+      {/* 只有一项的分类（通道/形态/量价/情绪）直接进那一页，不占第二行 */}
+      {activeGroup.views.length > 1 ? (
         <nav className="view-subtabs" role="tablist" aria-label="当前分类下的策略">
-          {groupOfView(view).views.map((id) => {
+          {activeGroup.views.map((id) => {
             const tab = VIEW_TABS.find((item) => item.id === id);
             if (!tab) return null;
             return (
@@ -121,7 +124,7 @@ export function MarketView() {
             );
           })}
         </nav>
-      )}
+      ) : null}
 
       <main className={`chart-area ${view === 'chart' ? '' : 'scroll'}`}>
         {view === 'chart' ? (

@@ -14,6 +14,10 @@ interface TickerRow {
 }
 
 const HEARTBEAT_MS = 20_000;
+/** 入站静默超过这个时长就认为连接已半开，主动断开重连 */
+const IDLE_TIMEOUT_MS = 60_000;
+/** 看门狗检查间隔 */
+const WATCHDOG_MS = 15_000;
 
 /**
  * 服务端持有交易所 WebSocket，把逐笔成交与 24h 行情通过 SSE 转发给浏览器。
@@ -25,10 +29,16 @@ export class MarketStreamService implements OnModuleDestroy {
   private readonly clients = new Set<(event: MarketStreamEvent) => void>();
 
   private socket: WebSocket | null = null;
-  private heartbeat: NodeJS.Timeout | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private attempt = 0;
   private connecting = false;
+  /** 最近一次收到交易所消息的时间，看门狗用它判断半开连接 */
+  private lastInboundAt = 0;
+  /** 每个 socket 自己的心跳与看门狗，避免旧连接迟到的 close 清掉新连接的心跳 */
+  private readonly timers = new Map<
+    WebSocket,
+    { heartbeat: NodeJS.Timeout; watchdog: NodeJS.Timeout }
+  >();
 
   constructor(private readonly market: MarketService) {}
 
@@ -70,6 +80,7 @@ export class MarketStreamService implements OnModuleDestroy {
 
       socket.on('open', () => {
         this.attempt = 0;
+        this.lastInboundAt = Date.now();
         this.broadcast({ type: 'state', data: 'live' });
         socket.send(
           JSON.stringify({
@@ -80,20 +91,44 @@ export class MarketStreamService implements OnModuleDestroy {
             ],
           }),
         );
-        this.heartbeat = setInterval(() => {
+        const heartbeat = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) socket.send('ping');
         }, HEARTBEAT_MS);
+        // 看门狗：交易所已半开（没有 close 事件）时，超过 60s 没有入站数据就主动断开
+        const watchdog = setInterval(() => {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          const idle = Date.now() - (this.lastInboundAt || Date.now());
+          if (idle < IDLE_TIMEOUT_MS) return;
+          this.logger.warn(
+            `行情 WebSocket 已 ${Math.round(idle / 1000)}s 没有入站数据，判定连接失效并重连`,
+          );
+          socket.terminate();
+        }, WATCHDOG_MS);
+        this.timers.set(socket, { heartbeat, watchdog });
       });
 
       socket.on('message', (raw) => {
-        this.handleMessage(String(raw), contractValue);
+        const text = String(raw);
+        this.lastInboundAt = Date.now();
+        // OKX 服务端会发文本 ping，必须回 pong，否则会被判为心跳超时断开
+        if (text === 'ping') {
+          if (socket.readyState === WebSocket.OPEN) socket.send('pong');
+          return;
+        }
+        if (text === 'pong') return;
+        this.handleMessage(text, contractValue);
       });
 
       socket.on('error', (error) => {
         this.logger.warn(`行情 WebSocket 异常：${error.message}`);
       });
 
-      socket.on('close', () => {
+      socket.on('close', (code, reason) => {
+        if (code !== 1000) {
+          this.logger.warn(
+            `行情 WebSocket 断开：code=${code} reason=${String(reason) || '-'}`,
+          );
+        }
         this.clearSocket(socket);
         this.scheduleReconnect();
       });
@@ -173,11 +208,16 @@ export class MarketStreamService implements OnModuleDestroy {
   }
 
   private clearSocket(socket: WebSocket) {
-    if (this.heartbeat) {
-      clearInterval(this.heartbeat);
-      this.heartbeat = null;
+    // 只清这个 socket 自己的定时器：旧连接迟到的 close 不能打断新连接的心跳
+    const owned = this.timers.get(socket);
+    if (owned) {
+      clearInterval(owned.heartbeat);
+      clearInterval(owned.watchdog);
+      this.timers.delete(socket);
     }
-    if (this.socket === socket) this.socket = null;
+    if (this.socket === socket) {
+      this.socket = null;
+    }
   }
 
   private teardown() {

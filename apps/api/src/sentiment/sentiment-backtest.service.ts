@@ -81,6 +81,8 @@ export interface SentimentBacktestResult {
   generatedAt: number;
   levels: LevelAnalysis | null;
   strategies: Record<SentimentStrategyId, SentimentStrategyResult>;
+  /** 综合策略：S1–S4 投票组合的组合搜索结果 */
+  combo: ComboResult;
   sources: SentimentSourceCoverage[];
   degraded: string[];
 }
@@ -115,6 +117,187 @@ const EVENT_MAX_BARS = 96;
 /** 事件策略的止损 / 止盈（ATR 倍数） */
 const EVENT_STOP_ATR = 1.5;
 const EVENT_TAKE_ATR = 3;
+
+/** 综合策略：S3 资金费率事件在 15m 上的有效期（8 小时 = 一个结算周期） */
+const S3_VOTE_BARS = 32;
+/** 综合策略：S4 多空比事件在 15m 上的有效期（1 天） */
+const S4_VOTE_BARS = 96;
+/** 综合策略统一口径，便于横向比较 */
+const COMBO_STOP_ATR = 1.5;
+const COMBO_TAKE_ATR = 3;
+const COMBO_MAX_BARS = 24;
+/** 少于 30 笔不参与排名 */
+const COMBO_MIN_TRADES = 30;
+/** 前 70% 选规则、后 30% 验证 */
+const COMBO_TRAIN_RATIO = 0.7;
+
+type Vote = -1 | 0 | 1;
+
+interface ComboVotes {
+  s1: Int8Array;
+  s2: Int8Array;
+  s3: Int8Array;
+  s4: Int8Array;
+}
+
+export interface ComboSegmentStats {
+  from: number | null;
+  to: number | null;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  profitFactor: number;
+  netPnl: number;
+  balance: number;
+  maxDrawdown: number;
+}
+
+export interface ComboCandidate {
+  id: string;
+  label: string;
+  /** 规则的文字描述，直接展示在页面上 */
+  rule: string;
+  /** 用到的子信号，例如 S1、S2 */
+  signals: string[];
+  /** 训练段是否够 30 笔，不够不参与排名 */
+  eligible: boolean;
+  train: ComboSegmentStats;
+  validate: ComboSegmentStats;
+  /** 训练段好看但验证段亏钱 */
+  overfitRisk: boolean;
+}
+
+export interface ComboResult {
+  params: {
+    stopAtr: number;
+    takeAtr: number;
+    maxBars: number;
+    trainRatio: number;
+    minTrades: number;
+    s3VoteBars: number;
+    s4VoteBars: number;
+  };
+  segments: {
+    train: { from: number; to: number; bars: number };
+    validate: { from: number; to: number; bars: number };
+  };
+  /** 各子信号非零投票的占比，用来判断某个信号是否几乎不发声 */
+  voteShare: Record<'s1' | 's2' | 's3' | 's4', number>;
+  candidates: ComboCandidate[];
+  /** 训练段最优且合格的候选；没有合格候选时为 null */
+  bestId: string | null;
+  /** 验证段是否至少有一个候选赚钱 */
+  usable: boolean;
+  note: string;
+}
+
+type VoteKey = keyof ComboVotes;
+
+interface ComboRule {
+  id: string;
+  label: string;
+  /** 展示在页面上的规则文案 */
+  text: string;
+  signals: string[];
+  decide: (votes: ComboVotes, index: number) => Vote;
+}
+
+const voteOf = (sum: number, threshold: number): Vote =>
+  sum >= threshold ? 1 : sum <= -threshold ? -1 : 0;
+
+const sumVotes = (votes: ComboVotes, index: number): number =>
+  votes.s1[index] + votes.s2[index] + votes.s3[index] + votes.s4[index];
+
+/** a、b 两票同时同向才算数 */
+const bothSame = (a: VoteKey, b: VoteKey) => (votes: ComboVotes, index: number): Vote => {
+  const left = votes[a][index] as Vote;
+  const right = votes[b][index] as Vote;
+  return left !== 0 && left === right ? left : 0;
+};
+
+/** 任一票有方向就跟随；两票方向相反视为冲突，不进场的 */
+const eitherSide = (a: VoteKey, b: VoteKey) => (votes: ComboVotes, index: number): Vote => {
+  const left = votes[a][index] as Vote;
+  const right = votes[b][index] as Vote;
+  if (left && right) return left === right ? left : 0;
+  return (left || right) as Vote;
+};
+
+const PAIRS: [VoteKey, VoteKey, string][] = [
+  ['s1', 's2', 'S1 & S2'],
+  ['s1', 's3', 'S1 & S3'],
+  ['s1', 's4', 'S1 & S4'],
+  ['s2', 's3', 'S2 & S3'],
+  ['s2', 's4', 'S2 & S4'],
+  ['s3', 's4', 'S3 & S4'],
+];
+
+const COMBO_RULES: ComboRule[] = [
+  {
+    id: 'k2',
+    label: '2-of-4 多数票',
+    text: '四票求和，≥ +2 做多、≤ −2 做空（至少两票同向）',
+    signals: ['S1', 'S2', 'S3', 'S4'],
+    decide: (votes, index) => voteOf(sumVotes(votes, index), 2),
+  },
+  {
+    id: 'k3',
+    label: '3-of-4 多数票',
+    text: '四票求和，≥ +3 做多、≤ −3 做空（至少三票同向）',
+    signals: ['S1', 'S2', 'S3', 'S4'],
+    decide: (votes, index) => voteOf(sumVotes(votes, index), 3),
+  },
+  {
+    id: 'k4',
+    label: '4-of-4 一致票',
+    text: '四票求和，≥ +4 做多、≤ −4 做空（四票完全同向）',
+    signals: ['S1', 'S2', 'S3', 'S4'],
+    decide: (votes, index) => voteOf(sumVotes(votes, index), 4),
+  },
+  {
+    id: 'w2111',
+    label: '带权投票 S1×2',
+    text: 'S1 权重 2、S2/S3/S4 权重 1，加权和 ≥ +2 做多、≤ −2 做空',
+    signals: ['S1', 'S2', 'S3', 'S4'],
+    decide: (votes, index) =>
+      voteOf(
+        votes.s1[index] * 2 +
+          votes.s2[index] +
+          votes.s3[index] +
+          votes.s4[index],
+        2,
+      ),
+  },
+  {
+    id: 'w1122',
+    label: '带权投票 S3/S4×2',
+    text: 'S3、S4 权重 2，S1、S2 权重 1，加权和 ≥ +2 做多、≤ −2 做空',
+    signals: ['S1', 'S2', 'S3', 'S4'],
+    decide: (votes, index) =>
+      voteOf(
+        votes.s1[index] +
+          votes.s2[index] +
+          votes.s3[index] * 2 +
+          votes.s4[index] * 2,
+        2,
+      ),
+  },
+  ...PAIRS.map<ComboRule>(([a, b, name]) => ({
+    id: `and-${a}-${b}`,
+    label: `${name} 同时成立`,
+    text: `${name} 两票同时同向才进场（AND）`,
+    signals: [name],
+    decide: bothSame(a, b),
+  })),
+  ...PAIRS.map<ComboRule>(([a, b, name]) => ({
+    id: `or-${a}-${b}`,
+    label: `${name} 任一成立`,
+    text: `${name} 任一票有方向就跟随，两票方向相反时放弃（OR）`,
+    signals: [name],
+    decide: eitherSide(a, b),
+  })),
+];
 
 const STRATEGY_META: Record<
   SentimentStrategyId,
@@ -348,6 +531,18 @@ export class SentimentBacktestService {
     const s3Cursor = { index: 0 };
     const s4Cursor = { index: 0 };
 
+    // 综合策略用的逐根投票：S1/S2 当根有效，S3/S4 按事件后续有效期延续
+    const votes: ComboVotes = {
+      s1: new Int8Array(candles.length),
+      s2: new Int8Array(candles.length),
+      s3: new Int8Array(candles.length),
+      s4: new Int8Array(candles.length),
+    };
+    let s3Sign: Vote = 0;
+    let s4Sign: Vote = 0;
+    let s3Until = -1;
+    let s4Until = -1;
+
     let analysis: LevelAnalysis | null = null;
     let analysisAt = -Infinity;
 
@@ -414,7 +609,23 @@ export class SentimentBacktestService {
         bar,
         ratioEvent ? this.toEventCandidate(ratioEvent, bar, atrValue) : null,
       );
+
+      // 投票：S1/S2 只看当根有无信号，S3/S4 事件后在有效期内保持方向
+      if (reversion) votes.s1[i] = reversion.signal.side === 'long' ? 1 : -1;
+      if (breakout) votes.s2[i] = breakout.signal.side === 'long' ? 1 : -1;
+      if (fundingEvent) {
+        s3Sign = fundingEvent.side === 'long' ? 1 : -1;
+        s3Until = i + S3_VOTE_BARS;
+      }
+      if (ratioEvent) {
+        s4Sign = ratioEvent.side === 'long' ? 1 : -1;
+        s4Until = i + S4_VOTE_BARS;
+      }
+      if (i <= s3Until) votes.s3[i] = s3Sign;
+      if (i <= s4Until) votes.s4[i] = s4Sign;
     }
+
+    const combo = this.runCombo(candles, atrSeries, votes);
 
     const baseTs = candles[MIN_INDEX]?.timestamp ?? candles[0].timestamp;
 
@@ -461,8 +672,161 @@ export class SentimentBacktestService {
           this.ratioCoverage(metrics),
         ),
       },
+      combo,
       sources: this.toSources(metrics),
       degraded: metrics.degraded,
+    };
+  }
+
+  /**
+   * 综合策略：把 S1–S4 的逐根投票按候选规则组合，
+   * 前 70% 选规则、后 30% 验证，两段成绩都返回。
+   */
+  private runCombo(
+    candles: Candle[],
+    atrSeries: number[],
+    votes: ComboVotes,
+  ): ComboResult {
+    const start = MIN_INDEX;
+    const splitIndex = Math.max(
+      start + 1,
+      Math.floor(start + (candles.length - start) * COMBO_TRAIN_RATIO),
+    );
+    const splitTs = candles[Math.min(splitIndex, candles.length - 1)].timestamp;
+
+    const candidates = COMBO_RULES.map((rule) =>
+      this.runComboRule(rule, candles, atrSeries, votes, start, splitTs),
+    );
+
+    const eligible = candidates.filter((candidate) => candidate.eligible);
+    const ranked = [...eligible].sort((a, b) => b.train.netPnl - a.train.netPnl);
+    const bestId = ranked.length ? ranked[0].id : null;
+    const usable = candidates.some((candidate) => candidate.validate.netPnl > 0);
+
+    const span = Math.max(1, candles.length - start);
+    const count = (series: Int8Array) => {
+      let total = 0;
+      for (let i = start; i < candles.length; i += 1) {
+        if (series[i] !== 0) total += 1;
+      }
+      return total / span;
+    };
+
+    return {
+      params: {
+        stopAtr: COMBO_STOP_ATR,
+        takeAtr: COMBO_TAKE_ATR,
+        maxBars: COMBO_MAX_BARS,
+        trainRatio: COMBO_TRAIN_RATIO,
+        minTrades: COMBO_MIN_TRADES,
+        s3VoteBars: S3_VOTE_BARS,
+        s4VoteBars: S4_VOTE_BARS,
+      },
+      segments: {
+        train: {
+          from: candles[start].timestamp,
+          to: splitTs - BAR_MS,
+          bars: splitIndex - start,
+        },
+        validate: {
+          from: splitTs,
+          to: candles[candles.length - 1].timestamp,
+          bars: candles.length - splitIndex,
+        },
+      },
+      voteShare: {
+        s1: count(votes.s1),
+        s2: count(votes.s2),
+        s3: count(votes.s3),
+        s4: count(votes.s4),
+      },
+      candidates,
+      bestId,
+      usable,
+      note: usable
+        ? '验证段至少有一个候选赚钱；结论以验证段为准，训练段只用于挑选规则。'
+        : '所有候选在验证段都是负收益，没有可用的综合策略；训练段最好成绩不能当作结论。',
+    };
+  }
+
+  private runComboRule(
+    rule: ComboRule,
+    candles: Candle[],
+    atrSeries: number[],
+    votes: ComboVotes,
+    start: number,
+    splitTs: number,
+  ): ComboCandidate {
+    const runner = new Runner(COMBO_MAX_BARS);
+    for (let i = start; i < candles.length; i += 1) {
+      const atrValue = atrSeries[i];
+      const side: Vote =
+        Number.isFinite(atrValue) && atrValue > 0 ? rule.decide(votes, i) : 0;
+      runner.step(
+        candles[i],
+        side === 0
+          ? null
+          : this.toComboCandidate(
+              rule,
+              side === 1 ? 'long' : 'short',
+              candles[i],
+              atrValue,
+            ),
+      );
+    }
+
+    const { trades } = runner.result();
+    const train = comboStats(trades.filter((trade) => trade.entryTs < splitTs));
+    const validate = comboStats(trades.filter((trade) => trade.entryTs >= splitTs));
+
+    return {
+      id: rule.id,
+      label: rule.label,
+      rule: rule.text,
+      signals: rule.signals,
+      eligible: train.trades >= COMBO_MIN_TRADES,
+      train,
+      validate,
+      overfitRisk: train.netPnl > 0 && validate.netPnl <= 0,
+    };
+  }
+
+  private toComboCandidate(
+    rule: ComboRule,
+    side: 'long' | 'short',
+    bar: Candle,
+    atrValue: number,
+  ): Candidate {
+    const entry = bar.close;
+    const stopLoss =
+      side === 'long'
+        ? entry - atrValue * COMBO_STOP_ATR
+        : entry + atrValue * COMBO_STOP_ATR;
+    const takeProfit =
+      side === 'long'
+        ? entry + atrValue * COMBO_TAKE_ATR
+        : entry - atrValue * COMBO_TAKE_ATR;
+
+    return {
+      signal: {
+        side,
+        score: 1,
+        total: 1,
+        hits: [
+          {
+            key: `combo-${rule.id}`,
+            label: `${rule.label} → ${side === 'long' ? '做多' : '做空'}`,
+            family: '量能',
+          },
+        ],
+        atr: atrValue,
+        stopLoss,
+        takeProfit,
+      },
+      notes: [
+        `${rule.text}`,
+        `止损 ${COMBO_STOP_ATR} ATR / 止盈 ${COMBO_TAKE_ATR} ATR / 超时 ${COMBO_MAX_BARS} 根`,
+      ],
     };
   }
 
@@ -918,9 +1282,49 @@ export class SentimentBacktestService {
   }
 }
 
+/** 单段（训练 / 验证）的统计：胜率、盈亏比、净值、最大回撤都在这里算 */
+function comboStats(trades: SentimentTrade[]): ComboSegmentStats {
+  const startBalance = 10_000;
+  let balance = startBalance;
+  let peak = startBalance;
+  let maxDrawdown = 0;
+  let wins = 0;
+  let losses = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
+
+  trades.forEach((trade) => {
+    balance += trade.pnl;
+    if (trade.pnl >= 0) {
+      wins += 1;
+      grossProfit += trade.pnl;
+    } else {
+      losses += 1;
+      grossLoss += -trade.pnl;
+    }
+    peak = Math.max(peak, balance);
+    if (peak > 0) {
+      maxDrawdown = Math.max(maxDrawdown, ((peak - balance) / peak) * 100);
+    }
+  });
+
+  return {
+    from: trades.length ? trades[0].entryTs : null,
+    to: trades.length ? trades[trades.length - 1].exitTs : null,
+    trades: trades.length,
+    wins,
+    losses,
+    winRate: trades.length ? (wins / trades.length) * 100 : 0,
+    profitFactor:
+      grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 99 : 0,
+    netPnl: balance - startBalance,
+    balance,
+    maxDrawdown,
+  };
+}
+
 /** 小于 value 的样本占比，0–1 */
-function percentileRank(values: number[], value: number): number {
-  if (!values.length) return Number.NaN;
+function percentileRank(values: number[], value: number): number {  if (!values.length) return Number.NaN;
   let below = 0;
   for (const item of values) {
     if (item < value) below += 1;

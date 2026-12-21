@@ -100,6 +100,52 @@ export interface SentimentSourceCoverage {
   note: string;
 }
 
+export interface ComboSegmentStats {
+  from: number | null;
+  to: number | null;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  profitFactor: number;
+  netPnl: number;
+  balance: number;
+  maxDrawdown: number;
+}
+
+export interface ComboCandidate {
+  id: string;
+  label: string;
+  rule: string;
+  signals: string[];
+  /** 训练段够 30 笔才参与排名 */
+  eligible: boolean;
+  train: ComboSegmentStats;
+  validate: ComboSegmentStats;
+  overfitRisk: boolean;
+}
+
+export interface ComboResult {
+  params: {
+    stopAtr: number;
+    takeAtr: number;
+    maxBars: number;
+    trainRatio: number;
+    minTrades: number;
+    s3VoteBars: number;
+    s4VoteBars: number;
+  };
+  segments: {
+    train: { from: number; to: number; bars: number };
+    validate: { from: number; to: number; bars: number };
+  };
+  voteShare: Record<'s1' | 's2' | 's3' | 's4', number>;
+  candidates: ComboCandidate[];
+  bestId: string | null;
+  usable: boolean;
+  note: string;
+}
+
 export interface SentimentBacktestResult {
   days: number;
   timeframe: '15m';
@@ -110,6 +156,7 @@ export interface SentimentBacktestResult {
   generatedAt: number;
   levels: LevelAnalysis | null;
   strategies: Record<SentimentStrategyId, SentimentStrategyResult>;
+  combo: ComboResult;
   sources: SentimentSourceCoverage[];
   degraded: string[];
 }

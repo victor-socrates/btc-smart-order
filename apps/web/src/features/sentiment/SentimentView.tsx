@@ -10,6 +10,9 @@ import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import type { Candle, Timeframe } from '@/types/market';
 import type {
+  ComboCandidate,
+  ComboResult,
+  ComboSegmentStats,
   PaperStats,
   SentimentStrategyId,
   SentimentTrade,
@@ -41,19 +44,41 @@ const SOURCE_LABEL = {
   'value-area': '价值区',
 } as const;
 
-const STRATEGY_ORDER: SentimentStrategyId[] = ['S1', 'S2', 'S3', 'S4'];
-const STRATEGY_SHORT: Record<SentimentStrategyId, string> = {
+/** 情绪页的策略页签：S1–S4 加一个把四者投票合成的「综合」 */
+type StrategyTab = SentimentStrategyId | 'COMBO';
+
+const STRATEGY_ORDER: StrategyTab[] = ['S1', 'S2', 'S3', 'S4', 'COMBO'];
+const STRATEGY_SHORT: Record<StrategyTab, string> = {
   S1: 'S1 撑压回归',
   S2: 'S2 撑压突破',
   S3: 'S3 资金费率',
   S4: 'S4 多空比',
+  COMBO: '综合',
 };
-const STRATEGY_COLOR: Record<SentimentStrategyId, string> = {
+const STRATEGY_COLOR: Record<StrategyTab, string> = {
   S1: '#4a9eff',
   S2: '#f0a020',
   S3: '#a06bff',
   S4: '#26a380',
+  COMBO: '#ded645',
 };
+
+/** 综合策略的规则说明：与后端 COMBO_RULES、投票有效期常量逐条对应 */
+const COMBO_RULES = [
+  '把 S1–S4 在同一根 15m K 线上各压成 -1 / 0 / +1 三态投票',
+  'S1/S2：当根出现撑压回归或突破信号即为 ±1，不额外加 ADX 过滤，由组合规则自己决定方向',
+  'S3：资金费率事件触发的方向在之后 32 根（8 小时）内保持有效',
+  'S4：多空比事件触发的方向在之后 96 根（1 天）内保持有效',
+  '候选规则：2/3/4-of-4 多数票、两组带权投票（S1×2、S3&S4×2）、6 组 AND 两两组合、6 组 OR 两两组合，共 17 种',
+  '前 70% 数据用于挑选规则，后 30% 用于验证；训练段不足 30 笔的候选不参与排名',
+];
+
+const COMBO_EXITS = [
+  '止损：入场收盘价 ∓ 1.5×ATR(14)',
+  '止盈：入场收盘价 ± 3×ATR(14)',
+  '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
+  '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
+];
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -217,8 +242,176 @@ function TradeRows({ trades }: { trades: SentimentTrade[] }) {
   );
 }
 
-export function SentimentView({
-  candles,
+/** 训练段 / 验证段的成绩对照，列固定，行按指标排 */
+function ComboCompare({
+  train,
+  validate,
+}: {
+  train: ComboSegmentStats;
+  validate: ComboSegmentStats;
+}) {
+  const rows: {
+    label: string;
+    pick: (stats: ComboSegmentStats) => string;
+    tone?: (stats: ComboSegmentStats) => 'up' | 'down' | '';
+  }[] = [
+    { label: '成交笔数', pick: (stats) => `${stats.trades}` },
+    {
+      label: '胜率',
+      pick: (stats) => `${fixed(stats.winRate, 1)}%`,
+    },
+    { label: '盈亏比', pick: (stats) => fixed(stats.profitFactor, 2) },
+    {
+      label: '累计盈亏',
+      pick: (stats) => fixedSigned(stats.netPnl, 2),
+      tone: (stats) => (stats.netPnl >= 0 ? 'up' : 'down'),
+    },
+    {
+      label: '期末净值',
+      pick: (stats) => fixed(stats.balance, 2),
+      tone: (stats) => (stats.balance >= 10_000 ? 'up' : 'down'),
+    },
+    { label: '最大回撤', pick: (stats) => `${fixed(stats.maxDrawdown, 2)}%` },
+    {
+      label: '区间',
+      pick: (stats) =>
+        stats.from === null
+          ? '无成交'
+          : `${dayOf(stats.from)} → ${dayOf(stats.to)}`,
+    },
+  ];
+
+  return (
+    <table className="trades-table">
+      <thead>
+        <tr>
+          <th>指标</th>
+          <th>训练段（前 70%，用于选规则）</th>
+          <th>验证段（后 30%，用于判断）</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.label}>
+            <td>{row.label}</td>
+            <td className={row.tone?.(train) ?? ''}>{row.pick(train)}</td>
+            <td className={row.tone?.(validate) ?? ''}>{row.pick(validate)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ComboPanel({
+  combo,
+  selected,
+  onSelect,
+}: {
+  combo: ComboResult;
+  selected: ComboCandidate | null;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <>
+      <p className={`chart-hint ${combo.usable ? '' : 'down'}`}>
+        {combo.usable ? '结论：' : '结论（无可用组合）：'}
+        {combo.note}
+        {combo.bestId
+          ? ` 训练段排名第一的是 ${combo.candidates.find((item) => item.id === combo.bestId)?.label ?? combo.bestId}。`
+          : ' 没有任何候选在训练段达到 30 笔。'}
+      </p>
+
+      <section className="panel-block">
+        <h3>组合参数</h3>
+        <p className="chart-hint">
+          止损 {combo.params.stopAtr} ATR · 止盈 {combo.params.takeAtr} ATR · 超时{' '}
+          {combo.params.maxBars} 根 15m；训练/验证切分{' '}
+          {Math.round(combo.params.trainRatio * 100)}% /{' '}
+          {Math.round((1 - combo.params.trainRatio) * 100)}%，最少 {combo.params.minTrades}{' '}
+          笔才排名；S3 投票延续 {combo.params.s3VoteBars} 根（8 小时）、S4 延续{' '}
+          {combo.params.s4VoteBars} 根（1 天）。
+        </p>
+        <p className="chart-hint">
+          训练段 {dayOf(combo.segments.train.from)} → {dayOf(combo.segments.train.to)}（
+          {combo.segments.train.bars} 根）· 验证段 {dayOf(combo.segments.validate.from)} →{' '}
+          {dayOf(combo.segments.validate.to)}（{combo.segments.validate.bars} 根）
+        </p>
+        <p className="chart-hint">
+          子信号发声占比：S1 {(combo.voteShare.s1 * 100).toFixed(1)}% · S2{' '}
+          {(combo.voteShare.s2 * 100).toFixed(1)}% · S3{' '}
+          {(combo.voteShare.s3 * 100).toFixed(1)}% · S4{' '}
+          {(combo.voteShare.s4 * 100).toFixed(1)}%（占全部 15m K 线的比例）
+        </p>
+      </section>
+
+      <section className="panel-block">
+        <h3>
+          候选规则对比 · 共 {combo.candidates.length} 种（点击行查看该候选的训练/验证成绩）
+        </h3>
+        <table className="trades-table">
+          <thead>
+            <tr>
+              <th>规则</th>
+              <th>训练笔数</th>
+              <th>训练胜率</th>
+              <th>训练盈亏</th>
+              <th>验证笔数</th>
+              <th>验证胜率</th>
+              <th>验证盈亏</th>
+              <th>备注</th>
+            </tr>
+          </thead>
+          <tbody>
+            {combo.candidates.map((candidate) => {
+              const flag = !candidate.eligible
+                ? '样本不足 30 笔，不参与排名'
+                : candidate.overfitRisk
+                  ? '过拟合风险高'
+                  : '';
+              return (
+                <tr
+                  key={candidate.id}
+                  className={`combo-row ${selected?.id === candidate.id ? 'selected' : ''}`}
+                  onClick={() => onSelect(candidate.id)}
+                >
+                  <td>{candidate.label}</td>
+                  <td>{candidate.train.trades}</td>
+                  <td>{fixed(candidate.train.winRate, 1)}%</td>
+                  <td className={candidate.train.netPnl >= 0 ? 'up' : 'down'}>
+                    {fixedSigned(candidate.train.netPnl, 2)}
+                  </td>
+                  <td>{candidate.validate.trades}</td>
+                  <td>{fixed(candidate.validate.winRate, 1)}%</td>
+                  <td className={candidate.validate.netPnl >= 0 ? 'up' : 'down'}>
+                    {fixedSigned(candidate.validate.netPnl, 2)}
+                  </td>
+                  <td className={flag ? 'down' : ''}>{flag || '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      {selected ? (
+        <section className="panel-block">
+          <h3>
+            当前候选 · {selected.label}
+            {combo.bestId === selected.id ? '（训练段第一）' : ''}
+          </h3>
+          <p className="chart-hint">规则：{selected.rule}</p>
+          <p className="chart-hint">用到子信号：{selected.signals.join('、')}</p>
+          <ComboCompare train={selected.train} validate={selected.validate} />
+        </section>
+      ) : (
+        <p className="empty-hint">没有可展示的候选规则。</p>
+      )}
+    </>
+  );
+}
+
+export function SentimentView({  candles,
   dataVersion,
   timeframe,
   config,
@@ -228,16 +421,25 @@ export function SentimentView({
 }: Props) {
   const levels = useLevels(timeframe, BAR_COUNT);
   const backtest = useSentimentBacktest(BACKTEST_DAYS);
-  const [strategy, setStrategy] = useState<SentimentStrategyId>('S1');
+  const [strategy, setStrategy] = useState<StrategyTab>('S1');
   const [variantKey, setVariantKey] = useState<string>('filtered');
+  const [comboId, setComboId] = useState<string | null>(null);
 
+  const isCombo = strategy === 'COMBO';
   const analysis = levels.data?.analysis ?? null;
-  const strategyResult = backtest.data?.strategies[strategy] ?? null;
+  const strategyResult = isCombo ? null : backtest.data?.strategies[strategy] ?? null;
+  const combo = backtest.data?.combo ?? null;
   const variants = strategyResult?.variants ?? [];
   const activeVariant =
     variants.find((variant) => variant.key === variantKey) ??
     variants[variants.length - 1] ??
     null;
+  const selectedCombo = combo
+    ? combo.candidates.find((candidate) => candidate.id === comboId) ??
+      combo.candidates.find((candidate) => candidate.id === combo.bestId) ??
+      combo.candidates[0] ??
+      null
+    : null;
 
   const priceLines = useMemo<ChartPriceLine[]>(
     () =>
@@ -253,7 +455,8 @@ export function SentimentView({
   );
 
   const markers = useMemo<ChartMarker[] | undefined>(() => {
-    if (!activeVariant || timeframe !== '15m') return undefined;
+    // 综合策略的组合结果没有单独的成交曲线，图上不画标记
+    if (isCombo || !activeVariant || timeframe !== '15m') return undefined;
     return activeVariant.trades.map((trade) => ({
       id: trade.id,
       side: trade.side,
@@ -266,7 +469,7 @@ export function SentimentView({
       reason: trade.reason,
       pnlPct: trade.pnlPct,
     }));
-  }, [activeVariant, timeframe]);
+  }, [activeVariant, isCombo, timeframe]);
 
   const recentTrades = activeVariant
     ? [...activeVariant.trades].reverse().slice(0, 30)
@@ -296,7 +499,7 @@ export function SentimentView({
             <section className="rule-group">
               <span className="rule-group-title">开仓依据</span>
               <ul className="rule-list">
-                {(strategyResult?.rules ?? []).map((rule) => (
+                {(isCombo ? COMBO_RULES : strategyResult?.rules ?? []).map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
               </ul>
@@ -304,7 +507,7 @@ export function SentimentView({
             <section className="rule-group">
               <span className="rule-group-title exit">平仓依据</span>
               <ul className="rule-list">
-                {(strategyResult?.exits ?? []).map((rule) => (
+                {(isCombo ? COMBO_EXITS : strategyResult?.exits ?? []).map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
               </ul>
@@ -318,7 +521,9 @@ export function SentimentView({
                 className={strategy === id ? 'active' : ''}
                 onClick={() => {
                   setStrategy(id);
-                  setVariantKey(id === 'S1' || id === 'S2' ? 'filtered' : 'single');
+                  if (id !== 'COMBO') {
+                    setVariantKey(id === 'S1' || id === 'S2' ? 'filtered' : 'single');
+                  }
                 }}
               >
                 {STRATEGY_SHORT[id]}
@@ -326,7 +531,7 @@ export function SentimentView({
             ))}
           </div>
         </div>
-        {variants.length > 1 ? (
+        {!isCombo && variants.length > 1 ? (
           <div className="strategy-foot">
             <div className="switch" role="group" aria-label="口径">
               {variants.map((variant) => (
@@ -362,6 +567,14 @@ export function SentimentView({
         <div className="backtest-loading error">
           以下接口本次抓取失败，对应策略结果为空：{backtest.data.degraded.join('、')}
         </div>
+      ) : null}
+
+      {isCombo ? (
+        combo ? (
+          <ComboPanel combo={combo} selected={selectedCombo} onSelect={setComboId} />
+        ) : (
+          <p className="empty-hint">综合策略结果尚未生成。</p>
+        )
       ) : null}
 
       {strategyResult ? (

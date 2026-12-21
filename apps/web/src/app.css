@@ -665,8 +665,24 @@ button {
   flex: none;
 }
 
-/* ---------- 情绪视图：撑压线列表（其余布局沿用策略页） ---------- */
-.level-list {
+/* 综合策略：候选规则表格行可点击选中，结论行按好坏着色 */
+.combo-row {
+  cursor: pointer;
+}
+
+.combo-row:hover {
+  background: color-mix(in srgb, var(--tab-active) 70%, transparent);
+}
+
+.combo-row.selected {
+  background: var(--tab-active);
+}
+
+.chart-hint.down {
+  color: var(--down);
+}
+
+/* ---------- 情绪视图：撑压线列表（其余布局沿用策略页） ---------- */.level-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
