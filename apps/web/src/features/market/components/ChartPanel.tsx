@@ -6,6 +6,7 @@ import {
   PolygonType,
   dispose,
   init,
+  registerIndicator,
   type Chart,
   type Indicator,
   type IndicatorFigure,
@@ -19,7 +20,19 @@ import {
   type Theme,
 } from '@/features/market/lib/chartTheme';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
+import { tdSequential } from '@/features/market/lib/td';
 import { timeframeMs } from '@/features/market/lib/timeframes';
+
+/** 回测成交标记：三角箭头 = 开仓，方块 = 平仓，虚线连接同一笔交易的持有区间 */
+export interface ChartMarker {
+  id: string;
+  side: 'long' | 'short';
+  entryTs: number;
+  entryPrice: number;
+  exitTs: number;
+  exitPrice: number;
+  pnl: number;
+}
 
 interface Props {
   candles: Candle[];
@@ -28,6 +41,10 @@ interface Props {
   colorMode: ColorMode;
   timeframe: Timeframe;
   dataVersion: number;
+  /** 回测成交标记，只有策略页会传 */
+  markers?: ChartMarker[];
+  /** 标记主色（按策略区分），默认与策略 A 同色 */
+  markerColor?: string;
 }
 
 interface LegendItem {
@@ -66,7 +83,80 @@ interface AxisTagState {
   axisWidth: number;
 }
 
-const SUB_PANES = ['pane_rsi', 'pane_macd', 'pane_kdj', 'pane_vol'] as const;
+const SUB_PANES = [
+  'pane_rsi',
+  'pane_macd',
+  'pane_kdj',
+  'pane_vol',
+  'pane_mavol',
+  'pane_td',
+] as const;
+
+/**
+ * TD 是自定义指标：klinecharts 要求先按名字注册模板，createIndicator 才找得到。
+ * 模板只负责「算什么、画哪几条线」，颜色由每个实例的 styles 覆盖（跟随主题）。
+ */
+const TD_FIGURES = [
+  { key: 'buySetup', title: '买入结构: ', type: 'line' },
+  { key: 'sellSetup', title: '卖出结构: ', type: 'line' },
+  { key: 'buyCountdown', title: '买入计数: ', type: 'line' },
+  { key: 'sellCountdown', title: '卖出计数: ', type: 'line' },
+];
+
+registerIndicator({
+  name: 'TD',
+  shortName: 'TD',
+  figures: TD_FIGURES,
+  calc: (dataList) => {
+    const series = tdSequential(dataList);
+    return dataList.map((_, index) => ({
+      buySetup: series.buySetup[index],
+      // 卖出方向压到零轴下方，和买入结构对称
+      sellSetup: series.sellSetup[index] ? -series.sellSetup[index] : 0,
+      buyCountdown: series.buyCountdown[index],
+      sellCountdown: series.sellCountdown[index]
+        ? -series.sellCountdown[index]
+        : 0,
+    }));
+  },
+});
+
+/**
+ * MAVOL：成交量均线，只画均线不画柱，用来和带柱子的 VOLUME 区分。
+ * 均线周期来自 calcParams，figures 随之重建。
+ */
+registerIndicator({
+  name: 'MAVOL',
+  shortName: 'MAVOL',
+  calcParams: [5, 10],
+  figures: [
+    { key: 'ma1', title: 'MA5: ', type: 'line' },
+    { key: 'ma2', title: 'MA10: ', type: 'line' },
+  ],
+  regenerateFigures: (calcParams) =>
+    calcParams.map((period, index) => ({
+      key: `ma${index + 1}`,
+      title: `MA${period}: `,
+      type: 'line',
+    })),
+  calc: (dataList, indicator) => {
+    const periods = indicator.calcParams as number[];
+    const sums = periods.map(() => 0);
+    return dataList.map((bar, index) => {
+      const row: Record<string, number> = {};
+      periods.forEach((period, position) => {
+        sums[position] += bar.volume ?? 0;
+        if (index >= period) {
+          sums[position] -= dataList[index - period].volume ?? 0;
+        }
+        if (index >= period - 1) {
+          row[`ma${position + 1}`] = sums[position] / period;
+        }
+      });
+      return row;
+    });
+  },
+});
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -274,6 +364,36 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
       { id: 'pane_vol', height: 146, minHeight: 44 },
     );
   }
+  if (config.mavol.enabled) {
+    chart.createIndicator(
+      {
+        name: 'MAVOL',
+        calcParams: config.mavol.periods,
+        precision: 2,
+        styles: { lines: palette.vol.map((color) => lineStyle(color)) },
+      },
+      false,
+      { id: 'pane_mavol', height: 110, minHeight: 44 },
+    );
+  }
+  if (config.td.enabled) {
+    // 结构与计数都画成线：实线=结构 9，虚线=计数 13
+    chart.createIndicator(
+      {
+        name: 'TD',
+        precision: 0,
+        styles: {
+          lines: palette.td.map((color, index) => ({
+            ...lineStyle(color),
+            size: 1,
+            style: index > 1 ? LineType.Dashed : LineType.Solid,
+          })),
+        },
+      },
+      false,
+      { id: 'pane_td', height: 110, minHeight: 52 },
+    );
+  }
 }
 
 export function ChartPanel({
@@ -283,13 +403,21 @@ export function ChartPanel({
   colorMode,
   timeframe,
   dataVersion,
+  markers,
+  markerColor = '#f0a020',
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const markerCanvasRef = useRef<HTMLCanvasElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const appliedVersionRef = useRef(-1);
   const barCountRef = useRef(0);
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
+
+  const markersRef = useRef<ChartMarker[]>(markers ?? []);
+  const markerColorRef = useRef(markerColor);
+  markersRef.current = markers ?? [];
+  markerColorRef.current = markerColor;
 
   const [paneTops, setPaneTops] = useState<Record<string, number>>({});
   const [axisTag, setAxisTag] = useState<AxisTagState | null>(null);
@@ -307,7 +435,7 @@ export function ChartPanel({
   configRef.current = config;
   paletteRef.current = palette;
 
-  /** 按 3.35:1 动态分配主图与副图高度 */
+  /** 按 3.35:1 动态分配主图与副图高度，副图多时保证主图仍占 45% 以上 */
   const applyPaneHeights = useCallback(() => {
     const chart = chartRef.current;
     const shell = containerRef.current;
@@ -315,9 +443,12 @@ export function ChartPanel({
     const ids = SUB_PANES.filter((paneId) => chart.getDom(paneId));
     if (!ids.length) return;
     const usable = shell.clientHeight - 22 - ids.length;
-    const sub = Math.max(72, Math.round(usable / (3.35 + ids.length)));
+    const perPane = Math.max(56, Math.round(usable / (3.35 + ids.length)));
+    // 主图至少留 45%，副图数量多时按上限压缩，避免主图被压扁
+    const limit = Math.max(56, Math.floor((usable * 0.55) / ids.length));
+    const height = Math.min(perPane, limit);
     ids.forEach((paneId) =>
-      chart.setPaneOptions({ id: paneId, height: sub, minHeight: 48 }),
+      chart.setPaneOptions({ id: paneId, height, minHeight: 48 }),
     );
   }, []);
 
@@ -376,6 +507,109 @@ export function ChartPanel({
       priceTop: priceCoord.y,
       volumeTop: typeof volumeCoord?.y === 'number' ? volumeCoord.y : -100,
       axisWidth,
+    });
+  }, []);
+
+  /** 把回测成交画到覆盖层：开仓三角 + 平仓方块 + 持有区间虚线，坐标全部取自图表 */
+  const drawMarkers = useCallback(() => {
+    const chart = chartRef.current;
+    const canvas = markerCanvasRef.current;
+    const shell = containerRef.current;
+    if (!chart || !canvas || !shell) return;
+
+    const width = shell.clientWidth;
+    const height = shell.clientHeight;
+    if (!width || !height) return;
+
+    const ratio = window.devicePixelRatio || 1;
+    if (
+      canvas.width !== Math.round(width * ratio) ||
+      canvas.height !== Math.round(height * ratio)
+    ) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const list = markersRef.current;
+    if (!list.length) return;
+
+    const project = (timestamp: number, value: number) =>
+      chart.convertToPixel(
+        { timestamp, value },
+        { paneId: 'candle_pane', absolute: true },
+      ) as { x?: number; y?: number } | null;
+
+    const labelColor = paletteRef.current.axisText;
+    const color = markerColorRef.current;
+
+    ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    let lastEntryX = Number.NEGATIVE_INFINITY;
+    let lastExitX = Number.NEGATIVE_INFINITY;
+
+    list.forEach((marker) => {
+      const entry = project(marker.entryTs, marker.entryPrice);
+      const exit = project(marker.exitTs, marker.exitPrice);
+      if (!entry || !exit) return;
+      if (
+        typeof entry.x !== 'number' ||
+        typeof entry.y !== 'number' ||
+        typeof exit.x !== 'number' ||
+        typeof exit.y !== 'number'
+      )
+        return;
+      // 完全滚出可视区的交易直接跳过
+      if (
+        (entry.x < -40 && exit.x < -40) ||
+        (entry.x > width + 40 && exit.x > width + 40)
+      )
+        return;
+
+      // 持有区间：同色虚线
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.55;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(entry.x, entry.y);
+      ctx.lineTo(exit.x, exit.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      // 开仓：开多向下、开空向上的三角箭头
+      const direction = marker.side === 'long' ? 1 : -1;
+      const tip = entry.y + direction * 7;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(entry.x, tip);
+      ctx.lineTo(entry.x - 3.5, tip + direction * 6);
+      ctx.lineTo(entry.x + 3.5, tip + direction * 6);
+      ctx.closePath();
+      ctx.fill();
+      if (Math.abs(entry.x - lastEntryX) >= 30) {
+        ctx.fillStyle = labelColor;
+        ctx.fillText(marker.side === 'long' ? '开多' : '开空', entry.x, tip + direction * 15);
+        lastEntryX = entry.x;
+      }
+
+      // 平仓：方块，绿=盈利 / 红=亏损
+      ctx.fillStyle = marker.pnl >= 0 ? '#26a380' : '#cf3e3e';
+      ctx.fillRect(exit.x - 2.5, exit.y - 2.5, 5, 5);
+      if (Math.abs(exit.x - lastExitX) >= 30) {
+        ctx.fillStyle = labelColor;
+        ctx.fillText('平', exit.x, exit.y - 10);
+        lastExitX = exit.x;
+      }
     });
   }, []);
 
@@ -474,6 +708,12 @@ export function ChartPanel({
     chart.updateData(candles[candles.length - 1]);
     syncOverlay();
   }, [candles, dataVersion]);
+
+  // 成交标记：缩放、滚动、换周期、换策略后按图表坐标重绘
+  useEffect(() => {
+    const handle = requestAnimationFrame(() => drawMarkers());
+    return () => cancelAnimationFrame(handle);
+  }, [drawMarkers, revision, dataVersion, markers, markerColor]);
 
   // 收盘倒计时
   useEffect(() => {
@@ -597,11 +837,13 @@ export function ChartPanel({
               return {
                 label: figure.title.replace(/:\s*$/, ''),
                 value:
-                  digits === 4
-                    ? value.toFixed(4)
-                    : digits === 1
-                      ? fixed1(value)
-                      : fixed2(value),
+                  digits === 0
+                    ? String(Math.round(value))
+                    : digits === 4
+                      ? value.toFixed(4)
+                      : digits === 1
+                        ? fixed1(value)
+                        : fixed2(value),
                 color,
               };
             }),
@@ -640,6 +882,18 @@ export function ChartPanel({
         2,
       );
     }
+    if (config.td.enabled) {
+      pushSubPane('pane_td', 'TD', palette.td, 'TD(9,13)', 0);
+    }
+    if (config.mavol.enabled) {
+      pushSubPane(
+        'pane_mavol',
+        'MAVOL',
+        palette.vol,
+        `MAVOL(${config.mavol.periods.join(',')})`,
+        2,
+      );
+    }
 
     // 副图按 pane 的实际纵向位置排序，保证图例贴在各副图左上角
     blocks.sort((a, b) => a.top - b.top);
@@ -661,6 +915,7 @@ export function ChartPanel({
   return (
     <div className="chart-shell">
       <div className="chart" ref={containerRef} />
+      <canvas className="marker-layer" ref={markerCanvasRef} />
 
       {legendBlocks.map((block) => (
         <div className="legend" key={block.paneId} style={{ top: block.top + 4 }}>

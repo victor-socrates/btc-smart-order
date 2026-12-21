@@ -270,6 +270,42 @@ export function IndicatorSettings({ config, onChange }: Props) {
                 onCommit={(periods) => update({ rsi: { ...config.rsi, periods } })}
               />
             </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.td.enabled}
+                  onChange={(event) =>
+                    update({ td: { ...config.td, enabled: event.target.checked } })
+                  }
+                />
+                <span>TD</span>
+              </label>
+              <span className="hint">结构 9 / 计数 13</span>
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.mavol.enabled}
+                  onChange={(event) =>
+                    update({
+                      mavol: { ...config.mavol, enabled: event.target.checked },
+                    })
+                  }
+                />
+                <span>MAVOL</span>
+              </label>
+              <span className="hint">均量</span>
+              <PeriodsInput
+                value={config.mavol.periods}
+                onCommit={(periods) =>
+                  update({ mavol: { ...config.mavol, periods } })
+                }
+              />
+            </div>
           </div>
 
           <div className="panel-foot">指标本地计算，副图开关与参数即时生效</div>

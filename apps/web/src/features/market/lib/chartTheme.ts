@@ -34,6 +34,7 @@ export interface Palette {
   macd: string[];
   kdj: string[];
   vol: string[];
+  td: string[];
 }
 
 const INDICATOR_COLORS = {
@@ -73,6 +74,8 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
     macd: INDICATOR_COLORS.macd,
     kdj: INDICATOR_COLORS.kdj,
     vol: light ? ['#2abb93', '#ffb400'] : ['#dddddd', '#ded645'],
+    // TD：买入结构 / 卖出结构 / 买入计数 / 卖出计数
+    td: [up, down, '#ffb400', '#b07cf5'],
   };
 }
 

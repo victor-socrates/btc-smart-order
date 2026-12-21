@@ -16,6 +16,7 @@ export const aicoinProvider: MarketProvider = {
   label: 'AiCoin',
   instId: 'BTC-USDT-SWAP',
   stream: { wsUrl: '', instId: 'BTC-USDT-SWAP' },
+  // 接入时需实现带 endTime 时间锚点的向前分页，签名与 okx-like.provider 保持一致
   fetchCandles: (): Promise<never> => Promise.reject(notImplemented()),
   fetchTicker: (): Promise<never> => Promise.reject(notImplemented()),
   getContractValue: (): Promise<never> => Promise.reject(notImplemented()),

@@ -442,6 +442,15 @@ button {
   flex: 1;
   min-height: 0;
   background: var(--panel);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 图表与底部指标栏的上下布局：图表撑满剩余高度 */
+.chart-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .chart-shell {
@@ -586,4 +595,418 @@ button {
   border-radius: 4px;
   padding: 5px 14px;
   font-size: 12px;
+}
+
+/* ---------- 视图 Tab（盘面 / 策略 A–G） ---------- */
+.view-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.view-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.view-tab:hover {
+  color: var(--text);
+}
+
+.view-tab.active {
+  background: var(--tab-active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.chart-area.scroll {
+  overflow-y: auto;
+}
+
+/* ---------- 策略页 ---------- */
+.strategy-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 14px 16px 24px;
+}
+
+.strategy-head {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.strategy-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strategy-title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.strategy-tag {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+
+.strategy-tag.muted {
+  opacity: 0.75;
+}
+
+.strategy-desc {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.strategy-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.rule-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rule-group-title {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+}
+
+.rule-group-title.exit {
+  color: var(--muted);
+}
+
+.rule-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.stat-card-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stat-card-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card-value.up {
+  color: var(--up);
+}
+
+.stat-card-value.down {
+  color: var(--down);
+}
+
+.stat-card-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.strategy-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strategy-chart {
+  position: relative;
+  height: 440px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.chart-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.panel-block {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.panel-block h3 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.trades-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trades-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.trades-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.trades-table td.up {
+  color: var(--up);
+}
+
+.trades-table td.down {
+  color: var(--down);
+}
+
+.side-badge {
+  font-size: 11px;
+  color: #ffffff;
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+
+.side-badge.long {
+  background: var(--up);
+}
+
+.side-badge.short {
+  background: var(--down);
+}
+
+.empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.backtest-loading {
+  padding: 14px 16px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.backtest-loading.error {
+  color: var(--down);
+}
+
+.disclaimer {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+/* 成交标记覆盖层：盖在 K 线上、图例下 */
+.marker-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* ---------- 底部指标栏 ---------- */
+.indicator-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--panel-alt);
+  border-top: 1px solid var(--border);
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.indicator-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.indicator-bar-label {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--muted);
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px solid var(--border);
+}
+
+.indicator-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 0 10px;
+}
+
+.indicator-group + .indicator-group {
+  border-left: 1px solid var(--border);
+}
+
+.indicator-group-title {
+  flex: none;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  opacity: 0.85;
+  margin-right: 4px;
+}
+
+.indicator-chip {
+  flex: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.indicator-chip:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* 选中态：亮色描边 + 淡色底，和未选中明显区分 */
+.indicator-chip.active {
+  color: var(--accent);
+  font-weight: 500;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.indicator-chip.disabled {
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.strategy-chart-wrap .indicator-bar {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* 策略页的技术项：点一下把对应指标开到图上 */
+.strategy-tech {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.strategy-tech-title {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+  margin-right: 2px;
+}
+
+.tech-chip {
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.tech-chip:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.tech-chip.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tech-chip.static {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.tech-chip.static:hover {
+  color: var(--muted);
+  border-color: var(--border);
 }

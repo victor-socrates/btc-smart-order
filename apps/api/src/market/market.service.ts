@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { MARKET_PROVIDERS } from './providers';
+import { timeframeMs } from './timeframes';
 import type {
   Candle,
   MarketProvider,
@@ -24,6 +25,10 @@ const SELECTION_TTL = 5 * 60_000;
 /** 历史 K 线缓存 5 秒：SSE 会负责最后一根 K 线的实时更新 */
 const CANDLE_CACHE_TTL = 5_000;
 const TICKER_CACHE_TTL = 1_500;
+/** 历史回补单页根数：交易所公开接口单页上限 300 */
+const HISTORY_PAGE = 300;
+/** 翻页次数上限，防止异常数据导致无限回溯 */
+const MAX_HISTORY_PAGES = 600;
 
 @Injectable()
 export class MarketService {
@@ -111,6 +116,51 @@ export class MarketService {
       provider.fetchCandles(timeframe, limit),
     );
     this.candleCache.set(cacheKey, { at: Date.now(), candles: value });
+
+    return {
+      source: this.toSourceInfo(selection.provider, selection.degraded),
+      candles: value,
+    };
+  }
+
+  /**
+   * 回溯取长历史：带时间锚点向前翻页，凑够 totalBars 根连续 K 线。
+   * 一次回测要几万根 15m，而交易所单页上限只有 300 根，所以必须多页回补；
+   * 这里刻意不走 getCandles 的短缓存，避免长历史挤掉实时 K 线。
+   */
+  async getHistory(
+    timeframe: Timeframe,
+    totalBars: number,
+  ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const target = Math.max(1, Math.ceil(totalBars));
+    // 目标区间的最早时刻：回溯到它之前就说明整段区间已经取全
+    const floor = Date.now() - target * timeframeMs(timeframe) * 1.05;
+
+    const { value, selection } = await this.withFallback(async (provider) => {
+      const unique = new Map<number, Candle>();
+      let anchor: number | undefined;
+
+      for (
+        let page = 0;
+        page < MAX_HISTORY_PAGES && unique.size < target;
+        page += 1
+      ) {
+        const batch = await provider.fetchCandles(timeframe, HISTORY_PAGE, anchor);
+        if (!batch.length) break;
+
+        // 相邻两页在锚点处会重叠一根，用更早那一页的数据覆盖，保证聚合完整
+        batch.forEach((candle) => unique.set(candle.timestamp, candle));
+
+        const oldest = batch[0].timestamp;
+        if (!Number.isFinite(oldest) || oldest === anchor) break;
+        anchor = oldest;
+        if (oldest <= floor) break;
+      }
+
+      return [...unique.values()]
+        .sort((a, b) => a.timestamp - b.timestamp)
+        .slice(-target);
+    });
 
     return {
       source: this.toSourceInfo(selection.provider, selection.degraded),

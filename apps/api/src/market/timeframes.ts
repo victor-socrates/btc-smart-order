@@ -75,6 +75,12 @@ export function getTimeframeSpec(timeframe: Timeframe): TimeframeSpec {
   );
 }
 
+/** 单根 K 线的毫秒跨度，月线以上按 30 天近似；历史回补时用来估算目标区间 */
+export function timeframeMs(timeframe: Timeframe): number {
+  const spec = getTimeframeSpec(timeframe);
+  return NATIVE_MS[spec.native] * spec.ratio;
+}
+
 /** 把原生周期的 K 线聚合成目标周期 */
 export function aggregateCandles(list: Candle[], spec: TimeframeSpec): Candle[] {
   if (spec.ratio === 1 && !spec.calendar) return list;

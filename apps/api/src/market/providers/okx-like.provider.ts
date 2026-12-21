@@ -4,6 +4,8 @@ import { aggregateCandles, getTimeframeSpec } from '../timeframes';
 /** 公开行情统一 6 秒超时，避免不可达域名把接口拖死（如 OKCoin 在当前网络不可达） */
 const REQUEST_TIMEOUT_MS = 6_000;
 const MAX_PAGE_SIZE = 300;
+/** 深度历史接口同样 300 根一页，但只对更早的数据生效 */
+const HISTORY_PAGE_SIZE = 300;
 
 export interface OkxLikeConfig {
   id: string;
@@ -56,17 +58,25 @@ export function createOkxLikeProvider(config: OkxLikeConfig): MarketProvider {
     return json.data;
   }
 
+  /**
+   * 单页 K 线。`after` 是时间锚点，交易所只返回早于它（不含）的数据。
+   * /market/candles 只保留最近约 1440 根，更早的历史必须走 /market/history-candles。
+   */
   async function fetchCandlePage(
     bar: string,
     limit: number,
-    after?: number,
+    after: number | undefined,
+    deep: boolean,
   ): Promise<string[][]> {
-    return request<string[][]>('/market/candles', {
-      instId,
-      bar,
-      limit: String(Math.min(limit, MAX_PAGE_SIZE)),
-      ...(after ? { after: String(after) } : {}),
-    });
+    return request<string[][]>(
+      deep ? '/market/history-candles' : '/market/candles',
+      {
+        instId,
+        bar,
+        limit: String(Math.min(limit, deep ? HISTORY_PAGE_SIZE : MAX_PAGE_SIZE)),
+        ...(after ? { after: String(after) } : {}),
+      },
+    );
   }
 
   function toTicker(row: TickerRow): Ticker {
@@ -90,20 +100,40 @@ export function createOkxLikeProvider(config: OkxLikeConfig): MarketProvider {
     instId,
     stream: { wsUrl, instId },
 
-    async fetchCandles(timeframe: Timeframe, limit: number): Promise<Candle[]> {
+    async fetchCandles(
+      timeframe: Timeframe,
+      limit: number,
+      endTime?: number,
+    ): Promise<Candle[]> {
       const spec = getTimeframeSpec(timeframe);
       // 目标周期由原生周期聚合而来，因此需要多取 ratio 倍的原生 K 线
       const needed = Math.min(
-        Math.ceil(limit * spec.ratio) + spec.ratio,
+        Math.ceil(limit * spec.ratio) + (spec.ratio > 1 ? spec.ratio : 0),
         1_200,
       );
       const rows: string[][] = [];
-      let after: number | undefined;
+      // 时间锚点：给了 endTime 就从该时刻向前回溯，否则从最新一根开始
+      let after = endTime;
+      let deep = false;
 
       // 单次最多 300 根，用 after 向前翻页
       while (rows.length < needed) {
-        const page = await fetchCandlePage(spec.native, needed - rows.length, after);
-        if (!page.length) break;
+        const page = await fetchCandlePage(
+          spec.native,
+          needed - rows.length,
+          after,
+          deep,
+        );
+
+        if (!page.length) {
+          // 翻出了最近窗口：换深度历史接口，从同一锚点继续向前取
+          if (!deep && after !== undefined) {
+            deep = true;
+            continue;
+          }
+          break;
+        }
+
         rows.push(...page);
         const oldest = Number(page[page.length - 1][0]);
         if (!Number.isFinite(oldest) || oldest === after) break;

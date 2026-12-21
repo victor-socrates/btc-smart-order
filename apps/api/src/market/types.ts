@@ -77,7 +77,12 @@ export interface MarketProvider {
   label: string;
   instId: string;
   stream: StreamTarget;
-  fetchCandles: (timeframe: Timeframe, limit: number) => Promise<Candle[]>;
+  fetchCandles: (
+    timeframe: Timeframe,
+    limit: number,
+    /** 时间锚点（毫秒）：只返回早于该时间的 K 线，用于历史回溯分页 */
+    endTime?: number,
+  ) => Promise<Candle[]>;
   fetchTicker: () => Promise<Ticker>;
   /** 合约面值（1 张 = ctVal 个基础币），用于把逐笔成交张数换算成 BTC */
   getContractValue: () => Promise<number>;
