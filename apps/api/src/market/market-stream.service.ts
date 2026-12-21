@@ -191,7 +191,11 @@ export class MarketStreamService implements OnModuleDestroy {
     if (socket) {
       this.clearSocket(socket);
       socket.removeAllListeners();
-      socket.close();
+      // 关闭阶段（尤其是握手未完成时）可能异步抛出 error，
+      // 这里补一个空监听，避免未捕获异常把整个进程打崩
+      socket.on('error', () => undefined);
+      if (socket.readyState === WebSocket.CONNECTING) socket.terminate();
+      else socket.close();
     }
   }
 }

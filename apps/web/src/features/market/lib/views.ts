@@ -1,18 +1,21 @@
 import type { IndicatorConfig } from './indicators';
+import type { TechId } from '@/features/signals/techInfo';
 
 /** 盘面与策略页的 Tab 定义，localStorage 恢复时也用它做校验 */
-export type View = 'chart' | 'sentiment' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+export type View = 'chart' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sentiment';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
   label: string;
+  /** 解释卡片的查表 key，情绪 Tab 的说明项没有卡片，可以留空 */
+  id?: TechId;
   indicator?: keyof IndicatorConfig;
 }
 
 export interface ViewTab {
   id: View;
   label: string;
-  /** hover 时用 tooltip 展示的技术项 */
+  /** 悬停时展示技术项解释卡片 */
   tech: TechItem[];
 }
 
@@ -26,10 +29,76 @@ export const VIEW_TABS: ViewTab[] = [
     id: 'chart',
     label: '盘面',
     tech: [
-      { label: 'K 线主图' },
-      { label: 'EMA(5,10,30,60,120)', indicator: 'ema' },
-      { label: 'MACD(12,26,9)', indicator: 'macd' },
-      { label: '成交量(MA5,MA10)', indicator: 'volume' },
+      { label: 'K 线主图', id: 'kline' },
+      { label: 'EMA(5,10,30,60,120)', id: 'ema', indicator: 'ema' },
+      { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
+      { label: '成交量(MA5,MA10)', id: 'volume', indicator: 'volume' },
+    ],
+  },
+  {
+    id: 'A',
+    label: '策略 A · 反转共振',
+    tech: [
+      { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
+      { label: 'RSI(14)', id: 'rsi', indicator: 'rsi' },
+      { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
+      { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
+      { label: 'CCI(20)', id: 'cci' },
+      { label: 'ADX(14)', id: 'adx' },
+      { label: '成交量/MA5', id: 'volume', indicator: 'volume' },
+    ],
+  },
+  {
+    id: 'B',
+    label: '策略 B · 趋势回调',
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
+      { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
+      { label: '成交量/MA10', id: 'volume', indicator: 'volume' },
+      { label: 'ADX(14)', id: 'adx' },
+    ],
+  },
+  {
+    id: 'C',
+    label: '策略 C · 趋势分类',
+    tech: [
+      { label: 'MA(5,20)', id: 'ma', indicator: 'ma' },
+      { label: 'EMA(12,26)', id: 'ema', indicator: 'ema' },
+      { label: 'BBI(3,6,12,24)', id: 'bbi' },
+      { label: 'ADX(14)', id: 'adx' },
+    ],
+  },
+  {
+    id: 'D',
+    label: '策略 D · 形态',
+    tech: [
+      { label: '一目均衡表(9,26,52)', id: 'ichimoku' },
+      { label: '鳄鱼线(13/8/5)', id: 'alligator' },
+      { label: 'TD 结构 9 / 计数 13', id: 'td', indicator: 'td' },
+      { label: 'ATR(14)', id: 'atr' },
+    ],
+  },
+  {
+    id: 'E',
+    label: '策略 E · 通道',
+    tech: [
+      { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
+      { label: 'DC 唐奇安(20)', id: 'dc' },
+      { label: 'KC 肯特纳(EMA20±2ATR)', id: 'kc' },
+      { label: 'ENE(MA20±2%)', id: 'ene' },
+      { label: 'SAR(0.02/0.2)', id: 'sar' },
+    ],
+  },
+  {
+    id: 'F',
+    label: '策略 F · 量价',
+    tech: [
+      { label: 'VPVR 价值区(96根/24桶)', id: 'vpvr' },
+      { label: '筹码分布(480根)', id: 'chips' },
+      { label: '大额成交(3×MA20)', id: 'bigTrade', indicator: 'volume' },
+      { label: '主力大单(12根放量代理)', id: 'mainMoney' },
+      { label: '买盘承接占比(12根代理)', id: 'depth' },
     ],
   },
   {
@@ -42,85 +111,44 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'S4 多空账户比极值' },
     ],
   },
-  {
-    id: 'A',
-    label: '策略 A · 反转共振',
-    tech: [
-      { label: 'BOLL(20,2)', indicator: 'boll' },
-      { label: 'RSI(14)', indicator: 'rsi' },
-      { label: 'KDJ(9,3,3)', indicator: 'kdj' },
-      { label: 'MACD(12,26,9)', indicator: 'macd' },
-      { label: 'CCI(20)' },
-      { label: 'ADX(14)' },
-      { label: '成交量/MA5', indicator: 'volume' },
-    ],
-  },
-  {
-    id: 'B',
-    label: '策略 B · 趋势回调',
-    tech: [
-      { label: 'EMA(20,60)', indicator: 'ema' },
-      { label: 'MACD(12,26,9)', indicator: 'macd' },
-      { label: 'KDJ(9,3,3)', indicator: 'kdj' },
-      { label: '成交量/MA10', indicator: 'volume' },
-      { label: 'ADX(14)' },
-    ],
-  },
-  {
-    id: 'C',
-    label: '策略 C · TD 序列',
-    tech: [
-      { label: 'TD 结构 9 / 计数 13', indicator: 'td' },
-      { label: 'RSI(14)', indicator: 'rsi' },
-      { label: 'BOLL(20,2)', indicator: 'boll' },
-      { label: 'ATR(14)' },
-    ],
-  },
-  {
-    id: 'D',
-    label: '策略 D · 趋势分类',
-    tech: [
-      { label: 'MA(5,20)', indicator: 'ma' },
-      { label: 'EMA(12,26)', indicator: 'ema' },
-      { label: 'BBI(3,6,12,24)' },
-      { label: 'ADX(14)' },
-    ],
-  },
-  {
-    id: 'E',
-    label: '策略 E · 形态',
-    tech: [
-      { label: '一目均衡表(9,26,52)' },
-      { label: '鳄鱼线(13/8/5)' },
-      { label: 'TD 结构 9 / 计数 13', indicator: 'td' },
-      { label: 'ATR(14)' },
-    ],
-  },
-  {
-    id: 'F',
-    label: '策略 F · 通道',
-    tech: [
-      { label: 'BOLL(20,2)', indicator: 'boll' },
-      { label: 'DC 唐奇安(20)' },
-      { label: 'KC 肯特纳(EMA20±2ATR)' },
-      { label: 'ENE(MA20±2%)' },
-      { label: 'SAR(0.02/0.2)' },
-    ],
-  },
-  {
-    id: 'G',
-    label: '策略 G · 量价',
-    tech: [
-      { label: 'VPVR 价值区(96根/24桶)' },
-      { label: '筹码分布(480根)' },
-      { label: '大额成交(3×MA20)', indicator: 'volume' },
-      { label: '主力大单(12根放量代理)' },
-      { label: '买盘承接占比(12根代理)' },
-    ],
-  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
+
+/** 一级分类：盘面 + 五个分类，第二行展示该分类下的策略页 */
+export type ViewGroupId =
+  | 'chart'
+  | 'trend'
+  | 'channel'
+  | 'shape'
+  | 'volume'
+  | 'sentiment';
+
+export interface ViewGroup {
+  id: ViewGroupId;
+  label: string;
+  /** 该分类下的视图；盘面只有自己，不显示第二行 */
+  views: View[];
+}
+
+/**
+ * 分类归属按策略 meta：趋势分类 = A/B/C、通道 = E、形态 = D、量价 = F，
+ * 情绪单独一页。meta 里没有「分类」字段，A、B 的名称分别是「反转共振」
+ * 与「趋势回调」，这里只按归属并入趋势分类，不改策略自身名称。
+ */
+export const VIEW_GROUPS: ViewGroup[] = [
+  { id: 'chart', label: '盘面', views: ['chart'] },
+  { id: 'trend', label: '一、趋势分类', views: ['A', 'B', 'C'] },
+  { id: 'channel', label: '二、通道', views: ['E'] },
+  { id: 'shape', label: '三、形态', views: ['D'] },
+  { id: 'volume', label: '四、量价', views: ['F'] },
+  { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
+];
+
+/** 某个视图属于哪个分类；未知视图回落到盘面 */
+export function groupOfView(view: View): ViewGroup {
+  return VIEW_GROUPS.find((group) => group.views.includes(view)) ?? VIEW_GROUPS[0];
+}
 
 export const isView = (value: unknown): value is View =>
   typeof value === 'string' && (VIEW_IDS as string[]).includes(value);

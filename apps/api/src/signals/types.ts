@@ -1,6 +1,6 @@
 import type { Candle } from '../market/types';
 
-export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type Side = 'long' | 'short';
 export type IndicatorFamily = '趋势' | '动量' | '波动' | '量能';
 

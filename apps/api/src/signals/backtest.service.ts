@@ -66,8 +66,8 @@ export class BacktestService {
       `回测完成：${days} 天 / ${candles.length} 根 / ` +
         `A ${result.strategies.A.trades.length} 笔 / B ${result.strategies.B.trades.length} 笔 / ` +
         `C ${result.strategies.C.trades.length} 笔 / D ${result.strategies.D.trades.length} 笔 / ` +
-        `E ${result.strategies.E.trades.length} 笔 / F ${result.strategies.F.trades.length} 笔 / ` +
-        `G ${result.strategies.G.trades.length} 笔，耗时 ${Date.now() - started} ms`,
+        `E ${result.strategies.E.trades.length} 笔 / F ${result.strategies.F.trades.length} 笔，` +
+        `耗时 ${Date.now() - started} ms`,
     );
     return result;
   }
@@ -80,7 +80,7 @@ export class BacktestService {
     const series = buildSeries(candles);
     const strategies = {} as Record<StrategyId, BacktestStrategyResult>;
 
-    (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).forEach((strategy) => {
+    (['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((strategy) => {
       const paper = new PaperService();
 
       for (let i = MIN_INDEX; i < candles.length; i += 1) {

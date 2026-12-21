@@ -12,9 +12,10 @@ import { z } from 'zod';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { BacktestService } from './backtest.service';
 import { SignalsService } from './signals.service';
+import type { StrategyId } from './types';
 
 const strategyParamSchema = z.object({
-  strategy: z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G']),
+  strategy: z.enum(['A', 'B', 'C', 'D', 'E', 'F']),
 });
 
 const backtestQuerySchema = z.object({
@@ -47,7 +48,7 @@ export class SignalsController {
   @Post('paper/:strategy/reset')
   reset(
     @Param(new ZodValidationPipe(strategyParamSchema))
-    params: { strategy: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' },
+    params: { strategy: StrategyId },
   ) {
     return this.signalsService.resetPaper(params.strategy);
   }

@@ -10,7 +10,7 @@ import { IndicatorBar } from './components/IndicatorBar';
 import { TimeframeBar } from './components/TimeframeBar';
 import { TopBar } from './components/TopBar';
 import { useMarket } from './hooks/useMarket';
-import { VIEW_TABS, type View } from './lib/views';
+import { VIEW_GROUPS, VIEW_TABS, groupOfView, type View } from './lib/views';
 
 export function MarketView() {
   const market = useMarket();
@@ -74,25 +74,54 @@ export function MarketView() {
         barCount={market.candles.length}
       />
 
-      <nav className="view-tabs" role="tablist">
-        {VIEW_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={view === tab.id}
-            title={tab.tech.map((item) => item.label).join(' · ')}
-            className={`view-tab ${view === tab.id ? 'active' : ''}`}
-            onClick={() => {
-              // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
-              setStrategyOverlay(null);
-              setView(tab.id);
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <nav className="view-tabs" role="tablist" aria-label="视图分类">
+        {VIEW_GROUPS.map((group) => {
+          const active = group.id === groupOfView(view).id;
+          return (
+            <button
+              key={group.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`view-group ${active ? 'active' : ''}`}
+              onClick={() => {
+                // 切分类时进入该分类的第一个视图；已在该分类内则保持不变
+                if (active) return;
+                setStrategyOverlay(null);
+                setView(group.views[0]);
+              }}
+            >
+              {group.label}
+            </button>
+          );
+        })}
       </nav>
+
+      {groupOfView(view).id === 'chart' ? null : (
+        <nav className="view-subtabs" role="tablist" aria-label="当前分类下的策略">
+          {groupOfView(view).views.map((id) => {
+            const tab = VIEW_TABS.find((item) => item.id === id);
+            if (!tab) return null;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={view === tab.id}
+                title={tab.tech.map((item) => item.label).join(' · ')}
+                className={`view-tab ${view === tab.id ? 'active' : ''}`}
+                onClick={() => {
+                  // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
+                  setStrategyOverlay(null);
+                  setView(tab.id);
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <main className={`chart-area ${view === 'chart' ? '' : 'scroll'}`}>
         {view === 'chart' ? (

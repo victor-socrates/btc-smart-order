@@ -8,3 +8,4 @@ coverage
 .env.local
 apps/api/prisma/*.db
 .turbo
+.idea

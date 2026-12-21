@@ -1,7 +1,8 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
-import { VIEW_TABS } from '@/features/market/lib/views';
+import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
 import type { Candle, Timeframe } from '@/types/market';
@@ -13,6 +14,7 @@ import type {
 } from '@/types/signals';
 import { useBacktest } from './hooks/useBacktest';
 import { useSignals } from './hooks/useSignals';
+import { TECH_DOCS, techUsage } from './techInfo';
 
 interface Props {
   strategy: StrategyId;
@@ -28,11 +30,10 @@ interface Props {
 const MARKER_COLOR: Record<StrategyId, string> = {
   A: '#f0a020',
   B: '#28afe3',
-  C: '#b07cf5',
-  D: '#2abb93',
-  E: '#e848b9',
-  F: '#f7c948',
-  G: '#5fd3a6',
+  C: '#2abb93',
+  D: '#e848b9',
+  E: '#f7c948',
+  F: '#5fd3a6',
 };
 
 const STRATEGY_TITLE: Record<
@@ -72,23 +73,7 @@ const STRATEGY_TITLE: Record<
     ],
   },
   C: {
-    label: '策略 C · TD 序列',
-    desc: 'DeMark TD Sequential：买入结构 9 配合超卖确认，或 Countdown 13 完成时做多，抓趋势末端的衰竭反弹。',
-    rules: [
-      'TD 买入结构：连续 9 根收盘价低于各自前第 4 根收盘价',
-      'TD Countdown：结构完成后按更严条件（收盘 ≤ 前 2 根最低价）数满 13 根',
-      '触发：Countdown 13，或 结构 9 + RSI<40 / 跌破布林下轨',
-    ],
-    exits: [
-      '止损：最低价触及 开仓价 − 1.5×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 3×ATR(14) 时按止盈价平仓',
-      '超时：持有满 20 根 15m（5 小时）按当根收盘价平仓',
-      '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因为出现卖出结构 / 新的 TD 计数而提前离场',
-    ],
-  },
-  D: {
-    label: '策略 D · 趋势分类 MA/EMA/BBI',
+    label: '策略 C · 趋势分类 MA/EMA/BBI',
     desc: 'MA(5,20)、EMA(12,26)、BBI(3,6,12,24) 三个趋势系统同向时给行情归类为多头，并在出现上穿的那根顺势做多。',
     rules: [
       'BBI = (MA3 + MA6 + MA12 + MA24) / 4',
@@ -104,8 +89,8 @@ const STRATEGY_TITLE: Record<
       '不因均线重新跌破或趋势分类翻转提前离场',
     ],
   },
-  E: {
-    label: '策略 E · 形态（Ichimoku / Alligator / TD）',
+  D: {
+    label: '策略 D · 形态（Ichimoku / Alligator / TD）',
     desc: '三个形态/结构系统一起投票：一目均衡表看多空结构，鳄鱼线看趋势是否张口，TD 序列看是否衰竭，命中两个以上才做多。',
     rules: [
       '一目：收盘站上云层（先行带 A/B），且转换线 > 基准线',
@@ -121,8 +106,8 @@ const STRATEGY_TITLE: Record<
       '不因跌回云层或鳄鱼线闭口提前离场',
     ],
   },
-  F: {
-    label: '策略 F · 通道（BOLL / DC / KC / ENE / SAR）',
+  E: {
+    label: '策略 E · 通道（BOLL / DC / KC / ENE / SAR）',
     desc: '五个通道系统一起盯突破：BOLL、唐奇安、肯特纳、轨道线上轨加上 SAR 翻多，两个以上成立且本根有新突破时做多。',
     rules: [
       'BOLL(20,2)：收盘突破上轨',
@@ -140,8 +125,8 @@ const STRATEGY_TITLE: Record<
       '不因跌回通道内或 SAR 翻空提前离场',
     ],
   },
-  G: {
-    label: '策略 G · 量价（VPVR / 筹码 / 大单 / 深度）',
+  F: {
+    label: '策略 F · 量价（VPVR / 筹码 / 大单 / 深度）',
     desc: '从成交量结构里找主力痕迹：VPVR 价值区、筹码获利盘、大额成交、主力大单净流入、买盘承接深度五个维度投票，三项以上成立且本根有新变化时做多。',
     rules: [
       'VPVR：滚动 96 根按价格分 24 桶，收盘站上价值区上沿 VAH',
@@ -282,6 +267,47 @@ export function StrategyPanel({
   // 技术项来自 views.ts，与后端 strategies.ts 实际计算的指标一一对应
   const tech = VIEW_TABS.find((tab) => tab.id === strategy)?.tech ?? [];
 
+  /** 技术项解释卡片：与成交标记卡片同一套交互（稳定停留、可移入、延迟隐藏） */
+  const [techTip, setTechTip] = useState<{
+    item: TechItem;
+    x: number;
+    y: number;
+  } | null>(null);
+  const techTimer = useRef(0);
+
+  const cancelTechHide = useCallback(() => {
+    if (techTimer.current) {
+      window.clearTimeout(techTimer.current);
+      techTimer.current = 0;
+    }
+  }, []);
+
+  const scheduleTechHide = useCallback(() => {
+    cancelTechHide();
+    techTimer.current = window.setTimeout(() => {
+      techTimer.current = 0;
+      setTechTip(null);
+    }, 200);
+  }, [cancelTechHide]);
+
+  const openTechTip = useCallback(
+    (item: TechItem, target: HTMLElement) => {
+      if (!item.id) return;
+      cancelTechHide();
+      const rect = target.getBoundingClientRect();
+      const width = 360;
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      const top = Math.min(rect.bottom + 8, window.innerHeight - 240);
+      setTechTip({ item, x: left, y: Math.max(12, top) });
+    },
+    [cancelTechHide],
+  );
+
+  // 切换策略时收起旧卡片，避免文字与新策略不匹配
+  useEffect(() => {
+    setTechTip(null);
+  }, [strategy]);
+
   const result = backtest.data?.strategies[strategy];
   const markers = result && timeframe === '15m' ? toMarkers(result) : undefined;
   const recentTrades = result ? [...result.trades].reverse().slice(0, 20) : [];
@@ -310,7 +336,8 @@ export function StrategyPanel({
                 <span
                   className="tech-chip static"
                   key={item.label}
-                  title="该指标没有独立开关，仅作说明"
+                  onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
+                  onMouseLeave={scheduleTechHide}
                 >
                   {item.label}
                 </span>
@@ -322,7 +349,8 @@ export function StrategyPanel({
                 type="button"
                 key={item.label}
                 className={`tech-chip ${active ? 'active' : ''}`}
-                title={`点击开启 ${item.label}`}
+                onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
+                onMouseLeave={scheduleTechHide}
                 onClick={() =>
                   onConfigChange({
                     ...config,
@@ -416,6 +444,40 @@ export function StrategyPanel({
         回测使用交易所历史 15m K 线逐根回放，按收盘价成交、双边手续费 0.05%、单笔风险 0.5% 计算，
         不包含滑点与资金费率；结果仅用于评估规则，不构成任何投资建议。
       </p>
+
+      {techTip && techTip.item.id ? (
+        <div
+          className="tech-tip"
+          style={{ left: techTip.x, top: techTip.y }}
+          onMouseEnter={cancelTechHide}
+          onMouseLeave={scheduleTechHide}
+        >
+          <div className="tech-tip-head">
+            <b>{TECH_DOCS[techTip.item.id].name}</b>
+            <span className="tech-tip-label">{techTip.item.label}</span>
+          </div>
+          <p className="tech-tip-role">{TECH_DOCS[techTip.item.id].role}</p>
+          <div className="tech-tip-section">
+            <span>计算方法</span>
+            <p>{TECH_DOCS[techTip.item.id].formula}</p>
+          </div>
+          <div className="tech-tip-section">
+            <span>本策略用法</span>
+            <p>{techUsage(techTip.item.id, strategy)}</p>
+          </div>
+          <div className="tech-tip-section">
+            <span>当前参数</span>
+            <p>{TECH_DOCS[techTip.item.id].params(config)}</p>
+          </div>
+          <span className="tech-tip-foot">
+            {techTip.item.indicator
+              ? config[techTip.item.indicator].enabled
+                ? '图表已开启该指标'
+                : '点击芯片可在图表开启该指标'
+              : '该指标没有独立图表开关'}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

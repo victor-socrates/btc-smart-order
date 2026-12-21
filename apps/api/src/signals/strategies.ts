@@ -51,28 +51,7 @@ export const STRATEGY_META: StrategyMeta[] = [
   },
   {
     id: 'C',
-    label: '策略 C · TD 序列',
-    timeframe: '15m',
-    description:
-      '用 DeMark TD Sequential 数衰竭：买入结构 9 配合超卖确认，或 Countdown 13 完成时做多，抓趋势末端的反弹。',
-    rules: [
-      'TD 买入结构：连续 9 根收盘价低于各自前第 4 根收盘价',
-      'TD Countdown：结构完成后按更严条件（收盘 ≤ 前 2 根最低价）数满 13 根',
-      '触发条件：Countdown 13 完成，或 结构 9 + RSI<40 / 跌破布林下轨',
-      '只用已收盘的 15m K 线计算',
-    ],
-    exits: [
-      '止损：最低价触及 开仓价 − 1.5×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 3×ATR(14) 时按止盈价平仓',
-      '超时：持有满 20 根 15m（5 小时）按当根收盘价平仓',
-      '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因为出现卖出结构 / 新的 TD 计数而提前离场',
-    ],
-    risk: { riskPerTrade: 0.5, stopAtr: 1.5, takeAtr: 3, maxBars: 20 },
-  },
-  {
-    id: 'D',
-    label: '策略 D · 趋势分类 MA/EMA/BBI',
+    label: '策略 C · 趋势分类 MA/EMA/BBI',
     timeframe: '15m',
     description:
       '用 MA(5,20)、EMA(12,26)、BBI(3,6,12,24) 三个趋势系统给行情分类，三者同向且出现上穿时顺势做多。',
@@ -92,8 +71,8 @@ export const STRATEGY_META: StrategyMeta[] = [
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
-    id: 'E',
-    label: '策略 E · 形态（Ichimoku / Alligator / TD）',
+    id: 'D',
+    label: '策略 D · 形态（Ichimoku / Alligator / TD）',
     timeframe: '15m',
     description:
       '把三个形态/结构系统放在一起投票：一目均衡表判断多空结构，鳄鱼线判断趋势是否张口，TD 序列判断是否衰竭，命中两个以上才做多。',
@@ -113,8 +92,8 @@ export const STRATEGY_META: StrategyMeta[] = [
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
-    id: 'F',
-    label: '策略 F · 通道（BOLL / DC / KC / ENE / SAR）',
+    id: 'E',
+    label: '策略 E · 通道（BOLL / DC / KC / ENE / SAR）',
     timeframe: '15m',
     description:
       '五个通道系统一起盯突破：BOLL、唐奇安、肯特纳、轨道线四个上轨加上 SAR 翻多，两个以上同时成立且本根有新突破时做多。',
@@ -136,8 +115,8 @@ export const STRATEGY_META: StrategyMeta[] = [
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
-    id: 'G',
-    label: '策略 G · 量价（VPVR / 筹码 / 大单 / 深度）',
+    id: 'F',
+    label: '策略 F · 量价（VPVR / 筹码 / 大单 / 深度）',
     timeframe: '15m',
     description:
       '从成交量结构里找主力痕迹：VPVR 价值区、筹码获利盘、大额成交、主力大单净流入、买盘承接深度五个维度投票，三项以上成立且本根有新变化时做多。',
@@ -496,57 +475,8 @@ function evaluateB(
   return null;
 }
 
-/** 策略 C：TD 序列（只做多） */
+/** 策略 C：趋势分类 MA / EMA / BBI（只做多） */
 function evaluateC(
-  candles: Candle[],
-  series: IndicatorSeries,
-  i: number,
-): StrategyOutput | null {
-  if (i < 60) return null;
-  const bar = candles[i];
-
-  const atrValue = series.atr[i];
-  if (!finite(atrValue, series.rsi[i], series.lower[i])) return null;
-
-  // Countdown 数满 13 视为强衰竭；结构 9 需要超卖/下轨确认
-  const countdownHit = series.buyCountdown[i] >= 13;
-  const setupJustCompleted =
-    series.buySetup[i] === 9 && series.buySetup[i - 1] === 8;
-  const oversold = series.rsi[i] < 40 || bar.close <= series.lower[i];
-
-  if (!countdownHit && !(setupJustCompleted && oversold)) return null;
-
-  const hits: Hit[] = [];
-  if (setupJustCompleted) {
-    hits.push({ key: 'setup9', label: 'TD 买入结构 9', family: '动量' });
-  }
-  if (countdownHit) {
-    hits.push({ key: 'countdown13', label: 'TD Countdown 13', family: '动量' });
-  }
-  if (series.rsi[i] < 40) {
-    hits.push({
-      key: 'rsi',
-      label: `RSI ${series.rsi[i].toFixed(1)}`,
-      family: '动量',
-    });
-  }
-  if (bar.close <= series.lower[i]) {
-    hits.push({ key: 'boll', label: '跌破布林下轨', family: '波动' });
-  }
-
-  return {
-    side: 'long',
-    score: hits.length,
-    total: 4,
-    hits,
-    atr: atrValue,
-    stopLoss: bar.close - atrValue * 1.5,
-    takeProfit: bar.close + atrValue * 3,
-  };
-}
-
-/** 策略 D：趋势分类 MA / EMA / BBI（只做多） */
-function evaluateD(
   candles: Candle[],
   series: IndicatorSeries,
   i: number,
@@ -609,8 +539,8 @@ function evaluateD(
   };
 }
 
-/** 策略 E：形态组合（一目 + 鳄鱼 + TD，只做多） */
-function evaluateE(
+/** 策略 D：形态组合（一目 + 鳄鱼 + TD，只做多） */
+function evaluateD(
   candles: Candle[],
   series: IndicatorSeries,
   i: number,
@@ -691,8 +621,8 @@ function evaluateE(
   };
 }
 
-/** 策略 F：通道突破（BOLL / DC / KC / ENE / SAR，只做多） */
-function evaluateF(
+/** 策略 E：通道突破（BOLL / DC / KC / ENE / SAR，只做多） */
+function evaluateE(
   candles: Candle[],
   series: IndicatorSeries,
   i: number,
@@ -763,8 +693,8 @@ function evaluateF(
   };
 }
 
-/** 策略 G：量价（VPVR / 筹码 / 大额成交 / 主力大单 / 承接深度，只做多） */
-function evaluateG(
+/** 策略 F：量价（VPVR / 筹码 / 大额成交 / 主力大单 / 承接深度，只做多） */
+function evaluateF(
   candles: Candle[],
   series: IndicatorSeries,
   i: number,
@@ -844,7 +774,7 @@ function evaluateG(
 
 /** 按索引评估单根 K 线（回测复用同一套规则） */
 export function evaluateAt(
-  strategy: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G',
+  strategy: 'A' | 'B' | 'C' | 'D' | 'E' | 'F',
   candles: Candle[],
   series: IndicatorSeries,
   index: number,
@@ -854,13 +784,12 @@ export function evaluateAt(
   if (strategy === 'C') return evaluateC(candles, series, index);
   if (strategy === 'D') return evaluateD(candles, series, index);
   if (strategy === 'E') return evaluateE(candles, series, index);
-  if (strategy === 'F') return evaluateF(candles, series, index);
-  return evaluateG(candles, series, index);
+  return evaluateF(candles, series, index);
 }
 
 /** 实时评估：对最后一根已收盘 K 线求解 */
 export function evaluateStrategy(
-  strategy: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G',
+  strategy: 'A' | 'B' | 'C' | 'D' | 'E' | 'F',
   candles: Candle[],
 ): StrategyOutput | null {
   if (!candles.length) return null;

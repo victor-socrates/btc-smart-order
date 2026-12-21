@@ -22,7 +22,7 @@ const REPLAY_BARS = 320;
 const MIN_BARS = 60;
 /**
  * 实时评估用的指标预热窗口，与图表默认根数（1000）无关：
- * 策略 G 的筹码分布要 480 根，这里取 500 刚好够用，再大只会拖慢每 10 秒一次的轮询。
+ * 策略 F 的筹码分布要 480 根，这里取 500 刚好够用，再大只会拖慢每 10 秒一次的轮询。
  */
 const WARMUP_BARS = 500;
 const KEEP_SIGNALS = 40;
@@ -107,8 +107,7 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
           `C ${this.paperService.getState('C').trades.length} 笔 / ` +
           `D ${this.paperService.getState('D').trades.length} 笔 / ` +
           `E ${this.paperService.getState('E').trades.length} 笔 / ` +
-          `F ${this.paperService.getState('F').trades.length} 笔 / ` +
-          `G ${this.paperService.getState('G').trades.length} 笔`,
+          `F ${this.paperService.getState('F').trades.length} 笔`,
       );
     } catch (error) {
       this.logger.warn(`信号引擎预热失败：${(error as Error).message}`);
@@ -145,7 +144,7 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
     bar: Candle,
     historical: boolean,
   ): void {
-    (['A', 'B', 'C'] as const).forEach((strategy) => {
+    (['A', 'B'] as const).forEach((strategy) => {
       const result = evaluateStrategy(strategy, candles);
       const signal = result ? this.makeSignal(strategy, bar, result, historical) : null;
 

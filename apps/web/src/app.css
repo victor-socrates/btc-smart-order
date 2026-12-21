@@ -632,6 +632,39 @@ button {
   font-weight: 500;
 }
 
+/* 一级分类：强调色区分层级，二级策略沿用上面的 active 底色 */
+.view-group {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.view-group:hover {
+  color: var(--text);
+}
+
+.view-group.active {
+  color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.view-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 12px 0 20px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
 /* ---------- 情绪视图：撑压线列表（其余布局沿用策略页） ---------- */
 .level-list {
   display: flex;
@@ -1232,6 +1265,70 @@ button {
 .marker-tip-empty {
   margin: 2px 0 0;
   font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* 技术项解释卡片：固定定位，跟随芯片位置，可移入阅读 */
+.tech-tip {
+  position: fixed;
+  z-index: 30;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 96%, #000000);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.tech-tip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tech-tip-head b {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tech-tip-label {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tech-tip-role {
+  margin: 0;
+  color: var(--muted);
+}
+
+.tech-tip-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tech-tip-section span {
+  font-size: 10px;
+  color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+  letter-spacing: 0.02em;
+}
+
+.tech-tip-section p {
+  margin: 0;
+  color: var(--text);
+}
+
+.tech-tip-foot {
+  margin-top: 2px;
+  font-size: 10px;
   color: var(--muted);
 }
 

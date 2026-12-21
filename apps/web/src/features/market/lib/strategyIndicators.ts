@@ -24,27 +24,21 @@ const PRESETS: Record<StrategyId, Partial<IndicatorConfig>> = {
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
     volume: { enabled: true, maPeriods: [10] },
   },
-  // C：TD 序列 + RSI(14) + BOLL(20,2)
+  // C：MA(5,20) + EMA(12,26)
   C: {
-    td: { enabled: true },
-    rsi: { enabled: true, periods: [14] },
-    boll: { enabled: true, period: 20, mult: 2 },
-  },
-  // D：MA(5,20) + EMA(12,26)
-  D: {
     ma: { enabled: true, periods: [5, 20] },
     ema: { enabled: true, periods: [12, 26] },
   },
-  // E：形态组合里只有 TD 有独立图表
-  E: {
+  // D：形态组合里只有 TD 有独立图表
+  D: {
     td: { enabled: true },
   },
-  // F：通道系统里只有 BOLL 有独立图表
-  F: {
+  // E：通道系统里只有 BOLL 有独立图表
+  E: {
     boll: { enabled: true, period: 20, mult: 2 },
   },
-  // G：量价里只有成交量有独立图表（3×MA20 的大额成交口径）
-  G: {
+  // F：量价里只有成交量有独立图表（3×MA20 的大额成交口径）
+  F: {
     volume: { enabled: true, maPeriods: [20] },
   },
 };

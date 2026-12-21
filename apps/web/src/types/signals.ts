@@ -1,4 +1,4 @@
-export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type Side = 'long' | 'short';
 
 export interface Hit {

@@ -24,11 +24,10 @@ const MAX_TRADES = 3000;
 const MAX_BARS: Record<StrategyId, number> = {
   A: 12,
   B: 16,
-  C: 20,
+  C: 24,
   D: 24,
   E: 24,
   F: 24,
-  G: 24,
 };
 
 interface OpenInput {
@@ -72,7 +71,6 @@ export class PaperService {
       D: this.getState('D'),
       E: this.getState('E'),
       F: this.getState('F'),
-      G: this.getState('G'),
     };
   }
 
