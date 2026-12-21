@@ -5,7 +5,7 @@ BTC/USDT 永续合约 K 线监控终端，前后端分离的全栈工程。
 - 前端：深色行情盘面，对齐 AICoin 的视觉口径（绿涨红跌、实心蜡烛、图例回写、收盘倒计时）
 - 后端：统一行情适配层，OKCoin 优先、不可用时自动降级 OKX，并把交易所 WebSocket 转成浏览器可直接消费的 SSE
 - 标的：**BTC-USDT-SWAP 永续合约**（不是现货），价格、涨跌幅、成交量均按合约口径
-- 默认：15 分钟周期、500 根 K 线、深色主题、绿涨红跌
+- 默认：15 分钟周期、1000 根 K 线、深色主题、绿涨红跌
 
 ---
 
@@ -120,10 +120,10 @@ btc-smart-order/
 
 ### 3.3 K 线获取与聚合
 
-- 交易所单页最多 300 根，服务端用 `after` 向前翻页，最多取 1200 根原生 K 线
+- 交易所单页最多 300 根，服务端按时间锚点 `after` 向前翻页，拼够请求的根数（默认 1000）；provider 内部单次最多取 1200 根原生 K 线
 - 非原生周期在服务端聚合（见 `apps/api/src/market/timeframes.ts`）
 - 22 档周期：`1秒 30秒 1分 5分 10分 15分 30分 45分 1小时 2小时 3小时 4小时 8小时 12小时 日线 2日 3日 周线 15日 月线 1季 1年`
-- 默认 `15m`、`500` 根
+- 默认 `15m`、`1000` 根
 
 ---
 
@@ -160,7 +160,7 @@ btc-smart-order/
 | --- | --- | --- |
 | GET | `/api/health` | `{ ok: true, db: "up" \| "down" }` |
 | GET | `/api/market/source` | `{ id, label, instId, degraded[] }` |
-| GET | `/api/market/candles?timeframe=15m&limit=500` | `{ source, timeframe, candles[] }`；`limit` 50–1000，`timeframe` 默认 `15m` |
+| GET | `/api/market/candles?timeframe=15m&limit=1000` | `{ source, timeframe, candles[] }`；`limit` 50–1000（默认 1000，服务端翻页拼够），`timeframe` 默认 `15m` |
 | GET | `/api/market/ticker` | `{ source, ticker }`，带 1.5 秒缓存 |
 | GET | `/api/market/stream` | SSE，见第 4 节 |
 
@@ -191,7 +191,7 @@ btc-smart-order/
 ### MACD 柱的自定义实现
 
 - 计算仍用 klinecharts 内置 MACD（参数 12/26/9，MACD = `(DIF-DEA) × 2`，符合国内习惯）
-- 内置 bar 图元宽度只有槽位的约 25%，且上涨柱用空心描边，500 根时会断断续续；这里覆盖了 `figures`：
+- 内置 bar 图元宽度只有槽位的约 25%，且上涨柱用空心描边，1000 根时会断断续续；这里覆盖了 `figures`：
   - `attrs` 自算矩形：`width = max(1, round(barSpace.bar × 0.7))`，`height = max(1, |零轴 y − 当前值 y|)`
   - `styles` 固定 `PolygonType.Fill`，按正负取涨/跌色
 - 零轴：把 MACD 副图 `value = 0` 的像素位置同步到 DOM，画 1px 灰线，随缩放/切周期重算
@@ -260,7 +260,7 @@ pnpm db:generate  # prisma generate
 
 ## 9. 已实现功能
 
-- BTC/USDT 永续合约 K 线，22 档周期切换，默认 15 分钟、500 根
+- BTC/USDT 永续合约 K 线，22 档周期切换，默认 15 分钟、1000 根
 - 数据源自动探测与降级（OKCoin → OKX），顶栏标明当前源与降级情况
 - 服务端 WebSocket 转 SSE：逐笔成交驱动最后一根 K 线，`tickers` 驱动顶栏
 - 顶栏：最新价、24h 涨跌幅、24h 最高/最低、24h 成交量/成交额、连接状态
@@ -277,9 +277,9 @@ pnpm db:generate  # prisma generate
 ## 10. 已知限制
 
 1. **竖直网格间距**：使用 klinecharts 默认网格（按时间刻度自动生成），没有实现 AICoin 那种固定 66px 的竖线间距；水平网格随价格刻度自适应，颜色按主题固定。
-2. **蜡烛几何**：宽度由 klinecharts 按槽位计算，默认 500 根时实体约 1–2px，不是固定的「实体 4px / 间隙 2px」；影线 1px。
+2. **蜡烛几何**：宽度由 klinecharts 按槽位计算，默认 1000 根时实体约 1px，不是固定的「实体 4px / 间隙 2px」；影线 1px。
 3. **部分周期为服务端本地聚合**：30秒、10分、45分、3小时、8小时、15日、季线、年线由原生周期聚合而成；月/季/年按自然月切分，时间戳取该周期首根原生 K 线时间。
-4. **短周期数据跨度有限**：交易所单页 300 根，1秒 / 30秒 周期取 500 根需要多次翻页，实际覆盖时间很短。
+4. **短周期数据跨度有限**：交易所单页 300 根，1秒 / 30秒 周期取 1000 根需要多次翻页，实际覆盖时间很短。
 5. **断线期间只有顶栏在更新**：SSE 断开时 K 线停止增量更新，靠 EventSource 自动重连恢复；20 秒的 ticker 轮询只兜底顶栏行情。
 6. **数据库只是骨架**：`PrismaService` 尽力连接，`MarketWatch` 模型没有对应接口，也没有 migration 文件。
 7. **未实现的功能**：右侧盘口/买卖胶囊/深度图、左侧画线栏、画线工具、自选与多标的、价格提醒、消息推送。

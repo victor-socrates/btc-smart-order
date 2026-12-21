@@ -1,0 +1,71 @@
+import type { StrategyId } from '@/types/signals';
+import type { IndicatorConfig } from './indicators';
+
+/**
+ * 策略页图表要展示的指标组合，来源是 apps/api/src/signals/strategies.ts
+ * 里各 evaluateX 真正参与计算的指标与周期（buildSeries 里 RSI(14)、BOLL(20,2)、
+ * KDJ(9,3,3)、MACD(12,26,9)、EMA/MA/均量周期）。
+ * 只列图表画得出来的：CCI、ADX、BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
+ * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
+ */
+const PRESETS: Record<StrategyId, Partial<IndicatorConfig>> = {
+  // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5
+  A: {
+    boll: { enabled: true, period: 20, mult: 2 },
+    rsi: { enabled: true, periods: [14] },
+    kdj: { enabled: true, n: 9, k: 3, d: 3 },
+    macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
+    volume: { enabled: true, maPeriods: [5] },
+  },
+  // B：EMA(20,60) + MACD + KDJ + 量能 1.2×MA10
+  B: {
+    ema: { enabled: true, periods: [20, 60] },
+    macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
+    kdj: { enabled: true, n: 9, k: 3, d: 3 },
+    volume: { enabled: true, maPeriods: [10] },
+  },
+  // C：TD 序列 + RSI(14) + BOLL(20,2)
+  C: {
+    td: { enabled: true },
+    rsi: { enabled: true, periods: [14] },
+    boll: { enabled: true, period: 20, mult: 2 },
+  },
+  // D：MA(5,20) + EMA(12,26)
+  D: {
+    ma: { enabled: true, periods: [5, 20] },
+    ema: { enabled: true, periods: [12, 26] },
+  },
+  // E：形态组合里只有 TD 有独立图表
+  E: {
+    td: { enabled: true },
+  },
+  // F：通道系统里只有 BOLL 有独立图表
+  F: {
+    boll: { enabled: true, period: 20, mult: 2 },
+  },
+  // G：量价里只有成交量有独立图表（3×MA20 的大额成交口径）
+  G: {
+    volume: { enabled: true, maPeriods: [20] },
+  },
+};
+
+/** 全部关闭的基底，保证策略页只出现该策略用到的指标 */
+const ALL_OFF: IndicatorConfig = {
+  ma: { enabled: false, periods: [5, 10, 30] },
+  ema: { enabled: false, periods: [5, 10, 30, 60, 120] },
+  boll: { enabled: false, period: 20, mult: 2 },
+  volume: { enabled: false, maPeriods: [5, 10] },
+  macd: { enabled: false, fast: 12, slow: 26, signal: 9 },
+  kdj: { enabled: false, n: 9, k: 3, d: 3 },
+  rsi: { enabled: false, periods: [6, 12, 24] },
+  td: { enabled: false },
+  mavol: { enabled: false, periods: [5, 10] },
+};
+
+/**
+ * 策略页的图表指标配置：纯展示层，不写入 preferences / localStorage，
+ * 切回盘面时直接丢弃，首页仍用用户自己的选择。
+ */
+export function strategyIndicators(strategy: StrategyId): IndicatorConfig {
+  return { ...ALL_OFF, ...PRESETS[strategy] };
+}

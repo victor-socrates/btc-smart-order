@@ -1,7 +1,7 @@
 import type { IndicatorConfig } from './indicators';
 
 /** 盘面与策略页的 Tab 定义，localStorage 恢复时也用它做校验 */
-export type View = 'chart' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+export type View = 'chart' | 'sentiment' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -30,6 +30,16 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'EMA(5,10,30,60,120)', indicator: 'ema' },
       { label: 'MACD(12,26,9)', indicator: 'macd' },
       { label: '成交量(MA5,MA10)', indicator: 'volume' },
+    ],
+  },
+  {
+    id: 'sentiment',
+    label: '情绪',
+    tech: [
+      { label: '智能撑压线（成交密集区 + 摆动高低点）' },
+      { label: 'S1 撑压回归 / S2 撑压突破（ADX 市场状态过滤）' },
+      { label: 'S3 资金费率极值 + 持仓量变化' },
+      { label: 'S4 多空账户比极值' },
     ],
   },
   {

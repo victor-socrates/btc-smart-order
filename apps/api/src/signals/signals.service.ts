@@ -20,6 +20,11 @@ const POLL_MS = 10_000;
 const REPLAY_BARS = 320;
 /** 需要至少 60 根历史才能把 EMA60 / ADX 算稳 */
 const MIN_BARS = 60;
+/**
+ * 实时评估用的指标预热窗口，与图表默认根数（1000）无关：
+ * 策略 G 的筹码分布要 480 根，这里取 500 刚好够用，再大只会拖慢每 10 秒一次的轮询。
+ */
+const WARMUP_BARS = 500;
 const KEEP_SIGNALS = 40;
 
 @Injectable()
@@ -127,7 +132,10 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
 
   /** 只取已收盘的 K 线，最后一根由交易所返回的是盘中数据 */
   private async loadClosed(): Promise<Candle[]> {
-    const { source, candles } = await this.marketService.getCandles(TIMEFRAME, 500);
+    const { source, candles } = await this.marketService.getCandles(
+      TIMEFRAME,
+      WARMUP_BARS,
+    );
     this.sourceLabel = source.label;
     return candles.slice(0, -1);
   }

@@ -1,12 +1,16 @@
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
+import { SentimentView } from '@/features/sentiment/SentimentView';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePreferences } from '@/stores/preferences';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import type { IndicatorConfig } from './lib/indicators';
+import { strategyIndicators } from './lib/strategyIndicators';
 import { ChartPanel } from './components/ChartPanel';
 import { IndicatorBar } from './components/IndicatorBar';
 import { TimeframeBar } from './components/TimeframeBar';
 import { TopBar } from './components/TopBar';
 import { useMarket } from './hooks/useMarket';
-import { VIEW_TABS } from './lib/views';
+import { VIEW_TABS, type View } from './lib/views';
 
 export function MarketView() {
   const market = useMarket();
@@ -19,6 +23,12 @@ export function MarketView() {
   const setIndicators = usePreferences((state) => state.setIndicators);
   const setView = usePreferences((state) => state.setView);
 
+  /** 策略页里手动开关指标只影响当前这次浏览，离开就丢弃，不写回首页偏好 */
+  const [strategyOverlay, setStrategyOverlay] = useState<{
+    view: Exclude<View, 'chart' | 'sentiment'>;
+    config: IndicatorConfig;
+  } | null>(null);
+
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
@@ -26,6 +36,22 @@ export function MarketView() {
   }, [theme, colorMode]);
 
   const showLoadingCover = market.loading && market.candles.length === 0;
+
+  // 盘面与情绪页用用户自己的选择；策略页用该策略实际计算的指标组合
+  const displayConfig =
+    view === 'chart' || view === 'sentiment'
+      ? indicators
+      : strategyOverlay?.view === view
+        ? strategyOverlay.config
+        : strategyIndicators(view);
+
+  const handleConfigChange = (next: IndicatorConfig) => {
+    if (view === 'chart' || view === 'sentiment') {
+      setIndicators(next);
+      return;
+    }
+    setStrategyOverlay({ view, config: next });
+  };
 
   return (
     <div className="app">
@@ -57,7 +83,11 @@ export function MarketView() {
             aria-selected={view === tab.id}
             title={tab.tech.map((item) => item.label).join(' · ')}
             className={`view-tab ${view === tab.id ? 'active' : ''}`}
-            onClick={() => setView(tab.id)}
+            onClick={() => {
+              // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
+              setStrategyOverlay(null);
+              setView(tab.id);
+            }}
           >
             {tab.label}
           </button>
@@ -66,42 +96,61 @@ export function MarketView() {
 
       <main className={`chart-area ${view === 'chart' ? '' : 'scroll'}`}>
         {view === 'chart' ? (
-          <>
-            <div className="chart-stage">
-              <ChartPanel
-                candles={market.candles}
-                config={indicators}
-                theme={theme}
-                colorMode={colorMode}
-                timeframe={market.timeframe}
-                dataVersion={market.dataVersion}
-              />
+          <ErrorBoundary
+            resetKey={`chart-${market.timeframe}`}
+            title="K 线视图渲染失败"
+          >
+            <>
+              <div className="chart-stage">
+                <ChartPanel
+                  candles={market.candles}
+                  config={displayConfig}
+                  theme={theme}
+                  colorMode={colorMode}
+                  timeframe={market.timeframe}
+                  dataVersion={market.dataVersion}
+                />
 
-              {showLoadingCover ? (
-                <div className="cover">正在加载 BTC/USDT 永续 K 线…</div>
-              ) : null}
+                {showLoadingCover ? (
+                  <div className="cover">正在加载 BTC/USDT 永续 K 线…</div>
+                ) : null}
 
-              {market.error ? (
-                <div className="cover error">
-                  <span>{market.error}</span>
-                  <button onClick={market.reload}>重试</button>
-                </div>
-              ) : null}
-            </div>
+                {market.error ? (
+                  <div className="cover error">
+                    <span>{market.error}</span>
+                    <button onClick={market.reload}>重试</button>
+                  </div>
+                ) : null}
+              </div>
 
-            <IndicatorBar config={indicators} onChange={setIndicators} />
-          </>
+              <IndicatorBar config={displayConfig} onChange={handleConfigChange} />
+            </>
+          </ErrorBoundary>
+        ) : view === 'sentiment' ? (
+          <ErrorBoundary resetKey="sentiment" title="情绪视图渲染失败">
+            <SentimentView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+            />
+          </ErrorBoundary>
         ) : (
-          <StrategyPanel
-            strategy={view}
-            candles={market.candles}
-            dataVersion={market.dataVersion}
-            timeframe={market.timeframe}
-            config={indicators}
-            onConfigChange={setIndicators}
-            theme={theme}
-            colorMode={colorMode}
-          />
+          <ErrorBoundary resetKey={view} title="策略视图渲染失败">
+            <StrategyPanel
+              strategy={view}
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+            />
+          </ErrorBoundary>
         )}
       </main>
     </div>

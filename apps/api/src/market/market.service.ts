@@ -113,7 +113,7 @@ export class MarketService {
     }
 
     const { value, selection } = await this.withFallback((provider) =>
-      provider.fetchCandles(timeframe, limit),
+      this.backfill(provider, timeframe, limit),
     );
     this.candleCache.set(cacheKey, { at: Date.now(), candles: value });
 
@@ -125,47 +125,56 @@ export class MarketService {
 
   /**
    * 回溯取长历史：带时间锚点向前翻页，凑够 totalBars 根连续 K 线。
-   * 一次回测要几万根 15m，而交易所单页上限只有 300 根，所以必须多页回补；
-   * 这里刻意不走 getCandles 的短缓存，避免长历史挤掉实时 K 线。
+   * 交易所单页上限只有 300 根（聚合周期还要再乘 ratio），一次请求拿不到 1000 根，
+   * 所以默认根数改成 1000 后必须由这里多页拼够；回测要几万根 15m 同样走这里。
+   * getCandles 命中 5 秒短缓存，getHistory 刻意不进缓存，避免长历史挤掉实时 K 线。
    */
   async getHistory(
     timeframe: Timeframe,
     totalBars: number,
   ): Promise<{ source: SourceInfo; candles: Candle[] }> {
-    const target = Math.max(1, Math.ceil(totalBars));
-    // 目标区间的最早时刻：回溯到它之前就说明整段区间已经取全
-    const floor = Date.now() - target * timeframeMs(timeframe) * 1.05;
-
-    const { value, selection } = await this.withFallback(async (provider) => {
-      const unique = new Map<number, Candle>();
-      let anchor: number | undefined;
-
-      for (
-        let page = 0;
-        page < MAX_HISTORY_PAGES && unique.size < target;
-        page += 1
-      ) {
-        const batch = await provider.fetchCandles(timeframe, HISTORY_PAGE, anchor);
-        if (!batch.length) break;
-
-        // 相邻两页在锚点处会重叠一根，用更早那一页的数据覆盖，保证聚合完整
-        batch.forEach((candle) => unique.set(candle.timestamp, candle));
-
-        const oldest = batch[0].timestamp;
-        if (!Number.isFinite(oldest) || oldest === anchor) break;
-        anchor = oldest;
-        if (oldest <= floor) break;
-      }
-
-      return [...unique.values()]
-        .sort((a, b) => a.timestamp - b.timestamp)
-        .slice(-target);
-    });
+    const { value, selection } = await this.withFallback((provider) =>
+      this.backfill(provider, timeframe, totalBars),
+    );
 
     return {
       source: this.toSourceInfo(selection.provider, selection.degraded),
       candles: value,
     };
+  }
+
+  /** 单页 300 根向前回溯，直到凑够 target 根或用尽交易所历史 */
+  private async backfill(
+    provider: MarketProvider,
+    timeframe: Timeframe,
+    totalBars: number,
+  ): Promise<Candle[]> {
+    const target = Math.max(1, Math.ceil(totalBars));
+    // 目标区间的最早时刻：回溯到它之前就说明整段区间已经取全
+    const floor = Date.now() - target * timeframeMs(timeframe) * 1.05;
+    const unique = new Map<number, Candle>();
+    let anchor: number | undefined;
+
+    for (
+      let page = 0;
+      page < MAX_HISTORY_PAGES && unique.size < target;
+      page += 1
+    ) {
+      const batch = await provider.fetchCandles(timeframe, HISTORY_PAGE, anchor);
+      if (!batch.length) break;
+
+      // 相邻两页在锚点处会重叠一根，用更早那一页的数据覆盖，保证聚合完整
+      batch.forEach((candle) => unique.set(candle.timestamp, candle));
+
+      const oldest = batch[0].timestamp;
+      if (!Number.isFinite(oldest) || oldest === anchor) break;
+      anchor = oldest;
+      if (oldest <= floor) break;
+    }
+
+    return [...unique.values()]
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .slice(-target);
   }
 
   /** 主源请求失败时立刻失效探测结果，重新择优并重试一次 */

@@ -4,7 +4,7 @@ import { fetchCandles, fetchMarketSource, fetchTicker } from '@/api/market';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 import type { Candle, ConnState, Timeframe, Ticker } from '@/types/market';
 
-export const BAR_COUNT = 500;
+export const BAR_COUNT = 1000;
 
 interface StreamTrade {
   price: number;

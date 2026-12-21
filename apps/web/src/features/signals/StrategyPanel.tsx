@@ -1,4 +1,5 @@
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
+import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS } from '@/features/market/lib/views';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
@@ -164,12 +165,11 @@ const pad = (value: number) => String(value).padStart(2, '0');
 
 function formatTime(ts: number) {
   const date = new Date(ts);
+  if (!Number.isFinite(date.getTime())) return '--';
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
     date.getMinutes(),
   )}`;
 }
-
-const price = (value: number) => value.toFixed(1);
 
 const SIDE_LABEL = { long: '多', short: '空' } as const;
 const REASON_LABEL = { tp: '止盈', sl: '止损', timeout: '超时' } as const;
@@ -186,17 +186,17 @@ function StatsCards({
   const tone = stats.netPnl >= 0 ? 'up' : 'down';
 
   const items = [
-    { label: '回测净值', value: balance.toFixed(2), hint: `初始 ${startBalance}` },
+    { label: '回测净值', value: fixed(balance, 2), hint: `初始 ${startBalance}` },
     {
       label: '累计盈亏',
-      value: `${stats.netPnl >= 0 ? '+' : ''}${stats.netPnl.toFixed(2)}`,
-      hint: `${totalPct >= 0 ? '+' : ''}${totalPct.toFixed(2)}%`,
+      value: fixedSigned(stats.netPnl, 2),
+      hint: `${fixedSigned(totalPct, 2)}%`,
       tone,
     },
-    { label: '胜率', value: `${stats.winRate}%`, hint: `${stats.wins} 胜 / ${stats.losses} 负` },
-    { label: '盈亏比', value: `${stats.profitFactor}`, hint: '总盈利 / 总亏损' },
-    { label: '每笔期望', value: `${stats.expectancy}`, hint: 'USDT / 笔' },
-    { label: '最大回撤', value: `${stats.maxDrawdown}%`, hint: '按净值峰谷' },
+    { label: '胜率', value: `${fixed(stats.winRate, 1)}%`, hint: `${stats.wins} 胜 / ${stats.losses} 负` },
+    { label: '盈亏比', value: fixed(stats.profitFactor, 2), hint: '总盈利 / 总亏损' },
+    { label: '每笔期望', value: fixed(stats.expectancy, 2), hint: 'USDT / 笔' },
+    { label: '最大回撤', value: `${fixed(stats.maxDrawdown, 2)}%`, hint: '按净值峰谷' },
     { label: '最大连亏', value: `${stats.maxConsecutiveLosses}`, hint: '笔' },
     { label: '成交笔数', value: `${stats.count}`, hint: '含未平仓' },
   ];
@@ -249,11 +249,10 @@ function TradeRows({ trades }: { trades: BacktestTrade[] }) {
             <td>
               <span className={`side-badge ${trade.side}`}>{SIDE_LABEL[trade.side]}</span>
             </td>
-            <td>{price(trade.entryPrice)}</td>
-            <td>{price(trade.exitPrice)}</td>
+            <td>{fixed(trade.entryPrice, 1)}</td>
+            <td>{fixed(trade.exitPrice, 1)}</td>
             <td className={trade.pnl >= 0 ? 'up' : 'down'}>
-              {trade.pnl >= 0 ? '+' : ''}
-              {trade.pnl.toFixed(2)}
+              {fixedSigned(trade.pnl, 2)}
             </td>
             <td>{REASON_LABEL[trade.reason]}</td>
             <td>{trade.barsHeld}</td>

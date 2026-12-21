@@ -79,8 +79,14 @@ export class PaperService {
   /**
    * 处理一根已收盘的 K 线：先结算已有持仓，再决定是否按信号开新仓。
    * 全程只使用已收盘数据，不做盘中触发。
+   * maxBars 允许调用方覆盖默认持仓上限（情绪策略复用同一套撮合与统计）。
    */
-  onBar(strategy: StrategyId, bar: Candle, signal: Signal | null): PaperState {
+  onBar(
+    strategy: StrategyId,
+    bar: Candle,
+    signal: Signal | null,
+    maxBars = MAX_BARS[strategy],
+  ): PaperState {
     const state = this.getState(strategy);
 
     if (state.position) {
@@ -99,7 +105,7 @@ export class PaperService {
         this.close(state, position, position.stopLoss, bar.timestamp, 'sl');
       } else if (hitTake) {
         this.close(state, position, position.takeProfit, bar.timestamp, 'tp');
-      } else if (position.barsHeld >= MAX_BARS[strategy]) {
+      } else if (position.barsHeld >= maxBars) {
         this.close(state, position, bar.close, bar.timestamp, 'timeout');
       } else {
         state.position = position;
