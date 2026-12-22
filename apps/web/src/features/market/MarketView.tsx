@@ -1,3 +1,4 @@
+import { BookOpen, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react';
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { SentimentView } from '@/features/sentiment/SentimentView';
@@ -99,6 +100,7 @@ export function MarketView() {
       <nav className="view-tabs" role="tablist" aria-label="视图分类">
         {VIEW_GROUPS.map((group) => {
           const active = group.id === activeGroup.id;
+          const GroupIcon = group.icon;
           return (
             <button
               key={group.id}
@@ -113,6 +115,7 @@ export function MarketView() {
                 setView(group.views[0]);
               }}
             >
+              <GroupIcon className="ui-icon" size={13} />
               {group.label}
             </button>
           );
@@ -123,6 +126,7 @@ export function MarketView() {
           aria-haspopup="dialog"
           onClick={() => setGuideOpen(true)}
         >
+          <BookOpen className="ui-icon" size={13} />
           指标说明
         </button>
       </nav>
@@ -133,6 +137,7 @@ export function MarketView() {
           {activeGroup.views.map((id) => {
             const tab = VIEW_TABS.find((item) => item.id === id);
             if (!tab) return null;
+            const TabIcon = tab.icon;
             return (
               <Tooltip
                 key={tab.id}
@@ -162,6 +167,7 @@ export function MarketView() {
                     setView(tab.id);
                   }}
                 >
+                  <TabIcon className="ui-icon" size={13} />
                   {tab.label}
                 </button>
               </Tooltip>
@@ -189,13 +195,20 @@ export function MarketView() {
                 />
 
                 {showLoadingCover ? (
-                  <div className="cover">正在加载 BTC/USDT 永续 K 线…</div>
+                  <div className="cover">
+                    <LoaderCircle className="ui-icon animate-spin" size={16} />
+                    正在加载 BTC/USDT 永续 K 线…
+                  </div>
                 ) : null}
 
                 {market.error ? (
                   <div className="cover error">
+                    <TriangleAlert className="ui-icon" size={16} />
                     <span>{market.error}</span>
-                    <button onClick={market.reload}>重试</button>
+                    <button onClick={market.reload}>
+                      <RotateCcw className="ui-icon" size={13} />
+                      重试
+                    </button>
                   </div>
                 ) : null}
               </div>

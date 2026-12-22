@@ -1,3 +1,4 @@
+import { Activity, BarChart3, Ellipsis, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { TECH_DOCS, type TechId } from '@/features/signals/techInfo';
@@ -20,6 +21,7 @@ interface BarItem {
 
 interface BarGroup {
   title: string;
+  icon: typeof TrendingUp;
   items: BarItem[];
 }
 
@@ -27,6 +29,7 @@ interface BarGroup {
 const GROUPS: BarGroup[] = [
   {
     title: '趋势',
+    icon: TrendingUp,
     items: [
       { key: 'ma', label: 'MA', kind: 'main' },
       { key: 'ema', label: 'EMA', kind: 'main' },
@@ -35,6 +38,7 @@ const GROUPS: BarGroup[] = [
   },
   {
     title: '动量/震荡',
+    icon: Activity,
     items: [
       { key: 'macd', label: 'MACD', kind: 'sub' },
       { key: 'kdj', label: 'KDJ', kind: 'sub' },
@@ -43,6 +47,7 @@ const GROUPS: BarGroup[] = [
   },
   {
     title: '量能',
+    icon: BarChart3,
     items: [
       { key: 'volume', label: 'VOLUME', kind: 'sub' },
       { key: 'mavol', label: 'MAVOL', kind: 'sub' },
@@ -50,6 +55,7 @@ const GROUPS: BarGroup[] = [
   },
   {
     title: '其他',
+    icon: Ellipsis,
     items: [
       { key: 'td', label: 'TD', kind: 'sub' },
       {
@@ -89,10 +95,18 @@ export function IndicatorBar({ config, onChange }: Props) {
 
   return (
     <div className="indicator-bar" role="toolbar" aria-label="指标">
-      <span className="indicator-bar-label">指标</span>
-      {GROUPS.map((group) => (
-        <div className="indicator-group" key={group.title}>
-          <span className="indicator-group-title">{group.title}</span>
+      <span className="indicator-bar-label">
+        <SlidersHorizontal className="ui-icon" size={12} />
+        指标
+      </span>
+      {GROUPS.map((group) => {
+        const GroupIcon = group.icon;
+        return (
+          <div className="indicator-group" key={group.title}>
+            <span className="indicator-group-title">
+              <GroupIcon className="ui-icon" size={11} />
+              {group.title}
+            </span>
           {group.items.map((item) => {
             const kindLabel = item.kind === 'main' ? '主图叠加' : '副图';
             if (item.unavailable) {
@@ -156,8 +170,9 @@ export function IndicatorBar({ config, onChange }: Props) {
               </Tooltip>
             );
           })}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { ChartCandlestick, Moon, Sun } from 'lucide-react';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { TIMEFRAME_SPECS } from '@/features/market/lib/timeframes';
@@ -41,7 +42,10 @@ export function TimeframeBar({
         ))}
       </div>
 
-      <span className="bar-count">{barCount} 根</span>
+      <span className="bar-count">
+        <ChartCandlestick className="ui-icon" size={12} />
+        {barCount} 根
+      </span>
 
       <div className="toolbar-right">
         <div className="switch" role="group" aria-label="主题">
@@ -49,12 +53,14 @@ export function TimeframeBar({
             className={theme === 'light' ? 'active' : ''}
             onClick={() => onThemeChange('light')}
           >
+            <Sun className="ui-icon" size={12} />
             浅色
           </button>
           <button
             className={theme === 'dark' ? 'active' : ''}
             onClick={() => onThemeChange('dark')}
           >
+            <Moon className="ui-icon" size={12} />
             深色
           </button>
         </div>

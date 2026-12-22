@@ -7,6 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { BookOpen, ChevronDown, Info, X } from 'lucide-react';
 import {
   REGIME_BADGE,
   type GuideStage,
@@ -116,7 +117,10 @@ export function IndicatorGuideDialog({ guide, onClose }: Props) {
       >
         <header className="guide-head">
           <div className="guide-head-text">
-            <h2 id={titleId}>指标说明 · {guide.title}</h2>
+            <h2 id={titleId}>
+              <BookOpen className="ui-icon" size={16} />
+              指标说明 · {guide.title}
+            </h2>
             <p className="guide-summary">{guide.summary}</p>
           </div>
           <button
@@ -126,6 +130,7 @@ export function IndicatorGuideDialog({ guide, onClose }: Props) {
             onClick={onClose}
             aria-label="关闭指标说明"
           >
+            <X className="ui-icon" size={13} />
             关闭
           </button>
         </header>
@@ -160,7 +165,7 @@ export function IndicatorGuideDialog({ guide, onClose }: Props) {
                       className={`guide-chevron ${open ? 'open' : ''}`}
                       aria-hidden="true"
                     >
-                      ▾
+                      <ChevronDown className="ui-icon" size={14} />
                     </span>
                   </button>
                 </h3>
@@ -172,7 +177,8 @@ export function IndicatorGuideDialog({ guide, onClose }: Props) {
                     className="guide-item-body"
                   >
                     <p className="guide-regime-note">
-                      适用市况：{item.regimeNote}
+                      <Info className="ui-icon" size={13} />
+                      <span>适用市况：{item.regimeNote}</span>
                     </p>
                     <dl className="guide-sections">
                       <div className="guide-section">

@@ -1,5 +1,21 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  CircleDollarSign,
+  Clock,
+  Coins,
+  Hash,
+  LoaderCircle,
+  Repeat,
+  Scale,
+  ShieldCheck,
+  Target,
+  Timer,
+  TrendingDown,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type {
@@ -248,11 +264,15 @@ export function StatusPanel({
     >
       <div className="status-head">
         <span className="status-title">
+          <Activity className="ui-icon" size={14} />
           当前状态{modeLabel ? ` · ${modeLabel}` : ''}
         </span>
         <span className={`status-badge ${position}`}>{POSITION_LABEL[position]}</span>
         {refreshing ? (
-          <span className="status-refreshing">新 K 线已收盘，正在按最新已收盘 K 线重算…</span>
+          <span className="status-refreshing">
+            <LoaderCircle className="ui-icon animate-spin" size={12} />
+            新 K 线已收盘，正在按最新已收盘 K 线重算…
+          </span>
         ) : (
           <span className="strategy-tag muted">
             已按最新已收盘 K 线 {formatTime(status.barTs)} 重算，只用已收盘数据
@@ -338,16 +358,20 @@ export function ExitModeTabs({
 }) {
   return (
     <div className="switch" role="group" aria-label="离场口径">
-      {(['atr', 'reverse'] as ExitMode[]).map((mode) => (
-        <button
-          key={mode}
-          type="button"
-          className={value === mode ? 'active' : ''}
-          onClick={() => onChange(mode)}
-        >
-          {modes[mode].label}
-        </button>
-      ))}
+      {(['atr', 'reverse'] as ExitMode[]).map((mode) => {
+        const ModeIcon = mode === 'atr' ? ShieldCheck : Repeat;
+        return (
+          <button
+            key={mode}
+            type="button"
+            className={value === mode ? 'active' : ''}
+            onClick={() => onChange(mode)}
+          >
+            <ModeIcon className="ui-icon" size={12} />
+            {modes[mode].label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -369,37 +393,72 @@ export function StatsCards({
 
   const cards: {
     label: string;
+    icon: LucideIcon;
     value: string;
     hint: string;
     tone?: 'up' | 'down';
   }[] = [
     {
       label: '盈亏净值',
+      icon: Wallet,
       value: fixed(result.balance, 2),
       hint: `已平仓，固定本金 ${startBalance}`,
     },
     {
       label: '累计盈亏',
+      icon: CircleDollarSign,
       value: fixedSigned(stats.netPnl, 2),
       hint: `${fixedSigned(totalPct, 2)}%`,
       tone: stats.netPnl >= 0 ? 'up' : 'down',
     },
     {
       label: '胜率',
+      icon: Target,
       value: `${fixed(stats.winRate, 1)}%`,
       hint: `${stats.wins} 胜 / ${stats.losses} 负`,
     },
-    { label: '盈亏比', value: fixed(stats.profitFactor, 2), hint: '总盈利 / 总亏损' },
-    { label: '每笔期望', value: fixed(stats.expectancy, 2), hint: 'USDT / 笔' },
-    { label: '最大回撤', value: `${fixed(stats.maxDrawdown, 2)}%`, hint: '按盈亏净值峰谷' },
-    { label: '最大连亏', value: `${stats.maxConsecutiveLosses}`, hint: '笔' },
-    { label: '成交笔数', value: `${stats.count}`, hint: '已平仓' },
-    { label: '平均开仓间隔', value: interval.value, hint: interval.hint },
+    {
+      label: '盈亏比',
+      icon: Scale,
+      value: fixed(stats.profitFactor, 2),
+      hint: '总盈利 / 总亏损',
+    },
+    {
+      label: '每笔期望',
+      icon: Coins,
+      value: fixed(stats.expectancy, 2),
+      hint: 'USDT / 笔',
+    },
+    {
+      label: '最大回撤',
+      icon: TrendingDown,
+      value: `${fixed(stats.maxDrawdown, 2)}%`,
+      hint: '按盈亏净值峰谷',
+    },
+    {
+      label: '最大连亏',
+      icon: TrendingDown,
+      value: `${stats.maxConsecutiveLosses}`,
+      hint: '笔',
+    },
+    {
+      label: '成交笔数',
+      icon: Hash,
+      value: `${stats.count}`,
+      hint: '已平仓',
+    },
+    {
+      label: '平均开仓间隔',
+      icon: Timer,
+      value: interval.value,
+      hint: interval.hint,
+    },
   ];
 
   if (result.mode === 'reverse') {
     cards.push({
       label: '反手次数',
+      icon: Repeat,
       value: `${result.reversals}`,
       hint: '平旧仓 + 反向开仓',
     });
@@ -407,6 +466,7 @@ export function StatsCards({
 
   cards.push({
     label: '浮动持仓',
+    icon: Clock,
     value: result.floating ? fixedSigned(result.floating.pnl, 2) : '无',
     hint: result.floating
       ? `${result.floating.side === 'long' ? '多' : '空'} ${
@@ -421,13 +481,19 @@ export function StatsCards({
 
   return (
     <section className="stats-grid">
-      {cards.map((card) => (
-        <div className="stat-card" key={card.label}>
-          <span className="stat-card-label">{card.label}</span>
-          <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
-          <span className="stat-card-hint">{card.hint}</span>
-        </div>
-      ))}
+      {cards.map((card) => {
+        const CardIcon = card.icon;
+        return (
+          <div className="stat-card" key={card.label}>
+            <span className="stat-card-label">
+              <CardIcon className="ui-icon" size={12} />
+              {card.label}
+            </span>
+            <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
+            <span className="stat-card-hint">{card.hint}</span>
+          </div>
+        );
+      })}
     </section>
   );
 }

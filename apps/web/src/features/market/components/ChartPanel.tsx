@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import {
   ActionType,
   DomPosition,
@@ -1833,7 +1834,10 @@ export function ChartPanel({
       <canvas className="marker-layer" ref={markerCanvasRef} />
 
       {loadingOlder ? (
-        <div className="chart-older-hint">正在加载更早 K 线…</div>
+        <div className="chart-older-hint">
+          <LoaderCircle className="ui-icon animate-spin" size={12} />
+          正在加载更早 K 线…
+        </div>
       ) : null}
 
       {legendBlocks.map((block) => (

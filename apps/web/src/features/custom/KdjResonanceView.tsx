@@ -1,4 +1,18 @@
 import { useState } from 'react';
+import {
+  ArrowUpDown,
+  ChartLine,
+  Clock,
+  Database,
+  Gauge,
+  Layers,
+  ListTree,
+  LoaderCircle,
+  LogIn,
+  LogOut,
+  Sparkles,
+  TriangleAlert,
+} from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
@@ -152,15 +166,29 @@ export function KdjResonanceView({
     <div className="strategy-page">
       <header className="strategy-head">
         <div className="strategy-title">
-          <h2>自定义 1 · KDJ 双周期拐点共振</h2>
-          <span className="strategy-tag">15m 交易 · 1h 确认</span>
-          <span className="strategy-tag">全周期单段 {days} 天</span>
-          <span className="strategy-tag">多空双向</span>
+          <h2>
+            <Sparkles className="ui-icon" size={16} />
+            自定义 1 · KDJ 双周期拐点共振
+          </h2>
+          <span className="strategy-tag">
+            <Clock className="ui-icon" size={11} />
+            15m 交易 · 1h 确认
+          </span>
+          <span className="strategy-tag">
+            <Database className="ui-icon" size={11} />
+            全周期单段 {days} 天
+          </span>
+          <span className="strategy-tag">
+            <ArrowUpDown className="ui-icon" size={11} />
+            多空双向
+          </span>
           <span className="strategy-tag regime-range">
+            <Gauge className="ui-icon" size={11} />
             适用市况：{REGIME_LABEL.range}
           </span>
           {data ? (
             <span className="strategy-tag muted">
+              <Database className="ui-icon" size={11} />
               {data.bars} 根 15m / {data.h1Bars} 根 1h · {dayOf(data.from)} →{' '}
               {dayOf(data.to)} · {data.source}
             </span>
@@ -173,7 +201,10 @@ export function KdjResonanceView({
           当时及之前已收盘的 15m 与 1h K 线，不使用未来数据。
         </p>
         <div className="strategy-tech">
-          <span className="strategy-tech-title">技术项</span>
+          <span className="strategy-tech-title">
+            <Layers className="ui-icon" size={11} />
+            技术项
+          </span>
           {tech.map((item) => {
             const key = item.indicator;
             const tip = techTip(item);
@@ -203,7 +234,10 @@ export function KdjResonanceView({
         <div className="strategy-foot">
           <div className="rule-groups">
             <section className="rule-group">
-              <span className="rule-group-title">开仓依据</span>
+              <span className="rule-group-title">
+                <LogIn className="ui-icon" size={11} />
+                开仓依据
+              </span>
               <ul className="rule-list">
                 {(data?.rules ?? FALLBACK_RULES).map((rule) => (
                   <li key={rule}>{rule}</li>
@@ -211,7 +245,10 @@ export function KdjResonanceView({
               </ul>
             </section>
             <section className="rule-group">
-              <span className="rule-group-title exit">平仓依据</span>
+              <span className="rule-group-title exit">
+                <LogOut className="ui-icon" size={11} />
+                平仓依据
+              </span>
               <ul className="rule-list">
                 {(mode === 'atr'
                   ? data?.exits ?? FALLBACK_ATR_EXITS
@@ -275,14 +312,18 @@ export function KdjResonanceView({
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
-          正在拉取 {days} 天 15m 与 1h 已收盘历史并逐根回放，首次约 20–60 秒；之后每根新
-          K 线收盘自动重算…
+          <LoaderCircle className="ui-icon animate-spin" size={14} />
+          <span>
+            正在拉取 {days} 天 15m 与 1h 已收盘历史并逐根回放，首次约 20–60 秒；之后每根新
+            K 线收盘自动重算…
+          </span>
         </div>
       ) : null}
 
       {backtest.error ? (
         <div className="backtest-loading error">
-          回测失败：{(backtest.error as Error).message}
+          <TriangleAlert className="ui-icon" size={14} />
+          <span>回测失败：{(backtest.error as Error).message}</span>
         </div>
       ) : null}
 
@@ -407,12 +448,16 @@ export function KdjResonanceView({
               </section>
 
               <section className="panel-block">
-                <h3>按日盈亏净值走势 · {activeMode.label}</h3>
+                <h3>
+                  <ChartLine className="ui-icon" size={14} />
+                  按日盈亏净值走势 · {activeMode.label}
+                </h3>
                 <DailyEquityChart points={activeMode.equity} />
               </section>
 
               <section className="panel-block">
                 <h3>
+                  <ListTree className="ui-icon" size={14} />
                   成交明细 · {active?.label}（<TradeCount count={trades.length} />）
                 </h3>
                 <p className="chart-hint muted">{data.regimeNote}</p>

@@ -1,3 +1,15 @@
+import {
+  Activity,
+  BarChart3,
+  ChartCandlestick,
+  ChartLine,
+  Gauge,
+  Layers,
+  Shapes,
+  Sparkles,
+  TrendingUp,
+  type LucideIcon,
+} from 'lucide-react';
 import type { IndicatorConfig } from './indicators';
 import type { TechId } from '@/features/signals/techInfo';
 
@@ -24,6 +36,7 @@ export interface TechItem {
 export interface ViewTab {
   id: View;
   label: string;
+  icon: LucideIcon;
   /** 悬停时展示技术项解释卡片 */
   tech: TechItem[];
 }
@@ -37,6 +50,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'chart',
     label: '盘面',
+    icon: ChartCandlestick,
     tech: [
       { label: 'K 线主图', id: 'kline' },
       { label: 'EMA(5,10,30,60,120)', id: 'ema', indicator: 'ema' },
@@ -47,6 +61,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'A',
     label: '策略 A · 反转共振',
+    icon: Activity,
     tech: [
       { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
       { label: 'RSI(14)', id: 'rsi', indicator: 'rsi' },
@@ -60,6 +75,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'B',
     label: '策略 B · 趋势回调',
+    icon: TrendingUp,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
       { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
@@ -71,6 +87,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'C',
     label: '策略 C · 均线同向突破',
+    icon: ChartLine,
     tech: [
       { label: 'MA(5,20)', id: 'ma', indicator: 'ma' },
       { label: 'EMA(12,26)', id: 'ema', indicator: 'ema' },
@@ -81,6 +98,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'D',
     label: '策略 D · 形态',
+    icon: Shapes,
     tech: [
       { label: '一目均衡表(9,26,52)', id: 'ichimoku' },
       { label: '鳄鱼线(13/8/5)', id: 'alligator' },
@@ -91,6 +109,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'E',
     label: '策略 E · 通道',
+    icon: Layers,
     tech: [
       { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
       { label: 'DC 唐奇安(20)', id: 'dc' },
@@ -102,6 +121,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'F',
     label: '策略 F · 量价',
+    icon: BarChart3,
     tech: [
       { label: 'VPVR 价值区(96根/24桶)', id: 'vpvr' },
       { label: '筹码分布(480根)', id: 'chips' },
@@ -113,6 +133,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'sentiment',
     label: '情绪',
+    icon: Gauge,
     tech: [
       { label: '智能撑压线（成交密集区 + 摆动高低点）' },
       { label: 'S1 撑压回归 / S2 撑压突破（ADX 市场状态过滤）' },
@@ -123,6 +144,7 @@ export const VIEW_TABS: ViewTab[] = [
   {
     id: 'K1',
     label: '自定义 1 · KDJ 双周期共振',
+    icon: Sparkles,
     tech: [
       { label: 'KDJ(9,3,3) · 15m + 1h', id: 'kdj', indicator: 'kdj' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
@@ -145,6 +167,7 @@ export type ViewGroupId =
 export interface ViewGroup {
   id: ViewGroupId;
   label: string;
+  icon: LucideIcon;
   /** 该分类下的视图；盘面只有自己，不显示第二行 */
   views: View[];
 }
@@ -155,13 +178,13 @@ export interface ViewGroup {
  * 与「趋势回调」，这里只按归属并入趋势分类，不改策略自身名称。
  */
 export const VIEW_GROUPS: ViewGroup[] = [
-  { id: 'chart', label: '盘面', views: ['chart'] },
-  { id: 'trend', label: '一、趋势分类', views: ['A', 'B', 'C'] },
-  { id: 'channel', label: '二、通道', views: ['E'] },
-  { id: 'shape', label: '三、形态', views: ['D'] },
-  { id: 'volume', label: '四、量价', views: ['F'] },
-  { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
-  { id: 'custom', label: '六、自定义策略', views: ['K1'] },
+  { id: 'chart', label: '盘面', icon: ChartCandlestick, views: ['chart'] },
+  { id: 'trend', label: '一、趋势分类', icon: TrendingUp, views: ['A', 'B', 'C'] },
+  { id: 'channel', label: '二、通道', icon: Layers, views: ['E'] },
+  { id: 'shape', label: '三、形态', icon: Shapes, views: ['D'] },
+  { id: 'volume', label: '四、量价', icon: BarChart3, views: ['F'] },
+  { id: 'sentiment', label: '五、情绪', icon: Gauge, views: ['sentiment'] },
+  { id: 'custom', label: '六、自定义策略', icon: Sparkles, views: ['K1'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

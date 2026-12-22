@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { RotateCcw, TriangleAlert } from 'lucide-react';
 
 interface Props {
   children: ReactNode;
@@ -40,12 +41,14 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="error-boundary" role="alert">
         <p className="error-boundary-title">
+          <TriangleAlert className="ui-icon" size={15} />
           {this.props.title ?? '当前视图渲染失败'}
         </p>
         <p className="error-boundary-desc">
           {error.message || '未知错误'}。可以切换周期或视图重试，或点击重新加载。
         </p>
         <button type="button" onClick={() => window.location.reload()}>
+          <RotateCcw className="ui-icon" size={13} />
           重新加载
         </button>
       </div>

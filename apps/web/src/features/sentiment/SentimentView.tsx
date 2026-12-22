@@ -1,4 +1,21 @@
 import { useMemo, useState } from 'react';
+import {
+  ArrowUpDown,
+  ChartLine,
+  Clock,
+  Crosshair,
+  Database,
+  Gauge,
+  ListTree,
+  LoaderCircle,
+  LogIn,
+  LogOut,
+  Scale,
+  SlidersHorizontal,
+  Target,
+  TriangleAlert,
+  Trophy,
+} from 'lucide-react';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import {
   ChartPanel,
@@ -283,7 +300,10 @@ function ComboPanel({
       </p>
 
       <section className="panel-block">
-        <h3>组合参数</h3>
+        <h3>
+          <SlidersHorizontal className="ui-icon" size={14} />
+          组合参数
+        </h3>
         <p className="chart-hint">
           ATR 口径：止损 {combo.params.stopAtr} ATR · 止盈 {combo.params.takeAtr} ATR ·
           超时 {combo.params.maxBars} 根 15m；反手口径：无止损止盈，反向信号即反手。
@@ -305,6 +325,7 @@ function ComboPanel({
 
       <section className="panel-block">
         <h3>
+          <Trophy className="ui-icon" size={14} />
           候选规则对比 · 共 {combo.candidates.length} 种（当前口径：
           {mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}，点击行查看该候选的全周期成绩）
         </h3>
@@ -358,6 +379,7 @@ function ComboPanel({
       {selected ? (
         <section className="panel-block">
           <h3>
+            <Target className="ui-icon" size={14} />
             当前候选 · {selected.label}
             {bestId === selected.id ? '（当前口径第一）' : ''}
           </h3>
@@ -454,15 +476,26 @@ export function SentimentView({
     <div className="strategy-page">
       <header className="strategy-head">
         <div className="strategy-title">
-          <h2>情绪 · {STRATEGY_SHORT[strategy]}</h2>
-          <span className="strategy-tag">15m · 回测 {BACKTEST_DAYS} 天</span>
-          <span className="strategy-tag">多空双向</span>
+          <h2>
+            <Gauge className="ui-icon" size={16} />
+            情绪 · {STRATEGY_SHORT[strategy]}
+          </h2>
+          <span className="strategy-tag">
+            <Clock className="ui-icon" size={11} />
+            15m · 回测 {BACKTEST_DAYS} 天
+          </span>
+          <span className="strategy-tag">
+            <ArrowUpDown className="ui-icon" size={11} />
+            多空双向
+          </span>
           <span className={`strategy-tag regime-${regime}`}>
+            <Gauge className="ui-icon" size={11} />
             适用市况：{REGIME_LABEL[regime]}
             {isCombo ? '（子信号各自设闸门）' : ''}
           </span>
           {backtest.data ? (
             <span className="strategy-tag muted">
+              <Database className="ui-icon" size={11} />
               {backtest.data.bars} 根 · {dayOf(backtest.data.from)} →{' '}
               {dayOf(backtest.data.to)} · {backtest.data.source}
             </span>
@@ -476,7 +509,10 @@ export function SentimentView({
         <div className="strategy-foot">
           <div className="rule-groups">
             <section className="rule-group">
-              <span className="rule-group-title">开仓依据</span>
+              <span className="rule-group-title">
+                <LogIn className="ui-icon" size={11} />
+                开仓依据
+              </span>
               <ul className="rule-list">
                 {(isCombo ? COMBO_RULES : strategyResult?.rules ?? []).map((rule) => (
                   <li key={rule}>{rule}</li>
@@ -484,7 +520,10 @@ export function SentimentView({
               </ul>
             </section>
             <section className="rule-group">
-              <span className="rule-group-title exit">平仓依据</span>
+              <span className="rule-group-title exit">
+                <LogOut className="ui-icon" size={11} />
+                平仓依据
+              </span>
               <ul className="rule-list">
                 {exits.map((rule) => (
                   <li key={rule}>{rule}</li>
@@ -548,18 +587,23 @@ export function SentimentView({
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
-          正在拉取 {BACKTEST_DAYS} 天 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
-          15–40 秒；之后每根新 K 线收盘自动重算…
+          <LoaderCircle className="ui-icon animate-spin" size={14} />
+          <span>
+            正在拉取 {BACKTEST_DAYS} 天 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
+            15–40 秒；之后每根新 K 线收盘自动重算…
+          </span>
         </div>
       ) : null}
       {backtest.error ? (
         <div className="backtest-loading error">
-          回测失败：{(backtest.error as Error)?.message ?? '未知错误'}
+          <TriangleAlert className="ui-icon" size={14} />
+          <span>回测失败：{(backtest.error as Error)?.message ?? '未知错误'}</span>
         </div>
       ) : null}
       {backtest.data?.degraded.length ? (
         <div className="backtest-loading error">
-          以下接口本次抓取失败，对应策略结果为空：{backtest.data.degraded.join('、')}
+          <TriangleAlert className="ui-icon" size={14} />
+          <span>以下接口本次抓取失败，对应策略结果为空：{backtest.data.degraded.join('、')}</span>
         </div>
       ) : null}
 
@@ -589,6 +633,7 @@ export function SentimentView({
           {variants.length > 1 ? (
             <section className="panel-block">
               <h3>
+                <Scale className="ui-icon" size={14} />
                 口径对比（当前离场口径：{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）
               </h3>
               <VariantCompare
@@ -645,7 +690,10 @@ export function SentimentView({
           </section>
 
           <section className="panel-block">
-            <h3>智能撑压线</h3>
+            <h3>
+              <Crosshair className="ui-icon" size={14} />
+              智能撑压线
+            </h3>
             <div className="strategy-title">
               <span className="strategy-tag">
                 {timeframe} · {analysis?.bars ?? 0} 根 · 分价位成交量 + 摆动高低点
@@ -690,12 +738,16 @@ export function SentimentView({
           </section>
 
           <section className="panel-block">
-            <h3>按日盈亏净值走势 · {activeMode.label}</h3>
+            <h3>
+              <ChartLine className="ui-icon" size={14} />
+              按日盈亏净值走势 · {activeMode.label}
+            </h3>
             <DailyEquityChart points={activeMode.equity} />
           </section>
 
           <section className="panel-block">
             <h3>
+              <ListTree className="ui-icon" size={14} />
               成交明细 · {activeMode.label}（<TradeCount count={trades.length} />）
             </h3>
             {backtest.data ? (

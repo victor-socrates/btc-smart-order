@@ -1,4 +1,17 @@
 import { useState } from 'react';
+import {
+  ArrowUpDown,
+  ChartLine,
+  Clock,
+  Database,
+  Gauge,
+  Layers,
+  ListTree,
+  LoaderCircle,
+  LogIn,
+  LogOut,
+  TriangleAlert,
+} from 'lucide-react';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
@@ -196,7 +209,9 @@ export function StrategyPanel({
   const title = FALLBACK[strategy];
   const [mode, setMode] = useState<ExitMode>('atr');
   // 技术项来自 views.ts，与后端 strategies.ts 实际计算的指标一一对应
-  const tech = VIEW_TABS.find((tab) => tab.id === strategy)?.tech ?? [];
+  const tabMeta = VIEW_TABS.find((tab) => tab.id === strategy);
+  const tech = tabMeta?.tech ?? [];
+  const StrategyIcon = tabMeta?.icon;
 
   /** 技术项卡片内容：与自定义策略页共用同一个 Tooltip 组件 */
   const techTip = (item: TechItem) => {
@@ -247,14 +262,25 @@ export function StrategyPanel({
     <div className="strategy-page">
       <header className="strategy-head">
         <div className="strategy-title">
-          <h2>{meta?.label ?? title.label}</h2>
-          <span className="strategy-tag">15m · 回测 {days} 天</span>
-          <span className="strategy-tag">多空双向</span>
+          <h2>
+            {StrategyIcon ? <StrategyIcon className="ui-icon" size={16} /> : null}
+            {meta?.label ?? title.label}
+          </h2>
+          <span className="strategy-tag">
+            <Clock className="ui-icon" size={11} />
+            15m · 回测 {days} 天
+          </span>
+          <span className="strategy-tag">
+            <ArrowUpDown className="ui-icon" size={11} />
+            多空双向
+          </span>
           <span className={`strategy-tag regime-${regime}`}>
+            <Gauge className="ui-icon" size={11} />
             适用市况：{REGIME_LABEL[regime]}
           </span>
           {backtest.data ? (
             <span className="strategy-tag muted">
+              <Database className="ui-icon" size={11} />
               {backtest.data.bars} 根 · {new Date(backtest.data.from).toISOString().slice(0, 10)} →{' '}
               {new Date(backtest.data.to).toISOString().slice(0, 10)}
             </span>
@@ -262,7 +288,10 @@ export function StrategyPanel({
         </div>
         <p className="strategy-desc">{meta?.description ?? title.desc}</p>
         <div className="strategy-tech">
-          <span className="strategy-tech-title">技术项</span>
+          <span className="strategy-tech-title">
+            <Layers className="ui-icon" size={11} />
+            技术项
+          </span>
           {tech.map((item) => {
             const key = item.indicator;
             const tip = techTip(item);
@@ -295,7 +324,10 @@ export function StrategyPanel({
         <div className="strategy-foot">
           <div className="rule-groups">
             <section className="rule-group">
-              <span className="rule-group-title">开仓依据</span>
+              <span className="rule-group-title">
+                <LogIn className="ui-icon" size={11} />
+                开仓依据
+              </span>
               <ul className="rule-list">
                 {(meta?.rules ?? title.rules).map((rule) => (
                   <li key={rule}>{rule}</li>
@@ -303,7 +335,10 @@ export function StrategyPanel({
               </ul>
             </section>
             <section className="rule-group">
-              <span className="rule-group-title exit">平仓依据</span>
+              <span className="rule-group-title exit">
+                <LogOut className="ui-icon" size={11} />
+                平仓依据
+              </span>
               <ul className="rule-list">
                 {(mode === 'atr'
                   ? meta?.exits ?? title.exits
@@ -340,14 +375,18 @@ export function StrategyPanel({
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
-          正在拉取 {days} 天 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
-          线收盘自动重算…
+          <LoaderCircle className="ui-icon animate-spin" size={14} />
+          <span>
+            正在拉取 {days} 天 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
+            线收盘自动重算…
+          </span>
         </div>
       ) : null}
 
       {backtest.error ? (
         <div className="backtest-loading error">
-          回测失败：{(backtest.error as Error).message}
+          <TriangleAlert className="ui-icon" size={14} />
+          <span>回测失败：{(backtest.error as Error).message}</span>
         </div>
       ) : null}
 
@@ -387,12 +426,16 @@ export function StrategyPanel({
           </section>
 
           <section className="panel-block">
-            <h3>按日盈亏净值走势 · {active.label}</h3>
+            <h3>
+              <ChartLine className="ui-icon" size={14} />
+              按日盈亏净值走势 · {active.label}
+            </h3>
             <DailyEquityChart points={active.equity} />
           </section>
 
           <section className="panel-block">
             <h3>
+              <ListTree className="ui-icon" size={14} />
               成交明细 · {active.label}（<TradeCount count={trades.length} />）
             </h3>
             {backtest.data ? (

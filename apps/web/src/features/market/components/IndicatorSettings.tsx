@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Info, Layers, PanelBottom, Settings2 } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import {
   clampInt,
@@ -100,13 +101,17 @@ export function IndicatorSettings({ config, onChange }: Props) {
         className={`settings-btn ${open ? 'active' : ''}`}
         onClick={() => setOpen(!open)}
       >
+        <Settings2 className="ui-icon" size={13} />
         指标设置
       </button>
 
       {open ? (
         <div className="settings-panel">
           <div className="group">
-            <div className="group-title">主图叠加</div>
+            <div className="group-title">
+              <Layers className="ui-icon" size={11} />
+              主图叠加
+            </div>
 
             <div className="ind-row">
               <label className="check">
@@ -175,7 +180,10 @@ export function IndicatorSettings({ config, onChange }: Props) {
           </div>
 
           <div className="group">
-            <div className="group-title">副图</div>
+            <div className="group-title">
+              <PanelBottom className="ui-icon" size={11} />
+              副图
+            </div>
 
             <div className="ind-row">
               <label className="check">
@@ -315,7 +323,10 @@ export function IndicatorSettings({ config, onChange }: Props) {
             </div>
           </div>
 
-          <div className="panel-foot">指标本地计算，副图开关与参数即时生效</div>
+          <div className="panel-foot">
+            <Info className="ui-icon" size={11} />
+            指标本地计算，副图开关与参数即时生效
+          </div>
         </div>
       ) : null}
     </div>

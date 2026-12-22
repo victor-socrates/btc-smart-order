@@ -1,4 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  CircleDollarSign,
+  Gauge,
+  LoaderCircle,
+  Minus,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import type { ConnState, Ticker } from '@/types/market';
 import type { MarketPulse } from '@/types/pulse';
@@ -151,25 +165,44 @@ export function TopBar({
       <div className="price-block">
         <span className={`last-price ${priceTone}`}>{formatPrice(ticker?.last)}</span>
         <span className={`change-pill ${changeDirection}`}>
+          {changeDirection === 'up' ? (
+            <TrendingUp className="ui-icon" size={12} />
+          ) : changeDirection === 'down' ? (
+            <TrendingDown className="ui-icon" size={12} />
+          ) : (
+            <Minus className="ui-icon" size={12} />
+          )}
           {formatSignedPercent(ticker?.changePercent)}
         </span>
       </div>
 
       <div className="stats">
         <div className="stat">
-          <span className="stat-label">24h 最高</span>
+          <span className="stat-label">
+            <ArrowUpRight className="ui-icon" size={11} />
+            24h 最高
+          </span>
           <span className="stat-value up">{formatPrice(ticker?.high24h)}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">24h 最低</span>
+          <span className="stat-label">
+            <ArrowDownRight className="ui-icon" size={11} />
+            24h 最低
+          </span>
           <span className="stat-value down">{formatPrice(ticker?.low24h)}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">24h 成交量</span>
+          <span className="stat-label">
+            <BarChart3 className="ui-icon" size={11} />
+            24h 成交量
+          </span>
           <span className="stat-value">{formatCompact(ticker?.volume24h, 'BTC')}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">24h 成交额</span>
+          <span className="stat-label">
+            <CircleDollarSign className="ui-icon" size={11} />
+            24h 成交额
+          </span>
           <span className="stat-value">
             {formatCompact(ticker?.quoteVolume24h, 'USDT')}
           </span>
@@ -179,7 +212,10 @@ export function TopBar({
       <div className="pulse-stats">
         <Tooltip {...fearGreedTip} focusable>
           <div className="stat">
-            <span className="stat-label">恐惧贪婪</span>
+            <span className="stat-label">
+              <Gauge className="ui-icon" size={11} />
+              恐惧贪婪
+            </span>
             <span className={`stat-value ${fearGreedTone(fearGreed?.label)}`}>
               {fearGreed ? (
                 <>
@@ -199,7 +235,10 @@ export function TopBar({
         </Tooltip>
         <Tooltip {...longShortTip} focusable>
           <div className="stat">
-            <span className="stat-label">多空账户比 1H</span>
+            <span className="stat-label">
+              <Scale className="ui-icon" size={11} />
+              多空账户比 1H
+            </span>
             <span className={`stat-value ${ratioTone}`}>
               {longShort ? longShort.ratio.toFixed(2) : '--'}
             </span>
@@ -216,6 +255,13 @@ export function TopBar({
 
       <div className={`conn ${connState}`}>
         <span className="dot" />
+        {connState === 'live' ? (
+          <Wifi className="ui-icon" size={12} />
+        ) : connState === 'error' ? (
+          <WifiOff className="ui-icon" size={12} />
+        ) : (
+          <LoaderCircle className="ui-icon animate-spin" size={12} />
+        )}
         {CONN_LABEL[connState]}
       </div>
     </header>
