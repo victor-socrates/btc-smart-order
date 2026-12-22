@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '@/components/Tooltip';
 import type { ConnState, Ticker } from '@/types/market';
 import type { MarketPulse } from '@/types/pulse';
 import {
@@ -76,6 +77,47 @@ export function TopBar({
         : 'down'
       : '';
 
+  const fearGreedTip = {
+    title: '恐惧贪婪指数',
+    meta: 'alternative.me',
+    sections: [
+      {
+        label: '当前读数',
+        content: fearGreed
+          ? `${fearGreed.value} · ${fearGreed.label}`
+          : '恐惧贪婪指数暂不可用',
+      },
+      { label: '数据日期', content: fearGreed ? fearGreed.date : '暂无数据' },
+      ...(fearGreed?.stale
+        ? [{ label: '状态', content: '本次刷新失败，显示缓存' }]
+        : []),
+    ],
+  };
+
+  const longShortTip = {
+    title: '多空账户比 1H',
+    meta: 'OKX',
+    sections: [
+      {
+        label: '当前读数',
+        content: longShort
+          ? `${longShort.ratio.toFixed(2)} · 多 ${longShort.longPct.toFixed(
+              1,
+            )}% / 空 ${longShort.shortPct.toFixed(1)}%`
+          : 'OKX 多空账户比暂不可用',
+      },
+      {
+        label: '数据周期',
+        content: longShort
+          ? `${longShort.period} · ${hourMinute(longShort.ts)}`
+          : '暂无数据',
+      },
+      ...(longShort?.stale
+        ? [{ label: '状态', content: '本次刷新失败，显示缓存' }]
+        : []),
+    ],
+  };
+
   return (
     <header className="topbar">
       <div className="brand">
@@ -135,53 +177,41 @@ export function TopBar({
       </div>
 
       <div className="pulse-stats">
-        <div
-          className="stat"
-          title={
-            fearGreed
-              ? `alternative.me 恐惧贪婪指数 · ${fearGreed.date}${
-                  fearGreed.stale ? '（本次刷新失败，显示缓存）' : ''
-                }`
-              : '恐惧贪婪指数暂不可用'
-          }
-        >
-          <span className="stat-label">恐惧贪婪</span>
-          <span className={`stat-value ${fearGreedTone(fearGreed?.label)}`}>
-            {fearGreed ? (
-              <>
-                {fearGreed.value}
-                <span className="stat-note"> · {fearGreed.label}</span>
-              </>
-            ) : (
-              '--'
-            )}
-          </span>
-          <span className="stat-sub">
-            {fearGreed ? `${shortDate(fearGreed.date)}${fearGreed.stale ? ' 缓存' : ''}` : '暂无数据'}
-          </span>
-        </div>
-        <div
-          className="stat"
-          title={
-            longShort
-              ? `OKX 多空账户比 ${longShort.period} · ${hourMinute(longShort.ts)}${
-                  longShort.stale ? '（本次刷新失败，显示缓存）' : ''
-                }`
-              : 'OKX 多空账户比暂不可用'
-          }
-        >
-          <span className="stat-label">多空账户比 1H</span>
-          <span className={`stat-value ${ratioTone}`}>
-            {longShort ? longShort.ratio.toFixed(2) : '--'}
-          </span>
-          <span className="stat-sub">
-            {longShort
-              ? `多 ${longShort.longPct.toFixed(1)}% / 空 ${longShort.shortPct.toFixed(
-                  1,
-                )}% · ${hourMinute(longShort.ts)}`
-              : '暂无数据'}
-          </span>
-        </div>
+        <Tooltip {...fearGreedTip} focusable>
+          <div className="stat">
+            <span className="stat-label">恐惧贪婪</span>
+            <span className={`stat-value ${fearGreedTone(fearGreed?.label)}`}>
+              {fearGreed ? (
+                <>
+                  {fearGreed.value}
+                  <span className="stat-note"> · {fearGreed.label}</span>
+                </>
+              ) : (
+                '--'
+              )}
+            </span>
+            <span className="stat-sub">
+              {fearGreed
+                ? `${shortDate(fearGreed.date)}${fearGreed.stale ? ' 缓存' : ''}`
+                : '暂无数据'}
+            </span>
+          </div>
+        </Tooltip>
+        <Tooltip {...longShortTip} focusable>
+          <div className="stat">
+            <span className="stat-label">多空账户比 1H</span>
+            <span className={`stat-value ${ratioTone}`}>
+              {longShort ? longShort.ratio.toFixed(2) : '--'}
+            </span>
+            <span className="stat-sub">
+              {longShort
+                ? `多 ${longShort.longPct.toFixed(1)}% / 空 ${longShort.shortPct.toFixed(
+                    1,
+                  )}% · ${hourMinute(longShort.ts)}`
+                : '暂无数据'}
+            </span>
+          </div>
+        </Tooltip>
       </div>
 
       <div className={`conn ${connState}`}>

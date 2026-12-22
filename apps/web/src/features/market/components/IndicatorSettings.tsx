@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '@/components/Tooltip';
 import {
   clampInt,
   parsePeriods,
@@ -30,22 +31,28 @@ function PeriodsInput({ value, onCommit }: PeriodsInputProps) {
   };
 
   return (
-    <input
-      className="num periods"
-      value={text}
-      title="多个周期用逗号分隔"
-      onFocus={() => {
-        focused.current = true;
-      }}
-      onBlur={() => {
-        focused.current = false;
-        commit();
-      }}
-      onChange={(event) => setText(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') commit();
-      }}
-    />
+    <Tooltip
+      title="周期参数"
+      meta="多个周期"
+      content="多个周期用逗号分隔"
+      width={240}
+    >
+      <input
+        className="num periods"
+        value={text}
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onBlur={() => {
+          focused.current = false;
+          commit();
+        }}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+        }}
+      />
+    </Tooltip>
   );
 }
 

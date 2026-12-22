@@ -39,6 +39,9 @@ export interface LevelsResponse {
 
 export type SentimentStrategyId = 'S1' | 'S2' | 'S3' | 'S4';
 
+/** 情绪页签：S1–S4 加一个把四者投票合成的「综合」 */
+export type SentimentStrategyTab = SentimentStrategyId | 'COMBO';
+
 export type SentimentTrade = SimTrade;
 
 export interface SentimentEquityPoint {

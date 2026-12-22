@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
@@ -20,7 +21,7 @@ import {
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
 import type { ExitMode } from '@/types/backtest';
-import type { KdjVariant } from '@/types/custom';
+import type { KdjAlignment, KdjVariant } from '@/types/custom';
 import { useKdjResonance } from './hooks/useKdjResonance';
 
 interface Props {
@@ -38,6 +39,7 @@ const BACKTEST_DAYS = 365;
 const VARIANT_COLOR: Record<string, string> = {
   strict: '#f0a020',
   loose: '#26a380',
+  wide: '#4a9eff',
 };
 
 /** 与后端 rules/exits/exitsReverse 对应的兜底文案，请求未回来时也能看到规则 */
@@ -47,6 +49,8 @@ const FALLBACK_RULES = [
   '1h KDJ(9,3,3)：同向拐点才算共振，只用已收盘的 1h K 线',
   '口径 A 严格同小时：15m 拐点与 1h 拐点落在同一小时，等该 1h 收盘后动手',
   '口径 B 放宽一根：两端拐点收盘时间相差 ≤ 1 根 15m（15 分钟）',
+  '口径 C 放宽两根：两端拐点收盘时间相差 ≤ 2 根 15m（30 分钟）',
+  '口径 A / B / C 是同一段历史里比较挑出来的口径，存在过拟合风险；C 样本量是否足够按 30 笔门槛标注',
   'J 同向拐头（硬性条件）：15m 的 J 由降转升配多、由升转降配空',
   '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；趋势市里该次共振直接作废（反手模式只拦开仓/反手，不强制平仓，仍保持始终在场）',
 ];
@@ -87,48 +91,33 @@ export function KdjResonanceView({
   const backtest = useKdjResonance(days);
   const data = backtest.data ?? null;
 
-  const [alignment, setAlignment] = useState<'strict' | 'loose'>('strict');
+  const [alignment, setAlignment] = useState<KdjAlignment>('strict');
   const [mode, setMode] = useState<ExitMode>('atr');
 
   const tech = VIEW_TABS.find((tab) => tab.id === 'K1')?.tech ?? [];
 
-  /** 技术项解释卡片：与策略页同一套交互（稳定停留、可移入、延迟隐藏） */
-  const [techTip, setTechTip] = useState<{ item: TechItem; x: number; y: number } | null>(
-    null,
-  );
-  const techTimer = useRef(0);
-
-  const cancelTechHide = useCallback(() => {
-    if (techTimer.current) {
-      window.clearTimeout(techTimer.current);
-      techTimer.current = 0;
-    }
-  }, []);
-
-  const scheduleTechHide = useCallback(() => {
-    cancelTechHide();
-    techTimer.current = window.setTimeout(() => {
-      techTimer.current = 0;
-      setTechTip(null);
-    }, 200);
-  }, [cancelTechHide]);
-
-  const openTechTip = useCallback(
-    (item: TechItem, target: HTMLElement) => {
-      if (!item.id) return;
-      cancelTechHide();
-      const rect = target.getBoundingClientRect();
-      const width = 360;
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      const top = Math.min(rect.bottom + 8, window.innerHeight - 240);
-      setTechTip({ item, x: left, y: Math.max(12, top) });
-    },
-    [cancelTechHide],
-  );
-
-  useEffect(() => {
-    setTechTip(null);
-  }, [alignment, mode]);
+  /** 技术项卡片内容：与策略页共用同一个 Tooltip 组件 */
+  const techTip = (item: TechItem) => {
+    const id = item.id;
+    if (!id) return null;
+    const doc = TECH_DOCS[id];
+    const key = item.indicator;
+    return {
+      title: doc.name,
+      meta: item.label,
+      description: doc.role,
+      sections: [
+        { label: '计算方法', content: doc.formula },
+        { label: '本策略用法', content: techUsage(id, 'K1') },
+        { label: '当前参数', content: doc.params(config) },
+      ],
+      footer: key
+        ? config[key].enabled
+          ? '图表已开启该指标'
+          : '点击芯片可在图表开启该指标'
+        : '该指标没有独立图表开关',
+    };
+  };
 
   const variants = data?.variants ?? [];
   const active =
@@ -137,6 +126,7 @@ export function KdjResonanceView({
     null;
   const activeMode = active?.result ?? null;
   const sameAlignment = variants.filter((variant) => variant.mode === mode);
+  const wideVariant = sameAlignment.find((variant) => variant.alignment === 'wide') ?? null;
   const history = useChartHistory({
     candles,
     dataVersion,
@@ -186,32 +176,27 @@ export function KdjResonanceView({
           <span className="strategy-tech-title">技术项</span>
           {tech.map((item) => {
             const key = item.indicator;
+            const tip = techTip(item);
             if (!key) {
               return (
-                <span
-                  className="tech-chip static"
-                  key={item.label}
-                  onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
-                  onMouseLeave={scheduleTechHide}
-                >
-                  {item.label}
-                </span>
+                <Tooltip key={item.label} focusable {...(tip ?? { title: item.label })}>
+                  <span className="tech-chip static">{item.label}</span>
+                </Tooltip>
               );
             }
             const activeChip = config[key].enabled;
             return (
-              <button
-                type="button"
-                key={item.label}
-                className={`tech-chip ${activeChip ? 'active' : ''}`}
-                onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
-                onMouseLeave={scheduleTechHide}
-                onClick={() =>
-                  onConfigChange({ ...config, [key]: { ...config[key], enabled: true } })
-                }
-              >
-                {item.label}
-              </button>
+              <Tooltip key={item.label} {...(tip ?? { title: item.label })}>
+                <button
+                  type="button"
+                  className={`tech-chip ${activeChip ? 'active' : ''}`}
+                  onClick={() =>
+                    onConfigChange({ ...config, [key]: { ...config[key], enabled: true } })
+                  }
+                >
+                  {item.label}
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -251,6 +236,13 @@ export function KdjResonanceView({
               onClick={() => setAlignment('loose')}
             >
               B 放宽一根
+            </button>
+            <button
+              type="button"
+              className={alignment === 'wide' ? 'active' : ''}
+              onClick={() => setAlignment('wide')}
+            >
+              C 放宽两根
             </button>
           </div>
         </div>
@@ -301,7 +293,7 @@ export function KdjResonanceView({
           </p>
 
           <section className="panel-block">
-            <h3>两个共振口径对照 · 当前离场口径：{data.modes[mode].label}</h3>
+            <h3>三档共振口径对照 · 当前离场口径：{data.modes[mode].label}</h3>
             <table className="trades-table">
               <thead>
                 <tr>
@@ -309,21 +301,19 @@ export function KdjResonanceView({
                   <th>笔数</th>
                   <th>胜率</th>
                   <th>盈亏比</th>
-                  <th>盈亏</th>
+                  <th>净盈亏</th>
                   <th>盈亏净值</th>
-                  {mode === 'reverse' ? <th>反手</th> : null}
+                  <th>最大回撤</th>
+                  <th>反手次数</th>
                   <th>浮动持仓</th>
+                  <th>样本量</th>
                   <th>备注</th>
                 </tr>
               </thead>
               <tbody>
                 {sameAlignment.map((variant) => {
                   const result = variant.result;
-                  const flag = !variant.enough
-                    ? `样本不足 ${data.params.minTrades} 笔`
-                    : result.stats.netPnl <= 0
-                      ? '全周期亏损'
-                      : '';
+                  const flag = result.stats.netPnl <= 0 ? '全周期亏损' : '';
                   return (
                     <tr
                       key={variant.id}
@@ -340,7 +330,8 @@ export function KdjResonanceView({
                       <td className={result.balance >= 100_000 ? 'up' : 'down'}>
                         {fixed(result.balance, 2)}
                       </td>
-                      {mode === 'reverse' ? <td>{result.reversals} 次</td> : null}
+                      <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
+                      <td>{mode === 'reverse' ? `${result.reversals} 次` : '—'}</td>
                       <td
                         className={
                           result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : ''
@@ -348,12 +339,28 @@ export function KdjResonanceView({
                       >
                         {result.floating ? fixedSigned(result.floating.pnl, 2) : '无'}
                       </td>
+                      <td className={variant.enough ? '' : 'down'}>
+                        {variant.enough
+                          ? `足够（≥${data.params.minTrades} 笔）`
+                          : `不足（<${data.params.minTrades} 笔）`}
+                      </td>
                       <td className={flag ? 'down' : ''}>{flag || '—'}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            {wideVariant ? (
+              <p className={`chart-hint ${wideVariant.enough ? '' : 'down'}`}>
+                C 放宽两根（当前{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）：共{' '}
+                {wideVariant.result.stats.count} 笔，
+                {wideVariant.enough
+                  ? `达到 ${data.params.minTrades} 笔统计门槛，样本量足够`
+                  : `不足 ${data.params.minTrades} 笔，样本量不足，结论仅作参考`}
+                。
+              </p>
+            ) : null}
+            <p className="chart-hint muted">{data.alignmentOverfitNote}。</p>
             <p className="chart-hint">
               点击行切换下方统计卡 / 图表标记 / 成交明细；回测区间 {dayOf(data.from)} →{' '}
               {dayOf(data.to)}（{data.bars} 根 15m，连续单段）。平均开仓间隔{' '}
@@ -430,40 +437,6 @@ export function KdjResonanceView({
         结果仅用于评估规则，不构成任何投资建议。
         {data ? ` ${data.regimeOverfitNote}。` : ''}
       </p>
-
-      {techTip && techTip.item.id ? (
-        <div
-          className="tech-tip"
-          style={{ left: techTip.x, top: techTip.y }}
-          onMouseEnter={cancelTechHide}
-          onMouseLeave={scheduleTechHide}
-        >
-          <div className="tech-tip-head">
-            <b>{TECH_DOCS[techTip.item.id].name}</b>
-            <span className="tech-tip-label">{techTip.item.label}</span>
-          </div>
-          <p className="tech-tip-role">{TECH_DOCS[techTip.item.id].role}</p>
-          <div className="tech-tip-section">
-            <span>计算方法</span>
-            <p>{TECH_DOCS[techTip.item.id].formula}</p>
-          </div>
-          <div className="tech-tip-section">
-            <span>本策略用法</span>
-            <p>{techUsage(techTip.item.id, 'K1')}</p>
-          </div>
-          <div className="tech-tip-section">
-            <span>当前参数</span>
-            <p>{TECH_DOCS[techTip.item.id].params(config)}</p>
-          </div>
-          <span className="tech-tip-foot">
-            {techTip.item.indicator
-              ? config[techTip.item.indicator].enabled
-                ? '图表已开启该指标'
-                : '点击芯片可在图表开启该指标'
-              : '该指标没有独立图表开关'}
-          </span>
-        </div>
-      ) : null}
     </div>
   );
 }

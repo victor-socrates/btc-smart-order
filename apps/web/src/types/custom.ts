@@ -3,7 +3,7 @@ import type { ExitMode, ModeMeta, SimResult, SimTrade } from './backtest';
 export type { ExitMode, ModeMeta, SimResult, SimTrade };
 
 export type KdjSide = 'long' | 'short';
-export type KdjAlignment = 'strict' | 'loose';
+export type KdjAlignment = 'strict' | 'loose' | 'wide';
 
 export type KdjTrade = SimTrade;
 
@@ -37,6 +37,8 @@ export interface KdjResonanceResult {
   regimeNote: string;
   /** 按市况挑策略的过拟合提示 */
   regimeOverfitNote: string;
+  /** A/B/C 同一段历史里挑口径的过拟合提示 */
+  alignmentOverfitNote: string;
   /** KDJ 属于反转指标，只在震荡市开仓 */
   regime: 'range';
   params: {

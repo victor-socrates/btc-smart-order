@@ -67,7 +67,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     params: (config) =>
       `MA(${config.ma.periods.join(', ')})${config.ma.enabled ? '' : ' · 图表当前未开启'}`,
     usage: {
-      C: '与 BBI、EMA 一起做趋势分类：要求 MA5 > MA20，且本根 MA5 刚上穿 MA20 才算一次「新突破」。',
+      C: '与 BBI、EMA 一起做趋势分类：要求 MA5 > MA20；本根 MA5 上穿 MA20 是三组「新穿越」之一（另两组是收盘破 BBI、EMA12 穿 EMA26），任一发生即可满足本根穿越条件。',
     },
   },
   ema: {
@@ -78,7 +78,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
       `EMA(${config.ema.periods.join(', ')})${config.ema.enabled ? '' : ' · 图表当前未开启'}`,
     usage: {
       B: 'EMA20 > EMA60 定多头方向；价格回踩 EMA20 不破（最低 ≤ EMA20 + 0.2×ATR 且收盘仍在 EMA20 上方）记一票。',
-      C: 'EMA12 > EMA26 且本根刚上穿，作为三套趋势系统之一。',
+      C: '要求 EMA12 > EMA26；本根 EMA12 上穿 EMA26 是三组「新穿越」之一，与 MA5 穿 MA20、收盘破 BBI 任一发生即可满足本根穿越条件。',
     },
   },
   boll: {
@@ -138,6 +138,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     usage: {
       A: '当根量 > 1.5 × MA5 记「成交量放大 1.5×」一票。',
       B: '当根量 > 1.2 × MA10 记放量一票。',
+      F: '作为量价代理的放量基准：大额成交要求当根量 ≥ 3 × MA20，主力大单只累加成交量 ≥ 2 × MA20 的 K 线。',
     },
   },
   td: {
@@ -214,10 +215,11 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
   dc: {
     name: 'DC · 唐奇安通道',
     role: '以最近 N 根的最高/最低价画通道，突破上轨代表创出阶段新高。',
-    formula: '上轨 = 过去 20 根最高价（不含当根），下轨 = 过去 20 根最低价。',
+    formula:
+      '上轨 = 最近 20 根最高价的最大值、下轨 = 最近 20 根最低价的最小值；当前代码窗口 i−19..i 包含当根 K 线。',
     params: () => '唐奇安(20)',
     usage: {
-      E: '收盘突破上轨算一次通道突破；上一根仍在上轨下方时才计为「本根新突破」。',
+      E: '按设计收盘突破上轨 / 跌破下轨算一次通道突破；但当前实现窗口包含当根，上轨 ≥ 当根最高 ≥ 收盘，这一票实际永远不会命中。',
     },
   },
   kc: {

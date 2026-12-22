@@ -1,4 +1,6 @@
+import { Tooltip } from '@/components/Tooltip';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
+import { TECH_DOCS, type TechId } from '@/features/signals/techInfo';
 
 interface Props {
   config: IndicatorConfig;
@@ -60,6 +62,18 @@ const GROUPS: BarGroup[] = [
   },
 ];
 
+/** 指标栏里能对应到技术项文档的 key，用于复用同一份计算方法与当前参数说明 */
+const DOC_ID: Partial<Record<ItemKey, TechId>> = {
+  ma: 'ma',
+  ema: 'ema',
+  boll: 'boll',
+  macd: 'macd',
+  kdj: 'kdj',
+  rsi: 'rsi',
+  volume: 'volume',
+  td: 'td',
+};
+
 /**
  * 盘面底部的指标栏：按类别分组，点一下即开/关对应指标。
  * 主图（MA / EMA / BOLL）可以同时叠多个，副图（MACD / KDJ / RSI / VOLUME / MAVOL / TD）
@@ -80,37 +94,66 @@ export function IndicatorBar({ config, onChange }: Props) {
         <div className="indicator-group" key={group.title}>
           <span className="indicator-group-title">{group.title}</span>
           {group.items.map((item) => {
+            const kindLabel = item.kind === 'main' ? '主图叠加' : '副图';
             if (item.unavailable) {
               return (
-                <button
+                <Tooltip
                   key={item.key}
-                  type="button"
-                  className="indicator-chip disabled"
-                  disabled
-                  title={item.unavailable}
+                  title={item.label}
+                  meta={kindLabel}
+                  sections={[{ label: '暂不可用', content: item.unavailable }]}
+                  width={280}
+                  focusable
                 >
-                  {item.label}
-                </button>
+                  <button
+                    type="button"
+                    className="indicator-chip disabled"
+                    disabled
+                  >
+                    {item.label}
+                  </button>
+                </Tooltip>
               );
             }
 
             const key = item.key as keyof IndicatorConfig;
             const active = config[key].enabled;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                className={`indicator-chip ${active ? 'active' : ''}`}
-                aria-pressed={active}
-                title={
-                  item.kind === 'main'
-                    ? `${item.label} · 主图叠加`
-                    : `${item.label} · 副图`
+            const docId = DOC_ID[item.key];
+            const doc = docId ? TECH_DOCS[docId] : null;
+            const tip = doc
+              ? {
+                  title: doc.name,
+                  meta: kindLabel,
+                  description: doc.role,
+                  sections: [
+                    { label: '计算方法', content: doc.formula },
+                    { label: '当前参数', content: doc.params(config) },
+                  ],
+                  footer: active ? '点击关闭该指标' : '点击开启该指标',
                 }
-                onClick={() => toggle(key)}
-              >
-                {item.label}
-              </button>
+              : {
+                  title: 'MAVOL · 成交量均线',
+                  meta: kindLabel,
+                  description: '成交量均线，叠加在成交量副图上。',
+                  sections: [
+                    {
+                      label: '当前参数',
+                      content: `MAVOL(${config.mavol.periods.join(', ')})`,
+                    },
+                  ],
+                  footer: active ? '点击关闭该指标' : '点击开启该指标',
+                };
+            return (
+              <Tooltip key={item.key} {...tip}>
+                <button
+                  type="button"
+                  className={`indicator-chip ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => toggle(key)}
+                >
+                  {item.label}
+                </button>
+              </Tooltip>
             );
           })}
         </div>

@@ -49,7 +49,7 @@ const ATR_PERIOD = 14;
 
 type Side = 'long' | 'short';
 type Pivot = 'up' | 'down' | null;
-type Alignment = 'strict' | 'loose';
+type Alignment = 'strict' | 'loose' | 'wide';
 
 export type KdjTrade = SimTrade;
 
@@ -83,6 +83,8 @@ export interface KdjResonanceResult {
   regimeNote: string;
   /** 按市况挑策略的过拟合提示 */
   regimeOverfitNote: string;
+  /** A/B/C 同一段历史里挑口径的过拟合提示 */
+  alignmentOverfitNote: string;
   /** KDJ 属于反转指标，只在震荡市开仓 */
   regime: 'range';
   params: {
@@ -161,9 +163,21 @@ const ALIGNMENT_META: Record<Alignment, { label: string; note: string }> = {
     label: 'B 放宽一根',
     note: '两端拐点的收盘时间相差 ≤ 1 根 15m（15 分钟）即成立',
   },
+  wide: {
+    label: 'C 放宽两根',
+    note: '两端拐点的收盘时间相差 ≤ 2 根 15m（30 分钟）即成立',
+  },
 };
 
-const ALIGNMENTS: Alignment[] = ['strict', 'loose'];
+const ALIGNMENTS: Alignment[] = ['strict', 'loose', 'wide'];
+/** B/C 容忍的 15m 收盘时间差（根数） */
+const ALIGNMENT_TOLERANCE_BARS: Record<Alignment, number> = {
+  strict: 0,
+  loose: 1,
+  wide: 2,
+};
+const ALIGNMENT_OVERFIT_NOTE =
+  '口径 A / B / C 是在同一段历史数据上横向比较挑出来的（样本内选择），存在过拟合风险：放宽到 C（2 根容差）后笔数增加，不代表未来更有效，需结合样本量（≥30 笔）谨慎看待';
 
 @Injectable()
 export class KdjResonanceService {
@@ -322,7 +336,7 @@ export class KdjResonanceService {
             ? `全周期赚钱的是 ${list
                 .map((variant) => variant.alignmentLabel)
                 .join('、')}。`
-            : '两个共振口径都不赚钱。'
+            : '三档共振口径都不赚钱。'
         }${detailFor(mode)}。`;
         return acc;
       },
@@ -343,6 +357,7 @@ export class KdjResonanceService {
       modes: MODE_META,
       regimeNote: MARKET_REGIME_RULE,
       regimeOverfitNote: MARKET_REGIME_OVERFIT_NOTE,
+      alignmentOverfitNote: ALIGNMENT_OVERFIT_NOTE,
       regime: 'range',
       params: {
         kdj: { n: KDJ_N, k: KDJ_K, d: KDJ_D },
@@ -361,6 +376,8 @@ export class KdjResonanceService {
         '1h KDJ(9,3,3)：同一方向也要出现拐点，且只用已收盘的 1h K 线',
         '口径 A 严格同小时：15m 拐点必须落在产生拐点的那根 1h 内，等该 1h 收盘后动手',
         '口径 B 放宽一根：两端拐点的收盘时间相差 ≤ 1 根 15m（15 分钟）即成立',
+        '口径 C 放宽两根：两端拐点的收盘时间相差 ≤ 2 根 15m（30 分钟）即成立',
+        '口径 A / B / C 是同一段历史里比较挑出来的口径，存在过拟合风险；C 样本量是否足够按 30 笔门槛标注',
         'J 同向拐头是硬性条件：15m 的 J 由降转升配多、由升转降配空，方向不一致就放弃该次共振',
         '做多：15m 金叉 + 1h 金叉 + J 由降转升 三项同向；做空：15m 死叉 + 1h 死叉 + J 由升转降 三项同向',
         '同一时刻只持一个方向，不加仓也不减仓；两种离场口径见平仓依据',
@@ -457,7 +474,9 @@ export class KdjResonanceService {
           `1h KDJ ${pivot1 === 'up' ? '金叉' : '死叉'} ${timeLabel(hourTs)}（该 1h 已收盘）`,
           alignment === 'strict'
             ? '口径 A：两端拐点在同一小时'
-            : '口径 B：两端拐点收盘时间相差 ≤ 15 分钟',
+            : alignment === 'loose'
+              ? '口径 B：两端拐点收盘时间相差 ≤ 15 分钟'
+              : '口径 C：两端拐点收盘时间相差 ≤ 30 分钟',
           `J ${pivot1 === 'up' ? '由降转升' : '由升转降'}，方向一致`,
         ],
       };
@@ -469,7 +488,8 @@ export class KdjResonanceService {
   /**
    * 找最近一根满足口径的 15m 拐点。
    * strict：拐点必须落在产生确认的那根 1h 里；
-   * loose：拐点收盘时间与 1h 收盘时间相差 ≤ 1 根 15m。
+   * loose：拐点收盘时间与 1h 收盘时间相差 ≤ 1 根 15m；
+   * wide：拐点收盘时间与 1h 收盘时间相差 ≤ 2 根 15m。
    */
   private findPivot15(
     index: number,
@@ -488,7 +508,8 @@ export class KdjResonanceService {
       } else {
         const close = ts + 15 * 60_000;
         const hourClose = hourTs + HOUR_MS;
-        if (Math.abs(close - hourClose) <= 15 * 60_000) return p;
+        const tolerance = ALIGNMENT_TOLERANCE_BARS[alignment] * 15 * 60_000;
+        if (Math.abs(close - hourClose) <= tolerance) return p;
       }
     }
     return -1;

@@ -25,7 +25,7 @@ import type { ExitMode, SimResult } from '@/types/backtest';
 import type {
   ComboCandidate,
   ComboResult,
-  SentimentStrategyId,
+  SentimentStrategyTab,
   SentimentVariant,
 } from '@/types/sentiment';
 import { useLevels, useSentimentBacktest } from './hooks/useSentiment';
@@ -38,6 +38,9 @@ interface Props {
   onConfigChange: (config: IndicatorConfig) => void;
   theme: Theme;
   colorMode: ColorMode;
+  /** 当前情绪子策略提到 MarketView，供顶部「指标说明」按当前策略展示 */
+  strategy: SentimentStrategyTab;
+  onStrategyChange: (strategy: SentimentStrategyTab) => void;
 }
 
 const BACKTEST_DAYS = 180;
@@ -51,18 +54,15 @@ const SOURCE_LABEL = {
   'value-area': '价值区',
 } as const;
 
-/** 情绪页的策略页签：S1–S4 加一个把四者投票合成的「综合」 */
-type StrategyTab = SentimentStrategyId | 'COMBO';
-
-const STRATEGY_ORDER: StrategyTab[] = ['S1', 'S2', 'S3', 'S4', 'COMBO'];
-const STRATEGY_SHORT: Record<StrategyTab, string> = {
+const STRATEGY_ORDER: SentimentStrategyTab[] = ['S1', 'S2', 'S3', 'S4', 'COMBO'];
+const STRATEGY_SHORT: Record<SentimentStrategyTab, string> = {
   S1: 'S1 撑压回归',
   S2: 'S2 撑压突破',
   S3: 'S3 资金费率',
   S4: 'S4 多空比',
   COMBO: '综合',
 };
-const STRATEGY_COLOR: Record<StrategyTab, string> = {
+const STRATEGY_COLOR: Record<SentimentStrategyTab, string> = {
   S1: '#4a9eff',
   S2: '#f0a020',
   S3: '#a06bff',
@@ -70,7 +70,7 @@ const STRATEGY_COLOR: Record<StrategyTab, string> = {
   COMBO: '#ded645',
 };
 /** 综合策略本身不再额外加闸门：S1/S3/S4 只在震荡市发声、S2 只在趋势市发声 */
-const STRATEGY_REGIME: Record<StrategyTab, 'range' | 'trend' | 'both'> = {
+const STRATEGY_REGIME: Record<SentimentStrategyTab, 'range' | 'trend' | 'both'> = {
   S1: 'range',
   S2: 'trend',
   S3: 'range',
@@ -379,10 +379,11 @@ export function SentimentView({
   onConfigChange,
   theme,
   colorMode,
+  strategy,
+  onStrategyChange,
 }: Props) {
   const levels = useLevels(timeframe, BAR_COUNT);
   const backtest = useSentimentBacktest(BACKTEST_DAYS);
-  const [strategy, setStrategy] = useState<StrategyTab>('S1');
   const [variantKey, setVariantKey] = useState<string>('filtered');
   const [comboId, setComboId] = useState<string | null>(null);
   const [mode, setMode] = useState<ExitMode>('atr');
@@ -498,7 +499,7 @@ export function SentimentView({
                 type="button"
                 className={strategy === id ? 'active' : ''}
                 onClick={() => {
-                  setStrategy(id);
+                  onStrategyChange(id);
                   if (id !== 'COMBO') {
                     setVariantKey(id === 'S1' || id === 'S2' ? 'filtered' : 'single');
                   }

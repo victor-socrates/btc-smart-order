@@ -1,9 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Tooltip } from '@/components/Tooltip';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type {
   ExitMode,
   ModeMeta,
+  RegimeEvidence,
   SimFloatingPosition,
   SimResult,
   SimStatus,
@@ -91,6 +93,97 @@ export const REGIME_LABEL = {
   trend: '趋势市',
   both: '不限市况',
 } as const;
+
+/** 成交明细单元格的 Tooltip 内容：统一按「标题行 + 分段」组织 */
+function notionalTip(equityAtEntry: number) {
+  return {
+    title: '名义金额',
+    meta: '固定 10,000 USDT',
+    sections: [
+      {
+        label: '计算方法',
+        content:
+          '每笔开仓名义固定 10,000 USDT（1x 杠杆，不按盈亏复利）；名义金额 = BTC 数量 × 开仓价',
+      },
+      { label: '开仓时盈亏净值', content: `${fixed(equityAtEntry, 2)} USDT` },
+    ],
+  };
+}
+
+function qtyTip(qty: number, entryPrice: number) {
+  return {
+    title: 'BTC 数量',
+    meta: `${qtyText(qty)} BTC`,
+    sections: [
+      {
+        label: '计算方法',
+        content: `10,000 USDT ÷ 开仓价 ${fixed(entryPrice, 1)}`,
+      },
+      {
+        label: '数量核对',
+        content: `${qtyText(qty)} BTC × 入场价 ${fixed(entryPrice, 1)}`,
+      },
+    ],
+  };
+}
+
+function marketTip(market: RegimeEvidence | null) {
+  if (!market) {
+    return {
+      title: '市场',
+      meta: '未判定',
+      content: '该根数据不足，未判定市况',
+    };
+  }
+  const label =
+    market.label === 'trend' ? REGIME_LABEL.trend : REGIME_LABEL.range;
+  const vote = (trend: boolean) => (trend ? '计 1 票' : '不计票');
+  return {
+    title: `市场 · ${label}`,
+    meta: `${market.votes}/3 票趋势`,
+    sections: [
+      {
+        label: 'ADX(14)',
+        content: `${market.adx ?? '--'} ${market.adxTrend ? '≥' : '<'} 25 · ${vote(
+          market.adxTrend,
+        )}`,
+      },
+      {
+        label: '布林带宽',
+        content: `${market.bandWidth ?? '--'}% · 近 96 根 ${
+          market.bandPct ?? '--'
+        }% 分位 ${market.bandTrend ? '≥' : '<'} 60% · ${vote(market.bandTrend)}`,
+      },
+      {
+        label: '均线偏离',
+        content: `${market.devAtr ?? '--'}×ATR · 近 96 根 ${
+          market.devPct ?? '--'
+        }% 分位 ${market.devTrend ? '≥' : '<'} 60% · ${vote(market.devTrend)}`,
+      },
+      {
+        label: '判定规则',
+        content:
+          '三项中 ≥ 2 项成立记为趋势市，否则记为震荡市；只用开仓那根及之前已收盘的数据',
+      },
+    ],
+  };
+}
+
+function notesTip(notes: string[]) {
+  return {
+    title: '开仓依据',
+    meta: `${notes.length} 项`,
+    content: notes.length ? (
+      <ul className="tooltip-list">
+        {notes.map((note, index) => (
+          <li key={`${index}-${note}`}>{note}</li>
+        ))}
+      </ul>
+    ) : (
+      '没有记录开仓依据'
+    ),
+  };
+}
 
 const POSITION_LABEL = {
   long: '持多',
@@ -405,9 +498,19 @@ export function TradeTable({
               <th
                 key={column.label}
                 className={column.label === '开仓依据' ? 'trade-basis' : undefined}
-                title={column.title}
               >
-                {column.label}
+                {column.title ? (
+                  <Tooltip
+                    title={column.label}
+                    meta="列说明"
+                    content={column.title}
+                    focusable
+                  >
+                    {column.label}
+                  </Tooltip>
+                ) : (
+                  column.label
+                )}
               </th>
             ))}
           </tr>
@@ -429,38 +532,38 @@ export function TradeTable({
                 </td>
                 <td>{fixed(trade.entryPrice, 1)}</td>
                 <td>{fixed(trade.exitPrice, 1)}</td>
-                <td
-                  title={`每笔名义固定 10,000 USDT · 杠杆 1x · 开仓时盈亏净值 ${fixed(
-                    trade.equityAtEntry,
-                    2,
-                  )} USDT`}
-                >
-                  {fixed(trade.notional, 2)}
+                <td>
+                  <Tooltip {...notionalTip(trade.equityAtEntry)} focusable>
+                    {fixed(trade.notional, 2)}
+                  </Tooltip>
                 </td>
-                <td title={`${qtyText(trade.qty)} BTC × 入场价 ${fixed(trade.entryPrice, 1)}`}>
-                  {qtyText(trade.qty)}
+                <td>
+                  <Tooltip {...qtyTip(trade.qty, trade.entryPrice)} focusable>
+                    {qtyText(trade.qty)}
+                  </Tooltip>
                 </td>
                 <td className={trade.pnl >= 0 ? 'up' : 'down'}>{fixedSigned(trade.pnl, 2)}</td>
                 <td>{fixed(trade.balanceAfter, 2)}</td>
-                <td
-                  className={trade.regime === 'trend' ? 'regime-trend' : 'regime-range'}
-                  title={trade.market?.text ?? '该根数据不足，未判定市况'}
-                >
-                  {trade.regime === 'trend'
-                    ? REGIME_LABEL.trend
-                    : trade.regime === 'range'
-                      ? REGIME_LABEL.range
-                      : '—'}
-                  {trade.market ? (
-                    <span className="regime-votes"> {trade.market.votes}/3</span>
-                  ) : null}
+                <td className={trade.regime === 'trend' ? 'regime-trend' : 'regime-range'}>
+                  <Tooltip {...marketTip(trade.market)} focusable>
+                    <span>
+                      {trade.regime === 'trend'
+                        ? REGIME_LABEL.trend
+                        : trade.regime === 'range'
+                          ? REGIME_LABEL.range
+                          : '—'}
+                      {trade.market ? (
+                        <span className="regime-votes"> {trade.market.votes}/3</span>
+                      ) : null}
+                    </span>
+                  </Tooltip>
                 </td>
                 <td>{REASON_LABEL[trade.reason]}</td>
                 <td>{trade.barsHeld}</td>
                 <td className="trade-basis">
-                  <div className="trade-basis-text" title={trade.entryNotes.join('；')}>
-                    {trade.entryNotes.join('；')}
-                  </div>
+                  <Tooltip {...notesTip(trade.entryNotes)} focusable className="block">
+                    <div className="trade-basis-text">{trade.entryNotes.join('；')}</div>
+                  </Tooltip>
                 </td>
               </tr>
             );
@@ -471,13 +574,18 @@ export function TradeTable({
             </tr>
           ) : null}
           {floating ? (
-            <tr
-              className="trade-row floating-row"
-              data-floating="true"
-              title="当前未平仓位，按最新已收盘 K 线收盘价估值"
-            >
+            <tr className="trade-row floating-row" data-floating="true">
               <td>{formatTime(floating.entryTs)}</td>
-              <td>持仓中</td>
+              <td>
+                <Tooltip
+                  title="浮动持仓"
+                  meta="未平仓"
+                  content="当前未平仓位，按最新已收盘 K 线收盘价估值"
+                  focusable
+                >
+                  持仓中
+                </Tooltip>
+              </td>
               <td>
                 <span className={`side-badge ${floating.side}`}>
                   {SIDE_LABEL[floating.side]}
@@ -485,16 +593,15 @@ export function TradeTable({
               </td>
               <td>{fixed(floating.entryPrice, 1)}</td>
               <td>{fixed(floating.lastPrice, 1)}</td>
-              <td
-                title={`每笔名义固定 10,000 USDT · 杠杆 1x · 开仓时盈亏净值 ${fixed(
-                  floating.equityAtEntry,
-                  2,
-                )} USDT`}
-              >
-                {fixed(floating.notional, 2)}
+              <td>
+                <Tooltip {...notionalTip(floating.equityAtEntry)} focusable>
+                  {fixed(floating.notional, 2)}
+                </Tooltip>
               </td>
-              <td title={`${qtyText(floating.qty)} BTC × 入场价 ${fixed(floating.entryPrice, 1)}`}>
-                {qtyText(floating.qty)}
+              <td>
+                <Tooltip {...qtyTip(floating.qty, floating.entryPrice)} focusable>
+                  {qtyText(floating.qty)}
+                </Tooltip>
               </td>
               <td className={floating.pnl >= 0 ? 'up' : 'down'}>
                 {fixedSigned(floating.pnl, 2)}
@@ -504,9 +611,9 @@ export function TradeTable({
               <td>未平仓</td>
               <td>{floating.bars}</td>
               <td className="trade-basis">
-                <div className="trade-basis-text" title={floating.entryNotes.join('；')}>
-                  {floating.entryNotes.join('；')}
-                </div>
+                <Tooltip {...notesTip(floating.entryNotes)} focusable className="block">
+                  <div className="trade-basis-text">{floating.entryNotes.join('；')}</div>
+                </Tooltip>
               </td>
             </tr>
           ) : null}

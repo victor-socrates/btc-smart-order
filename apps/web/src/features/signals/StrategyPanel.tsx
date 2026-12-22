@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
+import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
@@ -197,46 +198,28 @@ export function StrategyPanel({
   // 技术项来自 views.ts，与后端 strategies.ts 实际计算的指标一一对应
   const tech = VIEW_TABS.find((tab) => tab.id === strategy)?.tech ?? [];
 
-  /** 技术项解释卡片：与成交标记卡片同一套交互（稳定停留、可移入、延迟隐藏） */
-  const [techTip, setTechTip] = useState<{
-    item: TechItem;
-    x: number;
-    y: number;
-  } | null>(null);
-  const techTimer = useRef(0);
-
-  const cancelTechHide = useCallback(() => {
-    if (techTimer.current) {
-      window.clearTimeout(techTimer.current);
-      techTimer.current = 0;
-    }
-  }, []);
-
-  const scheduleTechHide = useCallback(() => {
-    cancelTechHide();
-    techTimer.current = window.setTimeout(() => {
-      techTimer.current = 0;
-      setTechTip(null);
-    }, 200);
-  }, [cancelTechHide]);
-
-  const openTechTip = useCallback(
-    (item: TechItem, target: HTMLElement) => {
-      if (!item.id) return;
-      cancelTechHide();
-      const rect = target.getBoundingClientRect();
-      const width = 360;
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      const top = Math.min(rect.bottom + 8, window.innerHeight - 240);
-      setTechTip({ item, x: left, y: Math.max(12, top) });
-    },
-    [cancelTechHide],
-  );
-
-  // 切换策略时收起旧卡片，避免文字与新策略不匹配
-  useEffect(() => {
-    setTechTip(null);
-  }, [strategy]);
+  /** 技术项卡片内容：与自定义策略页共用同一个 Tooltip 组件 */
+  const techTip = (item: TechItem) => {
+    const id = item.id;
+    if (!id) return null;
+    const doc = TECH_DOCS[id];
+    const key = item.indicator;
+    return {
+      title: doc.name,
+      meta: item.label,
+      description: doc.role,
+      sections: [
+        { label: '计算方法', content: doc.formula },
+        { label: '本策略用法', content: techUsage(id, strategy) },
+        { label: '当前参数', content: doc.params(config) },
+      ],
+      footer: key
+        ? config[key].enabled
+          ? '图表已开启该指标'
+          : '点击芯片可在图表开启该指标'
+        : '该指标没有独立图表开关',
+    };
+  };
 
   const result = backtest.data?.strategies[strategy];
   // Tab 切换只换数据源：统计卡、盈亏净值副图、成交明细、K 线标记一起跟着换，不会残留旧口径
@@ -282,35 +265,30 @@ export function StrategyPanel({
           <span className="strategy-tech-title">技术项</span>
           {tech.map((item) => {
             const key = item.indicator;
+            const tip = techTip(item);
             if (!key) {
               return (
-                <span
-                  className="tech-chip static"
-                  key={item.label}
-                  onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
-                  onMouseLeave={scheduleTechHide}
-                >
-                  {item.label}
-                </span>
+                <Tooltip key={item.label} focusable {...(tip ?? { title: item.label })}>
+                  <span className="tech-chip static">{item.label}</span>
+                </Tooltip>
               );
             }
             const activeChip = config[key].enabled;
             return (
-              <button
-                type="button"
-                key={item.label}
-                className={`tech-chip ${activeChip ? 'active' : ''}`}
-                onMouseEnter={(event) => openTechTip(item, event.currentTarget)}
-                onMouseLeave={scheduleTechHide}
-                onClick={() =>
-                  onConfigChange({
-                    ...config,
-                    [key]: { ...config[key], enabled: true },
-                  })
-                }
-              >
-                {item.label}
-              </button>
+              <Tooltip key={item.label} {...(tip ?? { title: item.label })}>
+                <button
+                  type="button"
+                  className={`tech-chip ${activeChip ? 'active' : ''}`}
+                  onClick={() =>
+                    onConfigChange({
+                      ...config,
+                      [key]: { ...config[key], enabled: true },
+                    })
+                  }
+                >
+                  {item.label}
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -437,40 +415,6 @@ export function StrategyPanel({
         不包含滑点与资金费率；结果仅用于评估规则，不构成任何投资建议。
         {backtest.data ? ` ${backtest.data.regimeOverfitNote}。` : ''}
       </p>
-
-      {techTip && techTip.item.id ? (
-        <div
-          className="tech-tip"
-          style={{ left: techTip.x, top: techTip.y }}
-          onMouseEnter={cancelTechHide}
-          onMouseLeave={scheduleTechHide}
-        >
-          <div className="tech-tip-head">
-            <b>{TECH_DOCS[techTip.item.id].name}</b>
-            <span className="tech-tip-label">{techTip.item.label}</span>
-          </div>
-          <p className="tech-tip-role">{TECH_DOCS[techTip.item.id].role}</p>
-          <div className="tech-tip-section">
-            <span>计算方法</span>
-            <p>{TECH_DOCS[techTip.item.id].formula}</p>
-          </div>
-          <div className="tech-tip-section">
-            <span>本策略用法</span>
-            <p>{techUsage(techTip.item.id, strategy)}</p>
-          </div>
-          <div className="tech-tip-section">
-            <span>当前参数</span>
-            <p>{TECH_DOCS[techTip.item.id].params(config)}</p>
-          </div>
-          <span className="tech-tip-foot">
-            {techTip.item.indicator
-              ? config[techTip.item.indicator].enabled
-                ? '图表已开启该指标'
-                : '点击芯片可在图表开启该指标'
-              : '该指标没有独立图表开关'}
-          </span>
-        </div>
-      ) : null}
     </div>
   );
 }

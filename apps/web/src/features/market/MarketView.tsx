@@ -1,9 +1,13 @@
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { SentimentView } from '@/features/sentiment/SentimentView';
+import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
+import { buildStrategyGuide } from '@/features/strategy-guide/strategyGuides';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { Tooltip } from '@/components/Tooltip';
 import { usePreferences } from '@/stores/preferences';
 import { useEffect, useState } from 'react';
+import type { SentimentStrategyTab } from '@/types/sentiment';
 import type { IndicatorConfig } from './lib/indicators';
 import { strategyIndicators } from './lib/strategyIndicators';
 import { ChartPanel } from './components/ChartPanel';
@@ -31,6 +35,10 @@ export function MarketView() {
     view: Exclude<View, 'chart' | 'sentiment'>;
     config: IndicatorConfig;
   } | null>(null);
+  /** 情绪页当前子策略：提到这里，顶部「指标说明」才能跟随 S1–S4 / 综合切换 */
+  const [sentimentStrategy, setSentimentStrategy] =
+    useState<SentimentStrategyTab>('S1');
+  const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -57,6 +65,14 @@ export function MarketView() {
     }
     setStrategyOverlay({ view, config: next });
   };
+
+  const guide = guideOpen
+    ? buildStrategyGuide({
+        view,
+        sentimentStrategy,
+        config: displayConfig,
+      })
+    : null;
 
   return (
     <div className="app">
@@ -101,6 +117,14 @@ export function MarketView() {
             </button>
           );
         })}
+        <button
+          type="button"
+          className="guide-btn"
+          aria-haspopup="dialog"
+          onClick={() => setGuideOpen(true)}
+        >
+          指标说明
+        </button>
       </nav>
 
       {/* 只有一项的分类（通道/形态/量价/情绪）直接进那一页，不占第二行 */}
@@ -110,21 +134,37 @@ export function MarketView() {
             const tab = VIEW_TABS.find((item) => item.id === id);
             if (!tab) return null;
             return (
-              <button
+              <Tooltip
                 key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={view === tab.id}
-                title={tab.tech.map((item) => item.label).join(' · ')}
-                className={`view-tab ${view === tab.id ? 'active' : ''}`}
-                onClick={() => {
-                  // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
-                  setStrategyOverlay(null);
-                  setView(tab.id);
-                }}
+                title={tab.label}
+                meta={`${tab.tech.length} 项技术项`}
+                sections={[
+                  {
+                    label: '包含技术项',
+                    content: (
+                      <ul className="tooltip-list">
+                        {tab.tech.map((item) => (
+                          <li key={item.label}>{item.label}</li>
+                        ))}
+                      </ul>
+                    ),
+                  },
+                ]}
               >
-                {tab.label}
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === tab.id}
+                  className={`view-tab ${view === tab.id ? 'active' : ''}`}
+                  onClick={() => {
+                    // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
+                    setStrategyOverlay(null);
+                    setView(tab.id);
+                  }}
+                >
+                  {tab.label}
+                </button>
+              </Tooltip>
             );
           })}
         </nav>
@@ -173,6 +213,8 @@ export function MarketView() {
               onConfigChange={handleConfigChange}
               theme={theme}
               colorMode={colorMode}
+              strategy={sentimentStrategy}
+              onStrategyChange={setSentimentStrategy}
             />
           </ErrorBoundary>
         ) : view === 'K1' ? (
@@ -202,6 +244,14 @@ export function MarketView() {
           </ErrorBoundary>
         )}
       </main>
+
+      {guide ? (
+        <IndicatorGuideDialog
+          key={guide.key}
+          guide={guide}
+          onClose={() => setGuideOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
