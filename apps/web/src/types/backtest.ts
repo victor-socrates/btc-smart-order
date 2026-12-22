@@ -2,7 +2,13 @@
 
 export type ExitMode = 'atr' | 'reverse';
 export type TradeSide = 'long' | 'short';
-export type TradeReason = 'tp' | 'sl' | 'timeout' | 'reverse';
+export type TradeReason =
+  | 'tp'
+  | 'sl'
+  | 'timeout'
+  | 'reverse'
+  | 'liquidation'
+  | 'stop';
 export type MarketRegime = 'range' | 'trend';
 
 export interface RegimeEvidence {

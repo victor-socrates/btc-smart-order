@@ -5,10 +5,11 @@ import { SentimentModule } from '../sentiment/sentiment.module';
 import { CustomController } from './custom.controller';
 import { KdjResonanceService } from './kdj-resonance.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
+import { MartingaleService } from './martingale.service';
 
 @Module({
   imports: [MarketModule, SentimentModule, PulseModule],
   controllers: [CustomController],
-  providers: [KdjResonanceService, FearGreedStrategyService],
+  providers: [KdjResonanceService, FearGreedStrategyService, MartingaleService],
 })
 export class CustomModule {}

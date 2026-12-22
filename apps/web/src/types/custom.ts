@@ -1,6 +1,17 @@
-import type { ExitMode, ModeMeta, SimResult, SimTrade } from './backtest';
+import type {
+  ExitMode,
+  FundingSummary,
+  ModeMeta,
+  RegimeEvidence,
+  SimEquityPoint,
+  SimResult,
+  SimStats,
+  SimStatus,
+  SimTrade,
+  TradeReason,
+} from './backtest';
 
-export type { ExitMode, ModeMeta, SimResult, SimTrade };
+export type { ExitMode, FundingSummary, ModeMeta, SimResult, SimTrade };
 
 export type KdjSide = 'long' | 'short';
 export type KdjAlignment = 'strict' | 'loose' | 'wide';
@@ -62,6 +73,218 @@ export interface KdjResonanceResult {
   profitable: string[];
   /** 各口径的直白结论 */
   verdict: Record<ExitMode, string>;
+}
+
+export type MartingaleSchemeId = 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5';
+export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
+export type MartingaleSide = 'long' | 'short';
+export type MartingaleMarginMode = 'isolated' | 'cross';
+
+export interface MartingaleLayer {
+  ts: number;
+  price: number;
+  qty: number;
+  notional: number;
+  margin: number;
+  fee: number;
+}
+
+export interface MartingaleTrade {
+  id: string;
+  side: MartingaleSide;
+  entryTs: number;
+  /** 最终持仓均价 */
+  entryPrice: number;
+  firstEntryPrice: number;
+  equityAtEntry: number;
+  /** 各层开仓名义合计 */
+  notional: number;
+  qty: number;
+  exitTs: number;
+  exitPrice: number;
+  fee: number;
+  fundingCost: number;
+  fundingPeriods: number;
+  fundingMissingPeriods: number;
+  pnl: number;
+  balanceAfter: number;
+  pnlPct: number;
+  reason: TradeReason;
+  marginMode: MartingaleMarginMode;
+  barsHeld: number;
+  entryNotes: string[];
+  regime: 'range' | 'trend' | null;
+  market: RegimeEvidence | null;
+  marginUsed: number;
+  peakMarginRatioPct: number;
+  peakExposurePct: number;
+  peakNotional: number;
+  layers: number;
+  addCount: number;
+  leverage: number;
+  initialLiquidationPrice: number;
+  liquidationPrice: number;
+  minLiquidationBufferPct: number;
+  maxFloatingLoss: number;
+  maxFloatingLossPct: number;
+  liquidated: boolean;
+  skippedAdds: number;
+  layerDetails: MartingaleLayer[];
+}
+
+export interface MartingaleFloating {
+  side: MartingaleSide;
+  entryTs: number;
+  entryPrice: number;
+  firstEntryPrice: number;
+  equityAtEntry: number;
+  notional: number;
+  qty: number;
+  lastPrice: number;
+  bars: number;
+  fundingCost: number;
+  fundingPeriods: number;
+  fundingMissingPeriods: number;
+  pnl: number;
+  pnlPct: number;
+  entryNotes: string[];
+  marginUsed: number;
+  peakMarginRatioPct: number;
+  peakExposurePct: number;
+  layers: number;
+  addCount: number;
+  leverage: number;
+  marginMode: MartingaleMarginMode;
+  liquidationPrice: number;
+  liquidationBufferPct: number;
+  takeProfitPrice: number;
+  stopLossPrice: number | null;
+  maxFloatingLoss: number;
+  maxFloatingLossPct: number;
+  layerDetails: MartingaleLayer[];
+}
+
+export interface MartingaleRiskSummary {
+  marginMode: MartingaleMarginMode;
+  marginBudget: number;
+  leverage: number;
+  maxLayers: number;
+  maintenanceMarginRate: number;
+  peakMarginUsed: number;
+  avgMarginUsed: number;
+  peakMarginRatioPct: number;
+  peakNotional: number;
+  peakAccountExposurePct: number;
+  peakExposurePct: number;
+  liquidations: number;
+  liquidationRatePct: number;
+  stopLosses: number;
+  reversals: number;
+  minLiquidationBufferPct: number;
+  maxFloatingLoss: number;
+  maxFloatingLossPct: number;
+  maxFloatingLossCyclePct: number;
+  maxMtMDrawdownPct: number;
+  worstCycleLoss: number;
+  worstCycleLossPct: number;
+  avgLayers: number;
+  maxLayersReached: number;
+  avgHoldingBars: number;
+  skippedAdds: number;
+  liquidationLoss: number;
+}
+
+export interface MartingaleResult {
+  mode: ExitMode;
+  marginMode: MartingaleMarginMode;
+  label: string;
+  note: string;
+  stats: SimStats;
+  risk: MartingaleRiskSummary;
+  funding: FundingSummary;
+  balance: number;
+  equityValue: number;
+  reversals: number;
+  floating: MartingaleFloating | null;
+  status: SimStatus | null;
+  trades: MartingaleTrade[];
+  equity: SimEquityPoint[];
+}
+
+export interface MartingaleScheme {
+  id: MartingaleSchemeId;
+  label: string;
+  shortLabel: string;
+  category: string;
+  summary: string;
+  rules: string[];
+  riskNotes: string[];
+  params: {
+    marginMode: MartingaleMarginMode;
+    leverage: number;
+    marginBudget: number;
+    baseNotional: number;
+    maxLayers: number;
+    multiplier: number;
+    spacingType: 'fixed' | 'atr' | 'grid';
+    spacingPct: number | null;
+    atrMultiple: number | null;
+    takeProfitPct: number;
+    stopLossPct: number | null;
+    trendFilter: boolean;
+    reversalOnTrend: boolean;
+    pyramiding: boolean;
+    feeRate: number;
+    maintenanceMarginRate: number;
+  };
+  result: MartingaleResult;
+}
+
+export interface MartingaleResponse {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  modes: ModeMeta;
+  regimeNote: string;
+  research: {
+    title: string;
+    summary: string;
+    variants: string[];
+  };
+  riskModel: {
+    title: string;
+    assumptions: string[];
+    liquidationFormula: { long: string; short: string };
+    disclaimer: string;
+  };
+  overfitNote: string;
+  params: {
+    principal: number;
+    marginMode: MartingaleMarginMode;
+    layers: number;
+    takeProfitPct: number;
+    leverage: number;
+    marginBudget: number;
+    feeRate: number;
+    maintenanceMarginRate: number;
+    atrPeriod: number;
+    emaFast: number;
+    emaSlow: number;
+    warmupBars: number;
+    fundingInterval: string;
+  };
+  funding: {
+    points: number;
+    from: number | null;
+    to: number | null;
+    note: string;
+  };
+  schemes: MartingaleScheme[];
 }
 
 export interface FearGreedCandidate {

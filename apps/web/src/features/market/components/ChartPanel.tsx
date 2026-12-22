@@ -27,6 +27,14 @@ import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { tdSequential } from '@/features/market/lib/td';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 
+/** 开仓订单阶梯的一档：初始订单 / 加仓单 #k */
+export interface ChartOrderLevel {
+  label: string;
+  price: number;
+  /** 该档在本轮是否已触发成交（未触发档位画得更淡） */
+  filled?: boolean;
+}
+
 /** 回测成交标记：三角箭头 = 开仓，方块 = 平仓，虚线连接同一笔交易的持有区间 */
 export interface ChartMarker {
   id: string;
@@ -39,11 +47,13 @@ export interface ChartMarker {
   /** 开仓依据（含当时数值），hover 卡片里逐条展示 */
   notes?: string[];
   /** 平仓原因 */
-  reason?: 'tp' | 'sl' | 'timeout' | 'reverse';
+  reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
   /** 该笔收益率（%） */
   pnlPct?: number;
   /** 当前未平仓位：只画开仓标记与持有虚线，不画平仓方块 */
   open?: boolean;
+  /** 开仓订单阶梯（合约马丁）：hover 开仓标记时绘制水平虚线与价格标签 */
+  orderLadder?: ChartOrderLevel[];
 }
 
 /** 智能撑压线：画在主图上的水平虚线，强度决定线与文字的透明度 */
@@ -334,7 +344,14 @@ registerIndicator({
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-const REASON_TEXT = { tp: '止盈', sl: '止损', timeout: '超时', reverse: '反手' } as const;
+const REASON_TEXT = {
+  tp: '止盈',
+  sl: '止损',
+  timeout: '超时',
+  reverse: '反手',
+  liquidation: '爆仓强平',
+  stop: '硬止损',
+} as const;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -833,6 +850,11 @@ export function ChartPanel({
   const hideTimerRef = useRef(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  /** 当前 hover 标记的 key（kind:id），drawMarkers 画阶梯时读取 */
+  const hoverKeyRef = useRef<string | null>(null);
+  hoverKeyRef.current = markerHover
+    ? `${markerHover.kind}:${markerHover.marker.id}`
+    : null;
   /**
    * 图表容器总高度 = 400 主图 + 各副图 + 分隔线 + 时间轴。
    * 首帧就按配置与净值副图是否存在算出高度，保证 klinecharts 初始化时容器尺寸有效。
@@ -1171,6 +1193,8 @@ export function ChartPanel({
       ctx.fill();
     };
 
+    const hoveredLadders: { marker: ChartMarker; entryX: number; entryY: number }[] = [];
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, paneTop, plotRight, Math.max(0, paneBottom - paneTop));
@@ -1226,6 +1250,18 @@ export function ChartPanel({
           ctx.fillText(long ? '开多' : '开空', entry.x, baseY + (long ? 11 : -11));
           lastEntryX = entry.x;
         }
+        if (
+          marker.orderLadder?.length &&
+          hoverKeyRef.current === `entry:${marker.id}`
+        ) {
+          hoveredLadders.push({ marker, entryX: entry.x, entryY });
+          // hover 中的开仓点加一圈白环，标明当前展开的是哪一笔
+          ctx.beginPath();
+          ctx.arc(entry.x, entryY, 11, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
         hitsRef.current.push({
           x: entry.x,
           y: entryY + (long ? -7 : 7),
@@ -1248,6 +1284,95 @@ export function ChartPanel({
     });
 
     ctx.restore();
+
+    // 开仓订单阶梯（合约马丁）：hover 到初始订单标记时，按图示画出初始订单 + 加仓单 #1–#7
+    const hoveredLadder = hoveredLadders[0];
+    if (hoveredLadder) {
+      const ladder = hoveredLadder.marker.orderLadder ?? [];
+      const ladderLong = hoveredLadder.marker.side === 'long';
+      const ladderColor = ladderLong ? '#2fbd8f' : '#e2504f';
+      const anchorX = Math.max(0, Math.min(plotRight - 2, hoveredLadder.entryX));
+      const levelRows: { label: string; price: number; filled: boolean; y: number }[] = [];
+      ladder.forEach((level) => {
+        const coord = chart.convertToPixel(
+          { value: level.price },
+          { paneId: 'candle_pane', absolute: true },
+        ) as { y?: number } | null;
+        if (typeof coord?.y !== 'number' || !Number.isFinite(coord.y)) return;
+        if (coord.y < paneTop + 4 || coord.y > paneBottom - 4) return;
+        levelRows.push({
+          label: level.label,
+          price: level.price,
+          filled: level.filled !== false,
+          y: Math.round(coord.y) + 0.5,
+        });
+      });
+
+      if (levelRows.length) {
+        ctx.save();
+        // 阶梯横线只画在主图绘图区，避免压到副图或价格轴
+        ctx.beginPath();
+        ctx.rect(0, paneTop, plotRight, Math.max(0, paneBottom - paneTop));
+        ctx.clip();
+        levelRows.forEach((row) => {
+          ctx.strokeStyle = ladderColor;
+          ctx.globalAlpha = row.filled ? 0.9 : 0.42;
+          ctx.lineWidth = row.filled ? 1.2 : 1;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(anchorX, row.y);
+          ctx.lineTo(plotRight, row.y);
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
+        ctx.textBaseline = 'middle';
+        const sortedRows = [...levelRows].sort((a, b) => a.y - b.y);
+        sortedRows.forEach((row, index) => {
+          const alpha = row.filled ? 1 : 0.62;
+          ctx.globalAlpha = alpha;
+
+          // 档位名称：贴开仓点一侧，标签放在该档与上一档之间的空白处
+          const labelWidth = ctx.measureText(row.label).width;
+          const drawRight = anchorX + 8 + labelWidth > plotRight - 70;
+          const labelX = drawRight ? anchorX - 8 : anchorX + 8;
+          const labelY =
+            index === 0
+              ? Math.max(paneTop + 9, row.y - 9)
+              : Math.round((sortedRows[index - 1].y + row.y) / 2);
+          const bgLeft = drawRight ? labelX - labelWidth - 3 : labelX - 3;
+          ctx.fillStyle = 'rgba(9, 12, 18, 0.78)';
+          ctx.fillRect(bgLeft, labelY - 7, labelWidth + 6, 14);
+          ctx.fillStyle = ladderColor;
+          ctx.textAlign = drawRight ? 'right' : 'left';
+          ctx.fillText(row.label, labelX, labelY);
+
+          // 右端价格标签
+          const priceText = fixed(row.price, 1);
+          const priceWidth = ctx.measureText(priceText).width;
+          const priceRight = plotRight - 4;
+          ctx.fillStyle = 'rgba(9, 12, 18, 0.86)';
+          ctx.fillRect(priceRight - priceWidth - 6, row.y - 7, priceWidth + 10, 14);
+          ctx.strokeStyle = ladderColor;
+          ctx.globalAlpha = alpha * 0.5;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(
+            priceRight - priceWidth - 6 + 0.5,
+            row.y - 7 + 0.5,
+            priceWidth + 10 - 1,
+            14 - 1,
+          );
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = ladderColor;
+          ctx.textAlign = 'left';
+          ctx.fillText(priceText, priceRight - priceWidth - 1, row.y);
+        });
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
 
     // 智能撑压线：横向虚线 + 右端强度标注，支撑/压力跟随涨跌配色
     if (lines.length) {
@@ -1371,6 +1496,12 @@ export function ChartPanel({
       refreshHover();
     });
   }, [drawMarkers, refreshHover]);
+
+  // hover 标记切换（进入 / 离开开仓点）时重绘覆盖层，展开或收起订单阶梯
+  const markerHoverKey = hoverKeyRef.current;
+  useEffect(() => {
+    scheduleDraw();
+  }, [markerHoverKey, scheduleDraw]);
 
   /**
    * 把数据应用到图表：整段替换（切周期 / 换策略 / 刷新）或左侧前插（历史分页）。
@@ -1831,18 +1962,32 @@ export function ChartPanel({
   // 主图图例右侧给价格轴留出的宽度
   const markerAxisWidth = axisTag?.axisWidth ?? 60;
 
-  // hover 卡片：避开十字光标（向右下偏移），靠近边缘时翻转到另一侧
+  // hover 卡片：避开十字光标（向右下偏移），靠近边缘时翻转到另一侧；
+  // 带订单阶梯的开仓点优先放左侧，避免卡片盖住从开仓点向右延伸的阶梯线
   const tipWidth = 272;
   const tipLeft = markerHover
     ? (() => {
         const shellWidth = containerRef.current?.clientWidth ?? 0;
         const shellHeight = containerRef.current?.clientHeight ?? 0;
+        const top = Math.max(6, Math.min(markerHover.y + 16, shellHeight - 176));
+        const hasLadder =
+          markerHover.kind === 'entry' &&
+          Boolean(markerHover.marker.orderLadder?.length);
+        if (hasLadder) {
+          const leftCandidate = markerHover.x - tipWidth - 18;
+          return {
+            left:
+              leftCandidate >= 6
+                ? leftCandidate
+                : Math.max(6, Math.min(shellWidth - tipWidth - 6, markerHover.x + 18)),
+            top,
+          };
+        }
         const right = markerHover.x + 18;
         const left =
           right + tipWidth > shellWidth
             ? Math.max(6, markerHover.x - tipWidth - 18)
             : right;
-        const top = Math.max(6, Math.min(markerHover.y + 16, shellHeight - 176));
         return { left, top };
       })()
     : { left: 0, top: 0 };

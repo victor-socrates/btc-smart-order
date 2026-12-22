@@ -1,0 +1,692 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { MarketService } from '../market/market.service';
+import { adx, atr, ema } from '../signals/indicators';
+import { buildRegimes, MARKET_REGIME_RULE } from '../backtest/regime';
+import { naturalYearStart, windowDays } from '../backtest/window';
+import { OkxMetricsService } from '../sentiment/okx-metrics.service';
+import {
+  MARTINGALE_START_BALANCE,
+  runMartingale,
+  type MartingaleConfig,
+  type MartingaleMarginMode,
+  type MartingaleResult,
+} from './martingale-engine';
+
+const CACHE_TTL = 30 * 60_000;
+const MIN_BARS = 400;
+const FEE_RATE = 0.0005;
+const MAINTENANCE_MARGIN_RATE = 0.005;
+const LEVERAGE = 10;
+const MARGIN_BUDGET = 10_000;
+const ATR_PERIOD = 14;
+const EMA_FAST = 20;
+const EMA_SLOW = 60;
+/** 前 60 根 15m 只做指标预热，不开仓 */
+const WARMUP_BARS = 60;
+
+interface SchemeSpec {
+  id: string;
+  label: string;
+  shortLabel: string;
+  category: string;
+  summary: string;
+  config: MartingaleConfig;
+  rules: string[];
+  riskNotes: string[];
+}
+
+function layerWeightSum(multiplier: number, maxLayers: number): number {
+  let sum = 0;
+  for (let i = 0; i < maxLayers; i += 1) sum += multiplier ** i;
+  return sum;
+}
+
+function baseNotionalOf(config: MartingaleConfig): number {
+  return (
+    (config.marginBudget * config.leverage) /
+    layerWeightSum(config.multiplier, config.maxLayers)
+  );
+}
+
+function layerRuleText(
+  config: MartingaleConfig,
+  layers: number,
+  marginMode: MartingaleMarginMode,
+): string {
+  const effective = { ...config, maxLayers: layers };
+  const base = baseNotionalOf(effective);
+  const notionals = Array.from(
+    { length: layers },
+    (_, index) => base * effective.multiplier ** index,
+  );
+  const total = notionals.reduce((sum, value) => sum + value, 0);
+  const fmt2 = (value: number) =>
+    value.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  return `每轮名义（共 ${layers} 层，每层 ×${effective.multiplier}）：每层名义 ${notionals
+    .map(fmt2)
+    .join(' / ')} USDT，合计 ${fmt2(total)} USDT${
+    marginMode === 'cross'
+      ? '（全仓模式下由账户权益共同担保）'
+      : `（${effective.leverage}x 逐仓对应保证金合计 ${fmt2(
+          total / effective.leverage,
+        )} USDT）`
+  }`;
+}
+
+/** 经典马丁固定间距 1%；反马丁盈利加仓间距 2%（仅算法口径，图表 hover 的 8 层 0.5% 网格为展示示意） */
+const FIXED_SPACING_PCT = 0.01;
+const PYRAMID_SPACING_PCT = 0.02;
+
+const SCHEME_SPECS: SchemeSpec[] = [
+  {
+    id: 'M1',
+    label: 'M1 · 经典等距 2x 马丁',
+    shortLabel: '经典等距 2x',
+    category: '等距固定倍数 · 固定止盈',
+    summary:
+      '最经典的合约马丁：固定做多，价格每跌破持仓均价 1% 就按 2 倍名义加仓，最多 5 层，持仓均价随加仓下移，价格反弹到均价 + 0.8% 一次性止盈。没有趋势过滤，也不设硬止损，靠逐仓强平兜底；高胜率来自大量小止盈，风险集中在单边下跌时的爆仓。',
+    config: {
+      id: 'M1',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 5,
+      multiplier: 2,
+      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
+      takeProfitPct: 0.008,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向：固定做多，不做趋势过滤；空仓时在下一根已收盘 15m 的收盘价开首单',
+      '加仓：价格相对当前持仓均价每下跌 1%，按上一层的 2 倍名义加仓一层，最多 5 层（首单 + 4 次加仓）',
+      '每轮名义 = 每层名义 3,225.81 / 6,451.61 / 12,903.23 / 25,806.45 / 51,612.90 USDT，合计 100,000 USDT，10x 逐仓对应保证金合计 10,000 USDT',
+      '止盈：价格上涨到持仓均价 + 0.8% 时整轮平仓；不平部分层，也不移动止盈价',
+      '不设硬止损：价格跌到逐仓强平价即爆仓，本轮保证金基本归零；平仓或爆仓后下一根 15m 收盘重新开首单',
+    ],
+    riskNotes: [
+      '典型「高胜率、低盈亏比」：绝大多数轮次小赚，但一次单边下跌触发强平就会回吐数十次盈利',
+      '没有趋势过滤，2025-01 之后这段从 9.5 万跌到 4.5 万的行情里会反复在下跌段接飞刀',
+    ],
+  },
+  {
+    id: 'M2',
+    label: 'M2 · 温和 1.5x 等距马丁',
+    shortLabel: '温和 1.5x 等距',
+    category: '等距固定倍数 · 软马丁',
+    summary:
+      '把加仓倍数从 2x 降到 1.5x 的「软马丁」：同样在均价下跌 1% 时加仓、最多 5 层、均价 + 0.8% 固定止盈。因为每轮保证金预算固定，1.5x 下首单名义更大、满层时均价被摊低得更少，用来对比 2x 与 1.5x 在同样保证金占用下的风险差异。',
+    config: {
+      id: 'M2',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 5,
+      multiplier: 1.5,
+      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
+      takeProfitPct: 0.008,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向：固定做多，无趋势过滤；空仓时按下一根已收盘 15m 收盘价开首单',
+      '加仓：价格相对持仓均价每下跌 1%，按上一层的 1.5 倍名义加仓，最多 5 层',
+      '每轮名义 = 每层名义 7,581.75 / 11,372.63 / 17,058.94 / 25,588.42 / 38,382.62 USDT，合计 100,000 USDT（10x 逐仓保证金合计 10,000 USDT）',
+      '止盈：持仓均价 + 0.8% 整轮平仓；不设硬止损，跌破逐仓强平价即爆仓',
+      '平仓或爆仓后下一根 15m 收盘重新开首单',
+    ],
+    riskNotes: [
+      '1.5x 加仓曲线更平滑，但首单名义是 2x 方案的 2.35 倍，开局敞口更大；满层均价只摊低约 2.7%（2x 约 3.1%）',
+      '保证金占用上限与 2x 相同（10,000 USDT），但资金费率与手续费按更大/更小的持仓路径分布，需结合成交明细看',
+    ],
+  },
+  {
+    id: 'M3',
+    label: 'M3 · ATR 动态间距 2x 马丁',
+    shortLabel: 'ATR 间距 2x',
+    category: 'ATR 间距 · 固定倍数',
+    summary:
+      '间距不写死百分比，而按上一根已收盘 15m 的 ATR(14) 动态调整：价格相对均价不利变动 1×ATR 才加仓，倍数仍为 2x、最多 5 层、均价 + 0.8% 固定止盈。波动放大时间距变宽、加仓更慢；波动收敛时间距变窄、加仓更快，用来观察「按波动率调间距」是否真能降低爆仓风险。',
+    config: {
+      id: 'M3',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 5,
+      multiplier: 2,
+      spacing: { type: 'atr', multiple: 1 },
+      takeProfitPct: 0.008,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向：固定做多，无趋势过滤；空仓时按下一根已收盘 15m 收盘价开首单',
+      '加仓间距：相对持仓均价不利变动 1 × ATR(14)，ATR 只取上一根已收盘 15m 的值，避免未来数据',
+      '加仓倍数 2x、最多 5 层；每层名义与 M1 相同（3,225.81 起，满层合计 100,000 USDT，10x 逐仓保证金 10,000 USDT）',
+      '止盈：持仓均价 + 0.8% 整轮平仓；不设硬止损，跌破逐仓强平价即爆仓',
+      '平仓或爆仓后下一根 15m 收盘重新开首单；ATR 缺失时该根不加仓，但仍检查强平与止盈',
+    ],
+    riskNotes: [
+      '低波动时间距可能明显小于 1%，会在窄幅震荡里快速把 5 层打满，均价摊低效果与强平缓冲都更差',
+      '高波动时间距变宽，可能出现「该加仓时没加上」或加仓后距离强平更近的情况，不能假设 ATR 间距一定更安全',
+    ],
+  },
+  {
+    id: 'M4',
+    label: 'M4 · 趋势过滤 2x 马丁',
+    shortLabel: '趋势过滤 2x',
+    category: '趋势过滤 · 顺势方向',
+    summary:
+      '在经典 2x 等距马丁上加一层趋势过滤：EMA20 ≥ EMA60 只做多，EMA20 < EMA60 只做空，方向顺势而非固定做多；同样是下跌 / 上涨 1% 加仓 2x、最多 5 层、均价 ±0.8% 定盈。用来对比「加趋势过滤」能否避开逆势单边行情、同时保留下跌段的做空收益。',
+    config: {
+      id: 'M4',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 5,
+      multiplier: 2,
+      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
+      takeProfitPct: 0.008,
+      trendFilter: true,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向过滤：每轮开首单时看当根已收盘 15m 的 EMA20 与 EMA60，EMA20 ≥ EMA60 做多，EMA20 < EMA60 做空',
+      '加仓：多头相对均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层',
+      '每层名义与 M1 相同（3,225.81 起，满层 100,000 USDT；10x 逐仓保证金上限 10,000 USDT）',
+      '止盈：多头均价 + 0.8%、空头均价 − 0.8% 整轮平仓；不设硬止损，靠逐仓强平',
+      '只在空仓时判定方向，一轮中途不因 EMA 翻转改变方向；平仓或爆仓后下一根 15m 收盘重新判定',
+    ],
+    riskNotes: [
+      'EMA20/60 是滞后趋势过滤，急涨急跌转折处仍可能逆势开单并在单边行情里被打到强平',
+      '做空段同样会遭遇逼空：空头马丁的强平价在均价上方，强平损失与多头对称',
+    ],
+  },
+  {
+    id: 'M4R',
+    label: 'M4R · M4 趋势反转反手 2x',
+    shortLabel: 'M4 趋势反转反手',
+    category: '趋势过滤 · 交叉反手',
+    summary:
+      'M4 的子策略变体：在 EMA20/60 趋势过滤 2x 马丁基础上加入交叉反手。开仓、1% 固定间距、2x 加仓、最多 5 层与 ±0.8% 固定止盈都与 M4 相同；区别是持仓期间一旦 EMA20 与 EMA60 出现金叉 / 死叉，当根 15m 收盘立刻平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮马丁，不等止盈也不等下一根 K 线。用来对比「提前认错转向」能否减少逆势扛单与强平，同时付出更多换手和震荡磨损。',
+    config: {
+      id: 'M4R',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 5,
+      multiplier: 2,
+      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
+      takeProfitPct: 0.008,
+      trendFilter: true,
+      reversalOnTrend: true,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向过滤：每轮开首单时看当根已收盘 15m 的 EMA20 与 EMA60，EMA20 ≥ EMA60 做多，EMA20 < EMA60 做空',
+      '加仓：多头相对均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层（与 M4 相同）',
+      '每层名义与 M1 / M4 相同（3,225.81 起，满层 100,000 USDT；10x 逐仓保证金上限 10,000 USDT）',
+      '止盈：多头均价 + 0.8%、空头均价 − 0.8% 整轮平仓；不设硬止损，靠逐仓强平',
+      '趋势反转反手：持仓期间当 EMA20 与 EMA60 相对上一根出现关系翻转（金叉或死叉）时，在当根 15m 收盘立刻按收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮首单，平仓与开仓分别收手续费',
+      '反手后新一轮沿用相同 1% 间距、2x、最多 5 层与止盈规则；若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不再反手',
+    ],
+    riskNotes: [
+      '反手发生在当根收盘价，趋势拐点处可能正好卖在阶段低点 / 买在阶段高点；震荡市里的反复金叉死叉会来回反手，双边手续费与假突破磨损明显',
+      '反手是主动平仓而非止盈：亏损轮也会被立即截断并反手，单轮亏损与连续亏损段可能集中出现；若交叉前价格已快速走反向，仍可能先触及强平',
+      '与 M4 对照：M4 一轮中途不因 EMA 翻转改变方向，只等止盈或强平；M4R 用提前反手换取更快转向，但不保证收益更高或回撤更小',
+    ],
+  },
+  {
+    id: 'M5',
+    label: 'M5 · 反马丁（盈利加仓）',
+    shortLabel: '反马丁盈利加仓',
+    category: '反向马丁 · 顺势金字塔',
+    summary:
+      '与前面「亏损加仓摊平成本」方向相反的反马丁格尔：首单按 EMA20/60 顺势开仓，价格向盈利方向每走 2% 就按 1.5 倍名义加仓（顺势金字塔），最多 4 层；均价 ±3% 固定止盈，反向走 2% 硬止损。不摊平亏损，风险形态从「尾部爆仓」变成「高频小止损 + 偶尔大止盈」。',
+    config: {
+      id: 'M5',
+      leverage: LEVERAGE,
+      marginBudget: MARGIN_BUDGET,
+      maxLayers: 4,
+      multiplier: 1.5,
+      spacing: { type: 'fixed', pct: PYRAMID_SPACING_PCT },
+      takeProfitPct: 0.03,
+      stopLossPct: 0.02,
+      pyramiding: true,
+      trendFilter: true,
+      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+      feeRate: FEE_RATE,
+    },
+    rules: [
+      '方向：每轮按 EMA20 / EMA60 顺势开首单（EMA20 ≥ EMA60 做多，否则做空），无逆势摊平',
+      '盈利加仓：多头相对均价每上涨 2%、空头相对均价每下跌 2%，按 1.5 倍名义加仓，最多 4 层',
+      '每层名义 12,307.69 / 18,461.54 / 27,692.31 / 41,538.46 USDT，合计 100,000 USDT（10x 逐仓保证金合计 10,000 USDT）',
+      '止盈：多头均价 + 3%、空头均价 − 3% 整轮平仓',
+      '硬止损：多头均价 − 2%、空头均价 + 2% 整轮平仓；止损后下一根 15m 收盘重新按趋势开首单',
+    ],
+    riskNotes: [
+      '没有亏损加仓，基本不会在正常行情里被强平，但止损更频繁、盈亏比依赖少数大止盈',
+      '顺势加仓会不断抬高 / 压低持仓均价，价格回撤 2% 时止损的绝对金额按满层名义计算，仍可能单轮亏掉本金的 2% 左右',
+      '与经典马丁对照：爆仓风险低但连续止损的回撤风险高，属于不同形态的尾部风险',
+    ],
+  },
+];
+
+export interface MartingaleSchemeView {
+  id: string;
+  label: string;
+  shortLabel: string;
+  category: string;
+  summary: string;
+  rules: string[];
+  riskNotes: string[];
+  params: {
+    marginMode: MartingaleMarginMode;
+    leverage: number;
+    marginBudget: number;
+    baseNotional: number;
+    maxLayers: number;
+    multiplier: number;
+    spacingType: 'fixed' | 'atr' | 'grid';
+    spacingPct: number | null;
+    atrMultiple: number | null;
+    takeProfitPct: number;
+    stopLossPct: number | null;
+    trendFilter: boolean;
+    reversalOnTrend: boolean;
+    pyramiding: boolean;
+    feeRate: number;
+    maintenanceMarginRate: number;
+  };
+  result: MartingaleResult;
+}
+
+export interface MartingaleResponse {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  modes: {
+    atr: { label: string; note: string };
+    reverse: { label: string; note: string };
+  };
+  regimeNote: string;
+  research: {
+    title: string;
+    summary: string;
+    variants: string[];
+  };
+  riskModel: {
+    title: string;
+    assumptions: string[];
+    liquidationFormula: {
+      long: string;
+      short: string;
+    };
+    disclaimer: string;
+  };
+  overfitNote: string;
+  params: {
+    principal: number;
+    marginMode: MartingaleMarginMode;
+    layers: number;
+    takeProfitPct: number;
+    leverage: number;
+    marginBudget: number;
+    feeRate: number;
+    maintenanceMarginRate: number;
+    atrPeriod: number;
+    emaFast: number;
+    emaSlow: number;
+    warmupBars: number;
+    fundingInterval: string;
+  };
+  funding: {
+    points: number;
+    from: number | null;
+    to: number | null;
+    note: string;
+  };
+  schemes: MartingaleSchemeView[];
+}
+
+const RESEARCH_SUMMARY =
+  '经典合约马丁格尔的核心是「逆势加仓、摊低均价、等反弹一次性止盈」，市面上常见的增强主要围绕四个维度：加仓倍数（经典 2x 与更温和的 1.3–1.5x 软马丁）、加仓间距（固定百分比或按 ATR 波动率动态调整）、离场方式（固定止盈比例、移动止盈、硬止损或完全靠强平）、以及方向过滤（顺势 EMA/趋势过滤、震荡指标过滤）与反马丁（盈利后顺势加仓的金字塔）。这里挑选 5 套有代表性的方案：M1 经典 2x、M2 软马丁 1.5x、M3 ATR 动态间距、M4 趋势过滤、M5 反马丁盈利加仓，并追加 M4 的子策略变体 M4R（EMA20/60 交叉立即平仓反手），共 6 套统一在本金 100,000 USDT、10x 逐仓、每轮保证金预算 10,000 USDT、双边 taker 0.05%、逐期计资金费的同一口径下，用 2025-01-01 起的全部 15m 数据回测对比。图表上 hover 到开仓点展示的 8 层 0.5% 阶梯仅为图示示意，不改变算法按各方案自身间距 / 层数回测的口径。';
+
+const OVERFIT_NOTE =
+  '参数是按常见马丁机器人配置取的整数值（1% / 2% 间距、2x / 1.5x 倍数、5 / 4 层、0.8% / 3% 止盈），没有在这段历史上做网格搜索；即便如此，在同一段 2025-01-01 之后的历史上横向比较仍属于样本内对比，存在路径依赖与过拟合风险：2025-01 至 2026-12 的 BTC 走势（约 9.5 万 → 最高 12.6 万 → 最低 4.07 万 → 4.5 万）包含长时间下跌段，趋势过滤与反马丁的表现高度依赖这段行情，不能外推到其他市况。';
+
+@Injectable()
+export class MartingaleService {
+  private readonly logger = new Logger(MartingaleService.name);
+  private readonly cache = new Map<
+    string,
+    { at: number; barTs: number; result: MartingaleResponse }
+  >();
+  private readonly pending = new Map<string, Promise<MartingaleResponse>>();
+
+  constructor(
+    private readonly marketService: MarketService,
+    private readonly metricsService: OkxMetricsService,
+  ) {}
+
+  async run(
+    marginMode: MartingaleMarginMode = 'isolated',
+    layers = 5,
+    takeProfitPct = 0.008,
+  ): Promise<MartingaleResponse> {
+    const start = naturalYearStart(Date.now(), 1);
+    const cacheKey = `${start}:${marginMode}:${layers}:${takeProfitPct}`;
+    const cached = this.cache.get(cacheKey);
+    let latestBarTs = 0;
+    try {
+      const { candle } = await this.marketService.getLatestClosedCandle('15m');
+      latestBarTs = candle?.timestamp ?? 0;
+    } catch (error) {
+      if (cached) {
+        this.logger.warn(
+          `最新 15m K 线获取失败，先返回缓存结果：${(error as Error).message}`,
+        );
+        return cached.result;
+      }
+      throw error;
+    }
+    if (
+      cached &&
+      cached.barTs === latestBarTs &&
+      Date.now() - cached.at < CACHE_TTL
+    ) {
+      return cached.result;
+    }
+
+    const pendingKey = `${start}:${latestBarTs}:${marginMode}:${layers}:${takeProfitPct}`;
+    const inflight = this.pending.get(pendingKey);
+    if (inflight) {
+      return inflight.catch(() => {
+        const stale = this.cache.get(cacheKey);
+        if (stale) return stale.result;
+        throw new Error('合约马丁格尔回测失败');
+      });
+    }
+
+    const task = this.compute(
+      start,
+      latestBarTs,
+      marginMode,
+      layers,
+      takeProfitPct,
+    )
+      .catch((error) => {
+        // 交易所限流 / 临时抓取失败时优先返回上一根 K 线的缓存结果，避免整页报错
+        const stale = this.cache.get(cacheKey);
+        if (stale) {
+          this.logger.warn(
+            `合约马丁格尔回测刷新失败，先返回缓存结果：${(error as Error).message}`,
+          );
+          return stale.result;
+        }
+        throw error;
+      })
+      .finally(() => {
+        this.pending.delete(pendingKey);
+      });
+    this.pending.set(pendingKey, task);
+    return task;
+  }
+
+  private async compute(
+    start: number,
+    latestBarTs: number,
+    marginMode: MartingaleMarginMode,
+    layers: number,
+    takeProfitPct: number,
+  ): Promise<MartingaleResponse> {
+    const started = Date.now();
+    const [fifteen, fundingHistory] = await Promise.all([
+      this.marketService.getHistorySince('15m', start),
+      this.metricsService.getFundingHistory().catch((error) => {
+        this.logger.warn(
+          `资金费率历史抓取失败，马丁格尔资金费将按缺口标注：${(error as Error).message}`,
+        );
+        return null;
+      }),
+    ]);
+
+    const candles = fifteen.candles;
+    if (candles.length < MIN_BARS) {
+      throw new Error(`15m 历史 K 线不足，只拿到 ${candles.length} 根`);
+    }
+    if (!candles.length) throw new Error('15m 历史 K 线为空');
+
+    const closes = candles.map((candle) => candle.close);
+    const atrSeries = atr(candles, ATR_PERIOD);
+    const emaFast = ema(closes, EMA_FAST);
+    const emaSlow = ema(closes, EMA_SLOW);
+    const adxSeries = adx(candles, ATR_PERIOD);
+    const regimes = buildRegimes(candles, adxSeries, atrSeries);
+    const funding = fundingHistory?.points ?? [];
+    const isCross = marginMode === 'cross';
+    const marginLabel = isCross ? '全仓' : '逐仓';
+    const tpPct = Number((takeProfitPct * 100).toFixed(2));
+    const tpLabel = `${tpPct}%`;
+    const adaptMarginText = (text: string): string => {
+      let adapted = isCross ? text.replace(/逐仓/g, '全仓') : text;
+      adapted = adapted.replace(/最多 \d+ 层/g, `最多 ${layers} 层`);
+      adapted = adapted.replace(
+        /首单 \+ \d+ 次加仓/g,
+        `首单 + ${layers - 1} 次加仓`,
+      );
+      return adapted;
+    };
+    const adaptText = (text: string, defaultTakeProfitPct: number): string => {
+      const defaultLabel = `${Number((defaultTakeProfitPct * 100).toFixed(2))}%`;
+      return adaptMarginText(text).replaceAll(defaultLabel, tpLabel);
+    };
+
+    const schemeViews: MartingaleSchemeView[] = SCHEME_SPECS.map((spec) => {
+      const config: MartingaleConfig = {
+        ...spec.config,
+        marginMode,
+        maxLayers: layers,
+        takeProfitPct,
+      };
+      const result = runMartingale({
+        idPrefix: `mg-${spec.id}`,
+        candles,
+        funding,
+        atr: atrSeries,
+        ema20: emaFast,
+        ema60: emaSlow,
+        regimes,
+        config,
+        warmupBars: WARMUP_BARS,
+        label: spec.label,
+      });
+      const spacing = spec.config.spacing;
+      const layerRule = adaptMarginText(
+        layerRuleText(spec.config, layers, marginMode),
+      );
+      const rules = spec.rules.map((rule) =>
+        /每轮名义|每层名义/.test(rule)
+          ? layerRule
+          : adaptText(rule, spec.config.takeProfitPct),
+      );
+      return {
+        id: spec.id,
+        label: spec.label,
+        shortLabel: spec.shortLabel,
+        category: spec.category,
+        summary: adaptText(spec.summary, spec.config.takeProfitPct),
+        rules,
+        riskNotes: spec.riskNotes.map((note) =>
+          adaptText(note, spec.config.takeProfitPct),
+        ),
+        params: {
+          marginMode,
+          leverage: spec.config.leverage,
+          marginBudget: spec.config.marginBudget,
+          baseNotional: Number(baseNotionalOf(config).toFixed(2)),
+          maxLayers: layers,
+          multiplier: spec.config.multiplier,
+          spacingType: spacing.type,
+          spacingPct:
+            spacing.type === 'fixed' || spacing.type === 'grid'
+              ? spacing.pct
+              : null,
+          atrMultiple: spacing.type === 'atr' ? spacing.multiple : null,
+          takeProfitPct: config.takeProfitPct,
+          stopLossPct: spec.config.stopLossPct ?? null,
+          trendFilter: Boolean(spec.config.trendFilter),
+          reversalOnTrend: Boolean(spec.config.reversalOnTrend),
+          pyramiding: Boolean(spec.config.pyramiding),
+          feeRate: spec.config.feeRate,
+          maintenanceMarginRate: spec.config.maintenanceMarginRate,
+        },
+        result,
+      };
+    });
+
+    const windowFrom = candles[0].timestamp;
+    const windowTo = candles[candles.length - 1].timestamp;
+    const days = windowDays(start, windowTo);
+    const firstFunding = funding[0];
+    const lastFunding = funding[funding.length - 1];
+    const fundingNote = schemeViews[0]?.result.funding.note ?? '';
+
+    const response: MartingaleResponse = {
+      days,
+      timeframe: '15m',
+      source: fifteen.source.label,
+      bars: candles.length,
+      from: windowFrom,
+      to: windowTo,
+      barTs: windowTo,
+      generatedAt: Date.now(),
+      modes: {
+        atr: {
+          label: '合约马丁格尔',
+          note: `${marginLabel}保证金 + 逐层加仓 + 固定止盈 / 强平兜底`,
+        },
+        reverse: {
+          label: '合约马丁格尔',
+          note: `${marginLabel}保证金 + 逐层加仓 + 固定止盈 / 强平兜底`,
+        },
+      },
+      regimeNote: MARKET_REGIME_RULE,
+      research: {
+        title: '经典合约马丁与流行变体调研',
+        summary: adaptMarginText(RESEARCH_SUMMARY),
+        variants: [
+          '经典马丁（2x 翻倍）：逆势固定间距加仓、固定止盈，胜率高但尾部爆仓风险最大',
+          '软马丁 / 温和马丁（1.3x–1.5x）：降低加仓倍数，拉长爆仓距离但首单名义更大',
+          'ATR 动态间距：用波动率调节加仓触发距离，震荡收窄时加仓更快、趋势放大时更慢',
+          '趋势过滤马丁：用 EMA / 趋势指标限制方向，只顺势做多或做空，减少逆势接飞刀',
+          '趋势反转反手马丁（M4R 变体）：EMA20/60 金叉 / 死叉时当根收盘立即平掉当前轮并反向开新一轮，用更高换手换取更快转向',
+          '反马丁（盈利加仓 / 金字塔）：只在盈利方向加仓，不摊平亏损，风险从爆仓转为高频止损',
+          '有限层数（3–5 层）+ 保证金预算：市面上机器人常用的风控参数，避免无限加仓拖垮账户',
+          '展示口径：图表 hover 到开仓点时的 8 层 0.5% 线性阶梯仅用于可视化示意，算法回测仍按各方案自身间距 / 层数执行',
+        ],
+      },
+      riskModel: {
+        title: '风险建模口径（务必先看）',
+        assumptions: [
+          `算法加仓口径：M1 / M2 / M4 / M4R 为相对当前持仓均价固定 1% 间距、2x / 1.5x / 2x / 2x 倍数；M3 为 1×ATR(14) 动态间距、2x 倍数；M5 为盈利方向 2% 间距、1.5x 顺势加仓。当前所选最大层数为 ${layers} 层、固定止盈档位为 ${tpLabel}（所有方案统一按该层数与止盈档位回测；多头为均价 +${tpLabel}、空头为均价 −${tpLabel}）；每层名义按几何级数分配，满层名义合计不超过 100,000 USDT`,
+          '趋势反转反手（仅 M4R）：持仓期间 EMA20 与 EMA60 相对上一根出现金叉 / 死叉时，在当根 15m 收盘确认后立即以收盘价平掉当前轮，并按新方向在同一收盘价开新一轮；平仓与开仓分别收手续费，反手后的新轮按亏损轮之后的较低 / 较高权益继续分配相同名义（固定名义、不按权益缩放）。若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不反手；交叉确认依赖 15m 收盘，无法避免盘中已发生的急跌 / 急涨与跳空强平',
+          isCross
+            ? `保证金：全仓模式，账户固定本金 ${MARTINGALE_START_BALANCE.toLocaleString(
+                'en-US',
+              )} USDT 全部作为持仓的共同担保（不再按单轮 ${MARGIN_BUDGET.toLocaleString(
+                'en-US',
+              )} USDT 隔离亏损）；每轮下单规模仍按保证金预算 ${MARGIN_BUDGET.toLocaleString(
+                'en-US',
+              )} USDT × ${LEVERAGE}x 杠杆（满层名义上限 ${(
+                MARGIN_BUDGET * LEVERAGE
+              ).toLocaleString('en-US')} USDT）与各方案倍数分配，一轮结束才开下一轮。表中「保证金占用」仍按各层名义 ÷ 杠杆（初始保证金）统计，不代表全仓实际可亏上限`
+            : `保证金：逐仓模式，每轮独立占用保证金，账户固定本金 ${MARTINGALE_START_BALANCE.toLocaleString(
+                'en-US',
+              )} USDT；每轮最大保证金预算 ${MARGIN_BUDGET.toLocaleString(
+                'en-US',
+              )} USDT（${LEVERAGE}x 杠杆 = 满层名义上限 ${(
+                MARGIN_BUDGET * LEVERAGE
+              ).toLocaleString('en-US')} USDT），一轮结束才开下一轮`,
+          isCross
+            ? `强平价：维持保证金率按 ${(MAINTENANCE_MARGIN_RATE * 100).toFixed(
+                1,
+              )}% 简化计算，全仓按账户整体权益推导——钱包余额 + 未实现盈亏 − 已计资金费 = 持仓名义 × MMR 时触发：多单 = (数量 × 均价 − 钱包余额 + 已计资金费) ÷ [数量 × (1 − MMR)]，空单 = (钱包余额 + 数量 × 均价 − 已计资金费) ÷ [数量 × (1 + MMR)]；每次加仓、资金费结算与账户余额变化后实时重算。公式未扣平仓手续费与强平手续费，真实强平价可能略早触发`
+            : `强平价：维持保证金率按 ${(MAINTENANCE_MARGIN_RATE * 100).toFixed(
+                1,
+              )}% 简化计算，逐仓多单强平价 = 均价 × (1 − 1/杠杆) ÷ (1 − MMR)，空单 = 均价 × (1 + 1/杠杆) ÷ (1 + MMR)；每次加仓后按新均价重算。公式未扣除手续费与已计资金费对保证金余额的消耗，真实强平价通常会略早于该价格触发`,
+          isCross
+            ? '爆仓损失：价格触及全仓强平价按强平价平掉整轮（若 K 线开盘已跳空越过强平价，按开盘价成交）；全仓下亏损由整个账户权益承担，可能远超单轮保证金预算，手续费与资金费照计'
+            : '爆仓损失：价格触及强平价按强平价平掉整轮（若 K 线开盘已跳空越过强平价，按开盘价成交），本轮已投入保证金基本归零；手续费与资金费照计，因此爆仓轮亏损可能略高于保证金预算',
+          'K 线内顺序：每根 15m 先沿不利方向按价格先后依次处理「加仓 → 强平」，再检查有利方向的止盈 / 止损；同一根同时出现多种触发时按不利方向优先，避免用未来高低点美化结果',
+          '成交与滑点：按触发价成交（加仓 / 止盈跳空按开盘价），未模拟滑点、盘口深度、插针、交易所维持保证金阶梯、强平手续费、ADL 自动减仓与保险基金；真实强平可能更早、成交价更差',
+          '指标与未来数据：ATR(14) 取上一根已收盘 15m，趋势过滤 EMA20/60 只在开仓那根收盘判定；前 60 根 15m 仅预热不开仓',
+          '展示与算法分离：图表上 hover 开仓点绘制的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层网格）仅为展示层示意，不参与也不代表各方案的实际加仓点位与层数',
+          `手续费：taker ${(FEE_RATE * 100).toFixed(
+            2,
+          )}%，每层开仓 / 加仓按该层名义收取，平仓按总数量 × 平仓价收取，计入每轮盈亏`,
+          '资金费：所有方案均按 8 小时结算点（UTC 00:00 / 08:00 / 16:00）对当前持仓逐期计费，多头付正费率、空头收正费率；费率来自 OKX 近期 + Binance 2025-01-01 起补齐，缺口按 0 未计并标注',
+        ],
+        liquidationFormula: isCross
+          ? {
+              long: '强平价 = (数量 × 均价 − 钱包余额 + 已计资金费) ÷ [数量 × (1 − 维持保证金率)]',
+              short: '强平价 = (钱包余额 + 数量 × 均价 − 已计资金费) ÷ [数量 × (1 + 维持保证金率)]',
+            }
+          : {
+              long: '强平价 = 持仓均价 × (1 − 1 / 杠杆) ÷ (1 − 维持保证金率)',
+              short: '强平价 = 持仓均价 × (1 + 1 / 杠杆) ÷ (1 + 维持保证金率)',
+            },
+        disclaimer: `以上为简化${marginLabel}模型，用于横向比较方案的保证金占用、强平价、最大浮亏、反手换手与爆仓风险；不等同于任何交易所的真实强平引擎，也不构成投资建议。`,
+      },
+      overfitNote: OVERFIT_NOTE.replace(
+        '0.8% / 3% 止盈',
+        `${tpLabel} 止盈`,
+      ),
+      params: {
+        principal: MARTINGALE_START_BALANCE,
+        marginMode,
+        layers,
+        takeProfitPct,
+        leverage: LEVERAGE,
+        marginBudget: MARGIN_BUDGET,
+        feeRate: FEE_RATE,
+        maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+        atrPeriod: ATR_PERIOD,
+        emaFast: EMA_FAST,
+        emaSlow: EMA_SLOW,
+        warmupBars: WARMUP_BARS,
+        fundingInterval: '8h',
+      },
+      funding: {
+        points: funding.length,
+        from: firstFunding?.ts ?? null,
+        to: lastFunding?.ts ?? null,
+        note: fundingNote,
+      },
+      schemes: schemeViews,
+    };
+
+    this.cache.set(`${start}:${marginMode}:${layers}:${takeProfitPct}`, {
+      at: Date.now(),
+      barTs: latestBarTs,
+      result: response,
+    });
+    this.logger.log(
+      `合约马丁格尔回测（${marginLabel} · ${layers} 层 · 止盈 ${tpLabel} · 2025-01-01 起全部 · 15m ${candles.length} 根）完成，耗时 ${
+        Date.now() - started
+      } ms：` +
+        schemeViews
+          .map((scheme) => {
+            const { stats, risk } = scheme.result;
+            return `${scheme.id} ${stats.count} 轮 胜率 ${stats.winRate}% 净盈亏 ${stats.netPnl} 爆仓 ${risk.liquidations} 次`;
+          })
+          .join(' · '),
+    );
+    return response;
+  }
+}

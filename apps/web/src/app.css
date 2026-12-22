@@ -861,6 +861,70 @@ button {
   flex: none;
 }
 
+/* 合约马丁格尔 M1–M5：参考离场口径切换的分段控件，整体一个圆角容器 */
+.martingale-subtabs {
+  height: auto;
+  padding: 8px 14px;
+  background: var(--bg);
+}
+
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent),
+    0 2px 10px color-mix(in srgb, #000 22%, transparent);
+}
+
+.segmented-control .view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.segmented-control .view-tab .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.segmented-control .view-tab:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.segmented-control .view-tab.active {
+  background: color-mix(in srgb, var(--text) 15%, var(--panel));
+  color: var(--text);
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--text) 12%, var(--border));
+  box-shadow:
+    0 1px 4px color-mix(in srgb, #000 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.segmented-control .view-tab.active .ui-icon {
+  color: var(--accent);
+}
+
 /* 综合策略：候选规则表格行可点击选中，结论行按好坏着色 */
 .combo-row {
   cursor: pointer;
@@ -1053,6 +1117,39 @@ button {
 
 .strategy-tag.muted {
   opacity: 0.75;
+}
+
+.margin-mode-tag {
+  gap: 3px;
+  font-size: 12px;
+}
+
+.margin-mode-select {
+  appearance: none;
+  border: 0;
+  padding: 0 8px 0 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.margin-mode-select:focus-visible {
+  outline: 1px solid #4a9eff;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.margin-mode-select option {
+  background: var(--panel-alt);
+  color: var(--text);
+}
+
+.margin-mode-caret {
+  margin-left: -7px;
+  pointer-events: none;
+  opacity: 0.7;
 }
 
 /* 适用市况：震荡 / 趋势 / 不限，三处策略页共用 */
@@ -1765,8 +1862,16 @@ button {
   font-weight: 600;
 }
 
+/* 标题前带图标的 panel 标题：图标与文字同一行并垂直居中 */
+.panel-block h3:has(> .ui-icon) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+
 .panel-block h3 .ui-icon {
-  margin-right: 5px;
+  margin-right: 0;
   color: var(--muted);
 }
 
@@ -3181,4 +3286,135 @@ button {
   .summary-flow {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- 八、合约马丁格尔：候选对比 / 方案卡片 / 风险明细 ---------- */
+.martingale-table-wrap {
+  overflow-x: auto;
+  border-radius: 4px;
+}
+
+.martingale-compare-table {
+  min-width: 1240px;
+  white-space: nowrap;
+}
+
+.martingale-compare-table th {
+  white-space: nowrap;
+}
+
+.martingale-compare-table td {
+  vertical-align: top;
+  line-height: 1.45;
+}
+
+.martingale-compare-table td:first-child {
+  font-weight: 600;
+}
+
+.martingale-cell-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.martingale-scheme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 8px;
+}
+
+.martingale-scheme-card {
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.martingale-scheme-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.martingale-scheme-card.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.martingale-scheme-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.martingale-scheme-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.martingale-scheme-params {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text);
+  opacity: 0.85;
+}
+
+.martingale-scheme-card .rule-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.martingale-scheme-card .chart-hint {
+  margin: 0;
+  font-size: 11px;
+}
+
+.martingale-scheme-cta {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.risk-model-panel {
+  border-color: color-mix(in srgb, var(--down) 35%, var(--border));
+}
+
+.martingale-risk-flag {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.martingale-scroll {
+  overflow-x: auto;
+}
+
+.martingale-trade-table {
+  min-width: 1180px;
+}
+
+.martingale-trade-table th {
+  white-space: nowrap;
+}
+
+.martingale-trade-table tr.floating-row {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+@media (max-width: 700px) {
+  .martingale-scheme-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.summary-risk-note {
+  max-width: 360px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: normal;
 }

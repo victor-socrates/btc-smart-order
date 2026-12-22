@@ -2,6 +2,8 @@ import { BookOpen, LayoutGrid, LoaderCircle, RotateCcw, TriangleAlert } from 'lu
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { FearGreedView } from '@/features/custom/FearGreedView';
+import { MartingaleView } from '@/features/custom/MartingaleView';
+import type { MartingaleSchemeId } from '@/types/custom';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
 import { StrategySummaryPage } from '@/features/strategy-summary/StrategySummaryPage';
@@ -78,6 +80,47 @@ export function MarketView() {
       })
     : null;
 
+  const subTabButtons = activeGroup.views.map((id) => {
+    const tab = VIEW_TABS.find((item) => item.id === id);
+    if (!tab) return null;
+    const TabIcon = tab.icon;
+    return (
+      <Tooltip
+        key={tab.id}
+        title={tab.label}
+        meta={`${tab.tech.length} 项技术项`}
+        sections={[
+          {
+            label: '包含技术项',
+            content: (
+              <ul className="tooltip-list">
+                {tab.tech.map((item) => (
+                  <li key={item.label}>{item.label}</li>
+                ))}
+              </ul>
+            ),
+          },
+        ]}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!summaryOpen && view === tab.id}
+          className={`view-tab ${!summaryOpen && view === tab.id ? 'active' : ''}`}
+          onClick={() => {
+            // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
+            setSummaryOpen(false);
+            setStrategyOverlay(null);
+            setView(tab.id);
+          }}
+        >
+          <TabIcon className="ui-icon" size={13} />
+          {tab.label}
+        </button>
+      </Tooltip>
+    );
+  });
+
   return (
     <div className="app">
       <TopBar
@@ -151,48 +194,25 @@ export function MarketView() {
 
       {/* 只有一项的分类（通道/形态/量价/情绪/六/七）直接进那一页，不占第二行 */}
       {activeGroup.views.length > 1 ? (
-        <nav className="view-subtabs" role="tablist" aria-label="当前分类下的策略">
-          {activeGroup.views.map((id) => {
-            const tab = VIEW_TABS.find((item) => item.id === id);
-            if (!tab) return null;
-            const TabIcon = tab.icon;
-            return (
-              <Tooltip
-                key={tab.id}
-                title={tab.label}
-                meta={`${tab.tech.length} 项技术项`}
-                sections={[
-                  {
-                    label: '包含技术项',
-                    content: (
-                      <ul className="tooltip-list">
-                        {tab.tech.map((item) => (
-                          <li key={item.label}>{item.label}</li>
-                        ))}
-                      </ul>
-                    ),
-                  },
-                ]}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!summaryOpen && view === tab.id}
-                  className={`view-tab ${!summaryOpen && view === tab.id ? 'active' : ''}`}
-                  onClick={() => {
-                    // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
-                    setSummaryOpen(false);
-                    setStrategyOverlay(null);
-                    setView(tab.id);
-                  }}
-                >
-                  <TabIcon className="ui-icon" size={13} />
-                  {tab.label}
-                </button>
-              </Tooltip>
-            );
-          })}
-        </nav>
+        activeGroup.id === 'martingale' ? (
+          <nav className="view-subtabs martingale-subtabs" aria-label="合约马丁格尔方案">
+            <div
+              className="segmented-control"
+              role="tablist"
+              aria-label="合约马丁格尔方案"
+            >
+              {subTabButtons}
+            </div>
+          </nav>
+        ) : (
+          <nav
+            className="view-subtabs"
+            role="tablist"
+            aria-label="当前分类下的策略"
+          >
+            {subTabButtons}
+          </nav>
+        )
       ) : null}
 
       <main
@@ -277,6 +297,25 @@ export function MarketView() {
               onConfigChange={handleConfigChange}
               theme={theme}
               colorMode={colorMode}
+            />
+          </ErrorBoundary>
+        ) : view === 'M1' ||
+          view === 'M2' ||
+          view === 'M3' ||
+          view === 'M4' ||
+          view === 'M4R' ||
+          view === 'M5' ? (
+          <ErrorBoundary resetKey={view} title="合约马丁格尔视图渲染失败">
+            <MartingaleView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+              schemeId={view as MartingaleSchemeId}
+              onSchemeChange={setView}
             />
           </ErrorBoundary>
         ) : (

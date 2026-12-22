@@ -5,6 +5,7 @@ import {
   ChartLine,
   Gauge,
   Layers,
+  ShieldAlert,
   Shapes,
   Sparkles,
   TrendingUp,
@@ -24,7 +25,13 @@ export type View =
   | 'F'
   | 'sentiment'
   | 'K1'
-  | 'K2';
+  | 'K2'
+  | 'M1'
+  | 'M2'
+  | 'M3'
+  | 'M4'
+  | 'M4R'
+  | 'M5';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -160,11 +167,59 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
+  {
+    id: 'M1',
+    label: 'M1 · 经典等距 2x',
+    icon: ShieldAlert,
+    tech: [{ label: 'K 线主图（仅已收盘）', id: 'kline' }],
+  },
+  {
+    id: 'M2',
+    label: 'M2 · 温和 1.5x 等距',
+    icon: ShieldAlert,
+    tech: [{ label: 'K 线主图（仅已收盘）', id: 'kline' }],
+  },
+  {
+    id: 'M3',
+    label: 'M3 · ATR 间距 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'ATR(14)', id: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M4',
+    label: 'M4 · 趋势过滤 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M4R',
+    label: 'M4R · 趋势反转反手',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M5',
+    label: 'M5 · 反马丁盈利加仓',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
 
-/** 一级分类：盘面 + 七个分类，第二行展示该分类下的策略页 */
+/** 一级分类：盘面 + 八个分类，第二行展示该分类下的策略页 / 方案页 */
 export type ViewGroupId =
   | 'chart'
   | 'trend'
@@ -173,7 +228,8 @@ export type ViewGroupId =
   | 'volume'
   | 'sentiment'
   | 'kdj'
-  | 'fearGreed';
+  | 'fearGreed'
+  | 'martingale';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -197,6 +253,11 @@ export const VIEW_GROUPS: ViewGroup[] = [
   { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
   { id: 'kdj', label: '六、KDJ 双周期拐点共振', views: ['K1'] },
   { id: 'fearGreed', label: '七、恐惧指数极值确认', views: ['K2'] },
+  {
+    id: 'martingale',
+    label: '八、合约马丁格尔',
+    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'],
+  },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

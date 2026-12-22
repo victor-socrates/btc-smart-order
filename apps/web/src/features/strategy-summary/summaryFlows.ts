@@ -1,5 +1,6 @@
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { ExitMode } from '@/types/backtest';
+import type { MartingaleScheme } from '@/types/custom';
 
 /** 策略总流程的阶段：数据 → 过滤 → 开仓 → 平仓 → 执行口径 */
 export type FlowStage = '数据' | '过滤' | '开仓' | '平仓' | '执行';
@@ -26,6 +27,11 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
   { id: 'sentiment', label: '五、情绪', keys: ['S1', 'S2', 'S3', 'S4', 'COMBO'] },
   { id: 'kdj', label: '六、KDJ 双周期拐点共振', keys: ['K1'] },
   { id: 'fearGreed', label: '七、恐惧指数极值确认', keys: ['K2'] },
+  {
+    id: 'martingale',
+    label: '八、合约马丁格尔',
+    keys: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'],
+  },
 ];
 
 const KLINE_DATA = '15m 已收盘 K 线（OHLCV），只用已收盘数据、盘中不触发';
@@ -151,6 +157,80 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
     description:
       '纯粹按 alternative.me 每日恐惧贪婪指数的阈值开单（极度恐惧只做多、极度贪婪只做空），不加任何 K 线确认、冷却期或其他过滤条件；每根已收盘 15m K 线都按当天指数检查，极端区间内空仓即按收盘价成交，不设每日限流。六档阈值（10/90、15/85、20/80、25/75、30/70、35/65）在同一段历史上回测对比，按胜率最高（优先 30 笔以上）落地，并标注样本量与过拟合风险。',
     data: ['15m 已收盘 K 线（按收盘价成交与逐根回放）', 'alternative.me 每日恐惧贪婪指数（0–100，UTC 00:00 生效，2025-01-01 起全部日度点）'],
+  },
+  M1: {
+    key: 'M1',
+    label: 'M1 · 经典等距 2x 马丁',
+    regime: 'both',
+    description:
+      '固定做多：价格相对持仓均价每下跌 1% 按上一层 2 倍名义加仓，最多 5 层，均价 + 0.8% 固定止盈；无硬止损，靠 10x 逐仓强平兜底。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      '固定 1% 间距：相对当前持仓均价下跌 1% 触发下一层加仓',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M2: {
+    key: 'M2',
+    label: 'M2 · 温和 1.5x 等距马丁',
+    regime: 'both',
+    description:
+      '软马丁：同样相对持仓均价每下跌 1% 加仓、最多 5 层，加仓倍数降为 1.5x，+0.8% 止盈、无硬止损；同样保证金预算下首单名义更大、摊低均价更少。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      '固定 1% 间距：相对当前持仓均价下跌 1% 触发下一层加仓',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M3: {
+    key: 'M3',
+    label: 'M3 · ATR 动态间距 2x 马丁',
+    regime: 'both',
+    description:
+      '间距按上一根已收盘 15m 的 ATR(14) 动态调整：价格相对持仓均价不利变动 1×ATR 才按 2x 名义加仓，最多 5 层，均价 + 0.8% 固定止盈、无硬止损。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'ATR(14)：只取上一根已收盘 15m 的值，1×ATR 作为动态加仓间距',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M4: {
+    key: 'M4',
+    label: 'M4 · 趋势过滤 2x 马丁',
+    regime: 'both',
+    description:
+      '在经典 2x 等距马丁上加 EMA20/60 趋势过滤：EMA20 ≥ EMA60 只做多、否则只做空；多头相对均价每跌 1%、空头每涨 1% 按 2x 加仓，最多 5 层，止盈 ±0.8%，无硬止损。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'EMA20 / EMA60：只在开首单那根收盘判定方向',
+      '固定 1% 间距：多头相对均价下跌 1%、空头上涨 1% 触发加仓',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M4R: {
+    key: 'M4R',
+    label: 'M4R · M4 趋势反转反手 2x',
+    regime: 'both',
+    description:
+      'M4 的子策略变体：同样按 EMA20/60 过滤方向、1% 固定间距按 2x 加仓、最多 5 层（页面可选 5 / 8 / 10）、均价 ±固定止盈；区别是持仓期间 EMA20 与 EMA60 出现金叉 / 死叉时，当根 15m 收盘立即平掉当前轮并按新趋势方向反向开新一轮马丁。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'EMA20 / EMA60：开首单判方向 + 持仓期间每根收盘检测金叉 / 死叉反手',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M5: {
+    key: 'M5',
+    label: 'M5 · 反马丁（盈利加仓）',
+    regime: 'both',
+    description:
+      'EMA20/60 顺势开首单，盈利方向相对均价每走 2% 按 1.5x 加仓，最多 5 层（页面可选 5 / 8 / 10）；均价按页面固定止盈档位（0.8% / 1% / 2% / 3%，默认 0.8%）止盈，反向 2% 硬止损；不摊平亏损。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'EMA20 / EMA60：只在开首单那根收盘判定方向',
+      '盈利方向 2% 间距：多头相对均价上涨 2%、空头下跌 2% 触发加仓',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
   },
 };
 
@@ -332,6 +412,90 @@ export function buildKdjSteps(input: {
     {
       stage: '执行',
       items: EXECUTION_ITEMS,
+    },
+  ];
+}
+
+/** 合约马丁格尔：按方案规则 / 参数生成五阶段流程，风险口径单独列在说明里 */
+export function buildMartingaleSteps(input: {
+  scheme: MartingaleScheme | null;
+  loading?: boolean;
+}): FlowStep[] {
+  const { scheme, loading } = input;
+  const placeholder = loading ? '正在加载方案说明…' : '暂无方案说明';
+  if (!scheme) {
+    return [
+      { stage: '数据', items: [placeholder] },
+      { stage: '过滤', items: [placeholder] },
+      { stage: '开仓', items: [placeholder] },
+      { stage: '平仓', items: [placeholder] },
+      { stage: '执行', items: [placeholder] },
+    ];
+  }
+  const p = scheme.params;
+  const spacing =
+    p.spacingType === 'grid'
+      ? `首单价线性 ${(p.spacingPct ?? 0) * 100}% × k 固定网格（初始订单 + ${p.maxLayers - 1} 张加仓单）`
+      : p.spacingType === 'fixed'
+        ? `固定 ${(p.spacingPct ?? 0) * 100}%`
+        : `${p.atrMultiple ?? 0}×ATR(14)`;
+  const dataItems = [
+    '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+    ...(p.trendFilter
+      ? [
+          p.reversalOnTrend
+            ? 'EMA20 / EMA60：开首单判方向，持仓期间每根收盘检测金叉 / 死叉并立即反手'
+            : 'EMA20 / EMA60：只在开首单那根收盘判定方向',
+        ]
+      : []),
+    ...(p.spacingType === 'atr'
+      ? ['ATR(14)：只取上一根已收盘 15m 的值，作为动态加仓间距']
+      : []),
+    '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+  ];
+  return [
+    { stage: '数据', items: dataItems },
+    {
+      stage: '过滤',
+      items: [
+        p.trendFilter
+          ? p.reversalOnTrend
+            ? '趋势过滤 + 交叉反手：EMA20 ≥ EMA60 只做多、EMA20 < EMA60 只做空；持仓期间出现金叉 / 死叉时当根收盘立即平掉当前轮并反向开新一轮'
+            : '趋势过滤：EMA20 ≥ EMA60 只做多、EMA20 < EMA60 只做空；一轮中途 EMA 翻转不改变方向'
+          : '无趋势过滤：固定做多',
+        ...scheme.riskNotes,
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        `初始订单：杠杆 ${p.leverage}x 逐仓，每轮保证金预算 ${p.marginBudget} USDT，初始订单名义 ${p.baseNotional.toFixed(2)} USDT`,
+        `${spacing}；${p.pyramiding ? '盈利方向' : '不利方向'}每层按 ${p.multiplier}x 名义加仓，共 ${p.maxLayers} 层`,
+      ],
+    },
+    {
+      stage: '平仓',
+      items: [
+        `固定止盈：相对持仓均价 ±${p.takeProfitPct * 100}%`,
+        p.stopLossPct !== null
+          ? `硬止损：相对持仓均价反向 ${p.stopLossPct * 100}%`
+          : '不设硬止损：价格触及逐仓强平价即爆仓，本轮保证金基本归零',
+        ...(p.reversalOnTrend
+          ? [
+              '趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根 15m 收盘立即以收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费',
+              '若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不再反手',
+            ]
+          : []),
+        '平仓 / 爆仓后下一根 15m 收盘重新开初始订单；同一根 K 线先沿不利方向处理加仓与强平，再检查止盈 / 止损',
+      ],
+    },
+    {
+      stage: '执行',
+      items: [
+        '固定本金 100,000 USDT，逐仓保证金，一轮结束才开下一轮',
+        `维持保证金率 ${(p.maintenanceMarginRate * 100).toFixed(1)}% 简化推导强平价；taker 手续费 ${(p.feeRate * 100).toFixed(2)}%，按 8 小时结算点逐期计资金费`,
+        '风险建模：保证金占用、强平价、最大浮亏、爆仓次数、最小强平缓冲、含浮亏最大回撤；未模拟滑点 / 插针 / 阶梯维持保证金 / 强平手续费 / ADL',
+      ],
     },
   ];
 }

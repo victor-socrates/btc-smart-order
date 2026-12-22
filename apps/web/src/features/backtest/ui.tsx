@@ -107,6 +107,8 @@ export const REASON_LABEL = {
   sl: '止损',
   timeout: '超时',
   reverse: '反手',
+  liquidation: '爆仓',
+  stop: '止损',
 } as const;
 
 export const REGIME_LABEL = {
@@ -434,10 +436,15 @@ export function StatsCards({
   result,
   from,
   to,
+  hideReversals = false,
+  countLabel = '成交笔数',
 }: {
   result: SimResult;
   from: number | null;
   to: number | null;
+  /** 合约马丁格尔等没有反手口径的页面：只保留资金费卡，不显示反手次数 */
+  hideReversals?: boolean;
+  countLabel?: string;
 }) {
   const startBalance = 100_000;
   const stats = result.stats;
@@ -490,7 +497,7 @@ export function StatsCards({
       hint: '笔',
     },
     {
-      label: '成交笔数',
+      label: countLabel,
       value: `${stats.count}`,
       hint: '已平仓',
     },
@@ -502,11 +509,13 @@ export function StatsCards({
   ];
 
   if (result.mode === 'reverse') {
-    cards.push({
-      label: '反手次数',
-      value: `${result.reversals}`,
-      hint: '平旧仓 + 反向开仓',
-    });
+    if (!hideReversals) {
+      cards.push({
+        label: '反手次数',
+        value: `${result.reversals}`,
+        hint: '平旧仓 + 反向开仓',
+      });
+    }
     const funding = result.funding;
     if (funding) {
       cards.push({
@@ -819,10 +828,13 @@ export function TradeSectionTitle({
   label,
   count,
   note,
+  hint,
 }: {
   label: string;
   count: number;
   note?: string;
+  /** 成交明细口径说明；不传时沿用 1x 固定 10,000 名义的通用文案 */
+  hint?: string;
 }) {
   return (
     <h3 className="trade-section-title">
@@ -831,7 +843,7 @@ export function TradeSectionTitle({
         title="成交明细说明"
         meta="口径"
         sections={[
-          { label: '净值与手续费', content: TRADE_SECTION_HINT },
+          { label: '净值与手续费', content: hint ?? TRADE_SECTION_HINT },
           ...(note ? [{ label: '市场判定', content: note }] : []),
         ]}
         focusable

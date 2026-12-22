@@ -9,6 +9,7 @@ import {
 } from '@/features/backtest/ui';
 import { useKdjResonance } from '@/features/custom/hooks/useKdjResonance';
 import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
+import { useMartingale } from '@/features/custom/hooks/useMartingale';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import { useSentimentBacktest } from '@/features/sentiment/hooks/useSentiment';
 import { useBacktest } from '@/features/signals/hooks/useBacktest';
@@ -22,6 +23,7 @@ import {
   buildComboSteps,
   buildFearGreedSteps,
   buildKdjSteps,
+  buildMartingaleSteps,
   buildSteps,
   type FlowStage,
   type FlowStep,
@@ -31,6 +33,7 @@ import {
 
 const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
+const MARTINGALE_IDS = ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'] as const;
 
 const REGIME_TEXT: Record<GuideRegime, string> = {
   range: '震荡市',
@@ -68,7 +71,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '策略过滤',
-    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F 与 K2 不限市况；各策略内部阈值同时生效',
+    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F / K2 与合约马丁格尔不限市况；各策略内部阈值同时生效',
   },
   {
     title: '开仓投票',
@@ -80,7 +83,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '结果统计',
-    text: '固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆、双边手续费；反手模式另按 OKX 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率，覆盖不到的时段按 0 未计并标注）；输出笔数 / 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓',
+    text: 'A–F / 情绪 / KDJ / 恐惧指数：固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆；合约马丁格尔：同一本金、10x 逐仓、每轮保证金预算 10,000 USDT，逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
   },
 ];
 
@@ -255,6 +258,7 @@ export function StrategySummaryPage() {
   const sentimentBacktest = useSentimentBacktest();
   const kdjBacktest = useKdjResonance();
   const fearGreedBacktest = useFearGreedStrategy();
+  const martingaleBacktest = useMartingale();
 
   const grouped = useMemo<SummaryGroupData[]>(() => {
     const metaById = new Map(
@@ -412,6 +416,48 @@ export function StrategySummaryPage() {
       loading: fearGreedBacktest.isLoading,
     };
 
+    const martingale = martingaleBacktest.data;
+    MARTINGALE_IDS.forEach((id) => {
+      const base = STRATEGY_BASES[id];
+      const scheme = martingale?.schemes.find((item) => item.id === id) ?? null;
+      const result = scheme?.result ?? null;
+      const risk = result?.risk;
+      const riskNote = result && risk
+        ? `风险：爆仓 ${risk.liquidations} 次（${fixed(risk.liquidationRatePct, 2)}%）${risk.reversals > 0 ? ` · 反手 ${risk.reversals} 次` : ''} · 峰值保证金 ${fixed(
+            risk.peakMarginUsed,
+            0,
+          )} USDT（占权益 ${fixed(risk.peakMarginRatioPct, 2)}%）· 最大浮亏 −${fixed(
+            risk.maxFloatingLoss,
+            2,
+          )} USDT（${fixed(risk.maxFloatingLossPct, 2)}% 本金）· 单轮最大亏损 ${fixedSigned(
+            risk.worstCycleLoss,
+            2,
+          )} · 最小强平缓冲 ${fixed(risk.minLiquidationBufferPct, 2)}% · 含浮亏最大回撤 ${fixed(
+            risk.maxMtMDrawdownPct,
+            2,
+          )}%；胜率不含爆仓尾部风险，参数为样本内人工挑选`
+        : undefined;
+      cardMap[id] = {
+        key: id,
+        label: scheme?.label ?? base.label,
+        regime: 'both',
+        description: scheme?.summary ?? base.description,
+        steps: buildMartingaleSteps({
+          scheme,
+          loading: martingaleBacktest.isLoading,
+        }),
+        stats: [
+          {
+            key: id,
+            label: '',
+            result,
+            note: riskNote,
+          },
+        ],
+        loading: martingaleBacktest.isLoading,
+      };
+    });
+
     return SUMMARY_GROUPS.map((group) => ({
       id: group.id,
       label: group.label,
@@ -432,6 +478,8 @@ export function StrategySummaryPage() {
     kdjBacktest.isLoading,
     fearGreedBacktest.data,
     fearGreedBacktest.isLoading,
+    martingaleBacktest.data,
+    martingaleBacktest.isLoading,
   ]);
 
   const overviewRowCount = grouped.reduce(
@@ -457,6 +505,9 @@ export function StrategySummaryPage() {
     fearGreedBacktest.error
       ? `恐惧指数极值确认回测加载失败：${(fearGreedBacktest.error as Error).message}`
       : null,
+    martingaleBacktest.error
+      ? `合约马丁格尔回测加载失败：${(martingaleBacktest.error as Error).message}`
+      : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
   const anyLoading =
@@ -464,7 +515,8 @@ export function StrategySummaryPage() {
     signalsBacktest.isLoading ||
     sentimentBacktest.isLoading ||
     kdjBacktest.isLoading ||
-    fearGreedBacktest.isLoading;
+    fearGreedBacktest.isLoading ||
+    martingaleBacktest.isLoading;
 
   return (
     <div className="strategy-page summary-page">
@@ -475,7 +527,7 @@ export function StrategySummaryPage() {
             策略汇总 · 总流程总览
           </h2>
           <span className="strategy-tag">
-            A–F / 情绪 回测自然年（1 月 1 日至今）· KDJ 双周期拐点共振 / 恐惧指数极值确认两年（2025-01-01 起）
+            A–F / 情绪 回测自然年（1 月 1 日至今）· KDJ / 恐惧指数 / 合约马丁格尔两年（2025-01-01 起）
           </span>
         </div>
         <p className="strategy-desc">
@@ -579,6 +631,7 @@ export function StrategySummaryPage() {
                     <th>累计资金费</th>
                     <th>最大回撤</th>
                     <th>当前持仓</th>
+                    <th>风险 / 备注</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -657,6 +710,9 @@ export function StrategySummaryPage() {
                             }
                           >
                             {result?.status ? POSITION_TEXT[result.status.position] : '--'}
+                          </td>
+                          <td className="summary-risk-note" title={stat.note}>
+                            {stat.note ?? '—'}
                           </td>
                         </tr>
                       );

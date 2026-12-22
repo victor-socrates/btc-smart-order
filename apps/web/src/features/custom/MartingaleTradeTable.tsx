@@ -1,0 +1,541 @@
+import { useEffect, useRef } from 'react';
+import { Tooltip } from '@/components/Tooltip';
+import { fixed, fixedSigned } from '@/features/market/lib/format';
+import {
+  REASON_LABEL,
+  SIDE_LABEL,
+  formatDateTime,
+} from '@/features/backtest/ui';
+import type {
+  MartingaleFloating,
+  MartingaleTrade,
+} from '@/types/custom';
+
+/** 列宽百分比合计 100%，与其它策略页的成交明细一样固定列宽 */
+const COLUMNS: { label: string; width: string; tip?: string }[] = [
+  { label: '开仓', width: '8.5%', tip: '本轮首单开仓时间（第一层成交）' },
+  {
+    label: '平仓',
+    width: '6.5%',
+    tip: '整轮止盈 / 止损 / 爆仓强平 / 趋势反转反手的时间；未平仓显示「持仓中」',
+  },
+  { label: '方向', width: '3.2%' },
+  { label: '首单价', width: '5.6%', tip: '第一层开仓成交价' },
+  {
+    label: '持仓均价',
+    width: '5.8%',
+    tip: '各层 BTC 数量加权后的持仓均价；悬停可看逐层加仓价格',
+  },
+  { label: '出场价', width: '5.4%', tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按确认交叉的当根 15m 收盘价' },
+  { label: 'BTC 数量', width: '5.4%', tip: '各层 BTC 数量合计' },
+  {
+    label: '名义 / 保证金',
+    width: '7.2%',
+    tip: '名义 = 各层开仓名义合计；保证金 = 各层名义 ÷ 杠杆（初始保证金，逐仓下为本轮占用，全仓下由整个账户权益共同担保）',
+  },
+  {
+    label: '强平价',
+    width: '5.6%',
+    tip: '按所选保证金模式（逐仓按最终持仓均价，全仓按账户整体权益）、10x 杠杆与维持保证金率 0.5% 计算的强平价；悬停可看首单强平价与期间最小强平缓冲',
+  },
+  {
+    label: '最大浮亏',
+    width: '6.4%',
+    tip: '本轮持仓期间相对本轮起始权益的最大浮亏（含已付手续费与资金费），正数展示为 −金额；百分比相对本轮起始权益',
+  },
+  {
+    label: '盈亏',
+    width: '6.8%',
+    tip: '整轮净盈亏 = 方向 × (出场价 − 持仓均价) × 总数量 − 手续费（开仓 + 加仓 + 平仓）− 资金费',
+  },
+  {
+    label: '资金费',
+    width: '5.4%',
+    tip: '按 8 小时结算点对当前持仓逐期计费：每期 = 持仓 BTC 数量 × 结算时价格 × 当期费率；多头付正费率、空头收正费率，正数 = 净支付，负数 = 净收取',
+  },
+  {
+    label: '盈亏净值',
+    width: '6.2%',
+    tip: '整轮平仓后的账户盈亏净值 = 固定本金 100,000 + 截至本轮的累计已实现盈亏',
+  },
+  { label: '原因', width: '4.2%' },
+  {
+    label: '持仓时长',
+    width: '5.8%',
+    tip: '平仓时间 − 首单开仓时间；未平仓位按首单到最新已收盘 K 线计算',
+  },
+  {
+    label: '开仓依据',
+    width: '12%',
+    tip: '首单依据、逐层加仓记录、持仓均价、强平价与浮亏记录；悬停查看完整内容',
+  },
+];
+
+function qtyText(qty: number): string {
+  return qty.toFixed(8).replace(/\.?0+$/, '') || '0';
+}
+
+function formatDuration(entryTs: number, exitTs: number): string {
+  const minutes = Math.max(0, Math.round((exitTs - entryTs) / 60_000));
+  const days = Math.floor(minutes / 1_440);
+  const hours = Math.floor((minutes % 1_440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  if (hours > 0) return mins > 0 ? `${hours} 小时 ${mins} 分钟` : `${hours} 小时`;
+  return `${mins} 分钟`;
+}
+
+function notesTip(notes: string[]) {
+  return {
+    title: '开仓依据与风控记录',
+    meta: `${notes.length} 项`,
+    content: notes.length ? (
+      <ul className="tooltip-list">
+        {notes.map((note, index) => (
+          <li key={`${index}-${note}`}>{note}</li>
+        ))}
+      </ul>
+    ) : (
+      '没有记录开仓依据'
+    ),
+  };
+}
+
+function avgTip(trade: MartingaleTrade) {
+  return {
+    title: '持仓均价',
+    meta: `${trade.layers} 层 · 加仓 ${trade.addCount} 次`,
+    sections: [
+      {
+        label: '首单价格',
+        content: `${fixed(trade.firstEntryPrice, 1)} · 各层名义合计 ${fixed(
+          trade.notional,
+          2,
+        )} USDT`,
+      },
+      {
+        label: '逐层价格',
+        content: trade.layerDetails
+          .map(
+            (layer, index) =>
+              `${index === 0 ? '初始订单' : `加仓单 #${index}`} ${fixed(
+                layer.price,
+                1,
+              )}（${fixed(layer.notional, 2)} USDT）`,
+          )
+          .join(' → '),
+      },
+      {
+        label: '持仓均价',
+        content: `${fixed(trade.entryPrice, 2)} · 总数量 ${qtyText(trade.qty)} BTC`,
+      },
+    ],
+  };
+}
+
+function marginTip(trade: MartingaleTrade) {
+  return {
+    title: '名义与保证金占用',
+    meta: `${fixed(trade.notional, 2)} USDT 名义`,
+    sections: [
+      {
+        label: '杠杆 / 模式 / 层数',
+        content: `${trade.leverage}x ${trade.marginMode === 'cross' ? '全仓' : '逐仓'} · ${trade.layers} 层`,
+      },
+      {
+        label: '峰值保证金',
+        content: `${fixed(trade.marginUsed, 2)} USDT（占本轮权益 ${fixed(
+          trade.peakMarginRatioPct,
+          2,
+        )}%）`,
+      },
+      {
+        label: '峰值名义',
+        content: `${fixed(trade.peakNotional, 2)} USDT（占本轮权益 ${fixed(
+          trade.peakExposurePct,
+          2,
+        )}%）`,
+      },
+      ...(trade.skippedAdds
+        ? [{ label: '保证金不足', content: `有 ${trade.skippedAdds} 次加仓因可用保证金不足被跳过` }]
+        : []),
+    ],
+  };
+}
+
+function liqTip(trade: MartingaleTrade) {
+  return {
+    title: `强平价（${trade.marginMode === 'cross' ? '全仓' : '逐仓'}）`,
+    meta: `${fixed(trade.liquidationPrice, 1)}`,
+    sections: [
+      {
+        label: '首单强平价',
+        content: `${fixed(trade.initialLiquidationPrice, 1)}（首单成交后）`,
+      },
+      {
+        label: '最终强平价',
+        content:
+          trade.marginMode === 'cross'
+            ? `${fixed(trade.liquidationPrice, 1)}（按最终持仓数量 ${qtyText(
+                trade.qty,
+              )} BTC、账户钱包余额与已计资金费、${trade.leverage}x 全仓与 MMR 0.5% 推导）`
+            : `${fixed(trade.liquidationPrice, 1)}（按最终持仓均价 ${fixed(
+                trade.entryPrice,
+                1,
+              )} 与 ${trade.leverage}x 逐仓、MMR 0.5% 推导）`,
+      },
+      {
+        label: '最小强平缓冲',
+        content: trade.liquidated
+          ? '本轮已触发强平，缓冲归 0'
+          : `持仓期间价格距强平价最近 ${fixed(trade.minLiquidationBufferPct, 2)}%`,
+      },
+    ],
+  };
+}
+
+function fundingTip(cost: number, periods: number, missing: number) {
+  return {
+    title: '资金费',
+    meta: `${fixedSigned(cost, 2)} USDT（${cost >= 0 ? '净支付' : '净收取'}）`,
+    sections: [
+      {
+        label: '计费方式',
+        content:
+          '按 8 小时结算点对当前持仓逐期计费：每期 = 持仓 BTC 数量 × 结算时价格 × 当期资金费率；多头付正费率、空头收正费率',
+      },
+      {
+        label: '本轮成交',
+        content: `已计费 ${periods} 期${
+          missing > 0 ? `；缺资金费率数据未计 ${missing} 期（按 0，不编造费率）` : ''
+        }`,
+      },
+    ],
+  };
+}
+
+const REASON_LABEL_MG: Record<string, string> = {
+  ...REASON_LABEL,
+  tp: '止盈',
+  liquidation: '爆仓',
+  stop: '止损',
+};
+
+/** 合约马丁格尔成交明细：样式与其它策略页一致，额外展示强平价 / 最大浮亏 / 保证金占用 */
+export function MartingaleTradeTable({
+  trades,
+  floating,
+  lastBarTs,
+}: {
+  trades: MartingaleTrade[];
+  floating?: MartingaleFloating | null;
+  lastBarTs?: number | null;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 默认滚到最新一行，与其它策略页的成交明细一致
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const timer = window.setTimeout(() => {
+      element.scrollTop = element.scrollHeight;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [trades, floating?.entryTs]);
+
+  return (
+    <div className="trades-scroll martingale-scroll" ref={scrollRef}>
+      <table className="trades-table trade-table martingale-trade-table">
+        <colgroup>
+          {COLUMNS.map((column) => (
+            <col key={column.label} style={{ width: column.width }} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            {COLUMNS.map((column) => (
+              <th key={column.label}>
+                {column.tip ? (
+                  <Tooltip
+                    title={column.label}
+                    meta="列说明"
+                    content={column.tip}
+                    focusable
+                  >
+                    {column.label}
+                  </Tooltip>
+                ) : (
+                  column.label
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {trades.map((trade) => {
+            const liquidated = trade.reason === 'liquidation';
+            return (
+              <tr key={trade.id} className="trade-row">
+                <td>{formatDateTime(trade.entryTs)}</td>
+                <td>{formatDateTime(trade.exitTs)}</td>
+                <td>
+                  <span className={`side-badge ${trade.side}`}>
+                    {SIDE_LABEL[trade.side]}
+                  </span>
+                </td>
+                <td>{fixed(trade.firstEntryPrice, 1)}</td>
+                <td>
+                  <Tooltip {...avgTip(trade)} focusable>
+                    <span>{fixed(trade.entryPrice, 1)}</span>
+                  </Tooltip>
+                </td>
+                <td>{fixed(trade.exitPrice, 1)}</td>
+                <td>
+                  <Tooltip
+                    title="BTC 数量"
+                    meta={`${qtyText(trade.qty)} BTC`}
+                    content={`各层 BTC 数量合计；名义 ${fixed(
+                      trade.notional,
+                      2,
+                    )} USDT ÷ 持仓均价 ${fixed(trade.entryPrice, 1)}`}
+                    focusable
+                  >
+                    <span>{qtyText(trade.qty)}</span>
+                  </Tooltip>
+                </td>
+                <td>
+                  <Tooltip {...marginTip(trade)} focusable>
+                    <span>{fixed(trade.notional, 0)}</span>
+                  </Tooltip>
+                </td>
+                <td className={liquidated ? 'down' : ''}>
+                  <Tooltip {...liqTip(trade)} focusable>
+                    <span>
+                      {fixed(trade.liquidationPrice, 1)}
+                      {liquidated ? ' !' : ''}
+                    </span>
+                  </Tooltip>
+                </td>
+                <td className={trade.maxFloatingLoss > 0 ? 'down' : ''}>
+                  <Tooltip
+                    title="最大浮亏"
+                    meta={`−${fixed(trade.maxFloatingLoss, 2)} USDT（${fixed(
+                      trade.maxFloatingLossPct,
+                      2,
+                    )}%）`}
+                    content={`相对本轮起始权益的最大浮亏（含已付开仓 / 加仓手续费与已计资金费），按该轮 15m 最高 / 最低价的最不利极值统计；本轮起始权益 ${fixed(
+                      trade.equityAtEntry,
+                      2,
+                    )} USDT`}
+                    focusable
+                  >
+                    <span>
+                      {trade.maxFloatingLoss > 0
+                        ? `−${fixed(trade.maxFloatingLoss, 2)}`
+                        : '0.00'}
+                    </span>
+                  </Tooltip>
+                </td>
+                <td className={trade.pnl >= 0 ? 'up' : 'down'}>
+                  {fixedSigned(trade.pnl, 2)}
+                </td>
+                <td
+                  className={
+                    trade.fundingCost > 0
+                      ? 'down'
+                      : trade.fundingCost < 0
+                        ? 'up'
+                        : ''
+                  }
+                >
+                  <Tooltip
+                    {...fundingTip(
+                      trade.fundingCost,
+                      trade.fundingPeriods,
+                      trade.fundingMissingPeriods,
+                    )}
+                    focusable
+                  >
+                    <span>{fixedSigned(trade.fundingCost, 2)}</span>
+                  </Tooltip>
+                </td>
+                <td>{fixed(trade.balanceAfter, 2)}</td>
+                <td className={liquidated ? 'down' : ''}>
+                  {REASON_LABEL_MG[trade.reason] ?? trade.reason}
+                </td>
+                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
+                <td className="trade-basis">
+                  <Tooltip {...notesTip(trade.entryNotes)} focusable>
+                    <div className="trade-basis-text">
+                      {trade.entryNotes.join('；')}
+                    </div>
+                  </Tooltip>
+                </td>
+              </tr>
+            );
+          })}
+          {floating ? (
+            <tr className="trade-row floating-row" data-floating="true">
+              <td>{formatDateTime(floating.entryTs)}</td>
+              <td>
+                <Tooltip
+                  title="浮动持仓"
+                  meta="未平仓"
+                  content="当前未平仓位，按最新已收盘 K 线收盘价估值"
+                  focusable
+                >
+                  持仓中
+                </Tooltip>
+              </td>
+              <td>
+                <span className={`side-badge ${floating.side}`}>
+                  {SIDE_LABEL[floating.side]}
+                </span>
+              </td>
+              <td>{fixed(floating.firstEntryPrice, 1)}</td>
+              <td>
+                <Tooltip
+                  title="持仓均价"
+                  meta={`${floating.layers} 层 · 加仓 ${floating.addCount} 次`}
+                  sections={[
+                    {
+                      label: '逐层价格',
+                      content: floating.layerDetails
+                        .map(
+                          (layer, index) =>
+                            `${index === 0 ? '初始订单' : `加仓单 #${index}`} ${fixed(
+                              layer.price,
+                              1,
+                            )}`,
+                        )
+                        .join(' → '),
+                    },
+                    {
+                      label: '持仓均价',
+                      content: `${fixed(floating.entryPrice, 2)} · 总数量 ${qtyText(
+                        floating.qty,
+                      )} BTC`,
+                    },
+                  ]}
+                  focusable
+                >
+                  <span>{fixed(floating.entryPrice, 1)}</span>
+                </Tooltip>
+              </td>
+              <td>{fixed(floating.lastPrice, 1)}</td>
+              <td>
+                <Tooltip
+                  title="BTC 数量"
+                  meta={`${qtyText(floating.qty)} BTC`}
+                  content={`当前总数量；名义 ${fixed(
+                    floating.notional,
+                    2,
+                  )} USDT`}
+                  focusable
+                >
+                  <span>{qtyText(floating.qty)}</span>
+                </Tooltip>
+              </td>
+              <td>
+                <Tooltip
+                  title="名义与保证金占用"
+                  meta={`${fixed(floating.notional, 2)} USDT 名义`}
+                  content={`${floating.leverage}x ${floating.marginMode === 'cross' ? '全仓' : '逐仓'} · ${floating.layers} 层 · 峰值保证金 ${fixed(
+                    floating.marginUsed,
+                    2,
+                  )} USDT（占本轮权益 ${fixed(
+                    floating.peakMarginRatioPct,
+                    2,
+                  )}%）· 峰值名义占本轮权益 ${fixed(
+                    floating.peakExposurePct,
+                    2,
+                  )}%`}
+                  focusable
+                >
+                  <span>{fixed(floating.notional, 0)}</span>
+                </Tooltip>
+              </td>
+              <td>
+                <Tooltip
+                  title="强平价（当前浮仓）"
+                  meta={`${fixed(floating.liquidationPrice, 1)}`}
+                  content={`按当前持仓数量 ${qtyText(floating.qty)} BTC、${
+                    floating.marginMode === 'cross'
+                      ? '账户钱包余额与已计资金费'
+                      : `当前均价 ${fixed(floating.entryPrice, 1)}`
+                  }、${floating.leverage}x ${
+                    floating.marginMode === 'cross' ? '全仓' : '逐仓'
+                  }与 MMR 0.5% 推导；当前距强平 ${fixed(
+                    floating.liquidationBufferPct,
+                    2,
+                  )}%；止盈价 ${fixed(floating.takeProfitPrice, 1)}${
+                    floating.stopLossPrice !== null
+                      ? `，止损价 ${fixed(floating.stopLossPrice, 1)}`
+                      : ''
+                  }`}
+                  focusable
+                >
+                  <span>{fixed(floating.liquidationPrice, 1)}</span>
+                </Tooltip>
+              </td>
+              <td className={floating.maxFloatingLoss > 0 ? 'down' : ''}>
+                <Tooltip
+                  title="最大浮亏（本轮至今）"
+                  meta={`−${fixed(floating.maxFloatingLoss, 2)} USDT（${fixed(
+                    floating.maxFloatingLossPct,
+                    2,
+                  )}%）`}
+                  content="本轮从开首单到最新已收盘 K 线之间相对本轮起始权益的最大浮亏（含已付手续费与已计资金费）"
+                  focusable
+                >
+                  <span>
+                    {floating.maxFloatingLoss > 0
+                      ? `−${fixed(floating.maxFloatingLoss, 2)}`
+                      : '0.00'}
+                  </span>
+                </Tooltip>
+              </td>
+              <td className={floating.pnl >= 0 ? 'up' : 'down'}>
+                {fixedSigned(floating.pnl, 2)}
+              </td>
+              <td
+                className={
+                  floating.fundingCost > 0
+                    ? 'down'
+                    : floating.fundingCost < 0
+                      ? 'up'
+                      : ''
+                }
+              >
+                <Tooltip
+                  {...fundingTip(
+                    floating.fundingCost,
+                    floating.fundingPeriods,
+                    floating.fundingMissingPeriods,
+                  )}
+                  focusable
+                >
+                  <span>{fixedSigned(floating.fundingCost, 2)}</span>
+                </Tooltip>
+              </td>
+              <td>—</td>
+              <td>未平仓</td>
+              <td>
+                {lastBarTs != null
+                  ? formatDuration(floating.entryTs, lastBarTs)
+                  : '—'}
+              </td>
+              <td className="trade-basis">
+                <Tooltip {...notesTip(floating.entryNotes)} focusable>
+                  <div className="trade-basis-text">
+                    {floating.entryNotes.join('；')}
+                  </div>
+                </Tooltip>
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}

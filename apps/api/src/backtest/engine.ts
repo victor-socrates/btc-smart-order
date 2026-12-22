@@ -10,7 +10,13 @@ import type { MarketRegime, RegimeEvidence } from './regime';
 
 export type ExitMode = 'atr' | 'reverse';
 export type Side = 'long' | 'short';
-export type TradeReason = 'tp' | 'sl' | 'timeout' | 'reverse';
+export type TradeReason =
+  | 'tp'
+  | 'sl'
+  | 'timeout'
+  | 'reverse'
+  | 'liquidation'
+  | 'stop';
 
 /** 固定本金 10 万 USDT（不按盈亏复利，仓位不随账户盈亏放大缩小） */
 export const START_BALANCE = 100_000;
