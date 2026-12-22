@@ -1,4 +1,5 @@
 import type { Candle } from '../market/types';
+import type { RegimeApplicability } from '../backtest/regime';
 
 export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type Side = 'long' | 'short';
@@ -102,8 +103,12 @@ export interface StrategyMeta {
   timeframe: '15m';
   description: string;
   rules: string[];
-  /** 平仓依据：止损 / 止盈 / 超时的具体口径 */
+  /** 适用市况：range / trend / both，不匹配的市况直接不开仓 */
+  regime: RegimeApplicability;
+  /** ATR 口径：止损 / 止盈 / 超时的具体说明 */
   exits: string[];
+  /** 反手口径：无止损止盈，反向信号即平旧仓并反向开仓 */
+  exitsReverse: string[];
   /** 风控参数，展示用 */
   risk: { riskPerTrade: number; stopAtr: number; takeAtr: number; maxBars: number };
 }

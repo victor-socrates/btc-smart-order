@@ -1,4 +1,5 @@
 import type { Candle } from '../market/types';
+import { MARKET_REGIME_RULE, type RegimeApplicability } from '../backtest/regime';
 import { channels, parabolicSar } from './channels';
 import { adx, atr, boll, cci, ema, kdj, macd, rsi, sma } from './indicators';
 import { alligator, ichimoku } from './shape';
@@ -6,138 +7,172 @@ import { tdSequential } from './td';
 import type { Hit, StrategyMeta, StrategyOutput } from './types';
 import { chipDistribution, orderFlow, volumeProfile } from './volume';
 
+/** 反手口径（A–F 共用）：无止损无止盈，反向信号即反手 */
+const REVERSE_EXITS = [
+  '没有止损、没有止盈、没有超时，任何情况下都不强制离场',
+  '持多期间出现做空信号 → 当根收盘价平多并立刻开空，反之同理（反手）',
+  '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
+  '仓位：每次开仓按当时净值的 1 倍名义，不加仓也不减仓',
+  '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
+];
+
 export const STRATEGY_META: StrategyMeta[] = [
   {
     id: 'A',
-    label: '策略 A · 反转共振',
+    regime: 'range',
+    label: '策略 A · 反转共振（多空双向）',
     timeframe: '15m',
     description:
-      '震荡市里做超买超卖回归：多个指标家族同向共振才进场，ADX<25 才允许交易，避免逆势抄底。',
+      '震荡市里做超买超卖回归：多个指标家族同向共振才进场，ADX<25 才允许交易；超卖侧共振做多、超买侧共振做空。',
     rules: [
-      'ADX(14) < 25 视为震荡，否则不交易',
-      'BOLL / RSI / KDJ / MACD / CCI / 量能 六个指标投票',
-      '命中 ≥3 个指标、且覆盖 ≥2 个家族才出信号',
+      'ADX(14) < 25 视为震荡，否则多空都不做',
+      '做多：BOLL / RSI / KDJ / MACD / CCI / 量能 六项里 ≥3 命中且覆盖 ≥2 个家族（超卖侧：触及布林下轨、RSI<32、KDJ 低位金叉、MACD 柱由负转强、CCI<−100、放量 1.5×）',
+      '做空：同样 ≥3 命中且覆盖 ≥2 个家族（超买侧：触及布林上轨、RSI>68、KDJ 高位死叉、MACD 柱由正转弱、CCI>100、放量 1.5×）',
+      '多空同时成立时只取命中更多的一侧，命中数相同视为冲突、不开仓',
       '只用已收盘的 15m K 线计算，盘中不触发',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 1.2×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 1.8×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 1.2×ATR(14)，空头 开仓价 + 1.2×ATR(14)，最低/最高价触及即按该价成交',
+      '止盈：多头 开仓价 + 1.8×ATR(14)，空头 开仓价 − 1.8×ATR(14)',
       '超时：持有满 12 根 15m（3 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因指标转弱提前离场，也没有反向信号平仓',
+      '不因指标转弱或出现反向信号提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 1.2, takeAtr: 1.8, maxBars: 12 },
   },
   {
     id: 'B',
-    label: '策略 B · 趋势回调',
+    regime: 'trend',
+    label: '策略 B · 趋势回调（多空双向）',
     timeframe: '15m',
     description:
-      '顺着趋势等回调：EMA20/60 定方向，回踩均线不破 + MACD 零轴上二次金叉 + 量能放大时进场。',
+      '顺着趋势等回调：EMA20/60 定方向，回踩均线不破 + MACD 零轴上二次金叉 + 量能放大时顺势进场；空头排列时做空镜像条件。',
     rules: [
-      'EMA20 > EMA60 且 ADX(14) ≥ 20 才做多（反之为做空）',
-      '回踩 EMA20 不破 / MACD 零轴上金叉 / KDJ 低位金叉 / 放量 四项投票',
-      '命中 ≥3 项才出信号',
+      '做多前提：EMA20 > EMA60 且 ADX(14) ≥ 20',
+      '做空前提：EMA20 < EMA60 且 ADX(14) ≥ 20',
+      '做多投票：回踩 EMA20 不破 / MACD 零轴上金叉 / KDJ 低位金叉 / 量能放大 1.2×，≥3 项才开多',
+      '做空投票：反抽 EMA20 受阻 / MACD 零轴下死叉 / KDJ 高位死叉 / 量能放大 1.2×，≥3 项才开空',
       '只用已收盘的 15m K 线计算',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 1.5×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 3×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 1.5×ATR(14)，空头 开仓价 + 1.5×ATR(14)',
+      '止盈：多头 开仓价 + 3×ATR(14)，空头 开仓价 − 3×ATR(14)',
       '超时：持有满 16 根 15m（4 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因 EMA 死叉或指标转弱提前离场',
+      '不因 EMA 反向排列或指标转弱提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 1.5, takeAtr: 3, maxBars: 16 },
   },
   {
     id: 'C',
-    label: '策略 C · 趋势分类 MA/EMA/BBI',
+    regime: 'trend',
+    label: '策略 C · 均线同向突破 MA/EMA/BBI（多空双向）',
     timeframe: '15m',
     description:
-      '用 MA(5,20)、EMA(12,26)、BBI(3,6,12,24) 三个趋势系统给行情分类，三者同向且出现上穿时顺势做多。',
+      '用 MA(5,20)、EMA(12,26)、BBI(3,6,12,24) 三个趋势系统给行情分类：同向多头且出现上穿做多，同向空头且出现下穿做空。',
     rules: [
       'BBI = (MA3 + MA6 + MA12 + MA24) / 4',
-      '多头条件：收盘价 > BBI，且 MA5 > MA20，且 EMA12 > EMA26',
-      '本根出现上穿：收盘突破 BBI / MA5 上穿 MA20 / EMA12 上穿 EMA26 任一',
+      '做多：收盘 > BBI，且 MA5 > MA20，且 EMA12 > EMA26，且本根出现上穿（收盘突破 BBI / MA5 上穿 MA20 / EMA12 上穿 EMA26 任一）',
+      '做空：收盘 < BBI，且 MA5 < MA20，且 EMA12 < EMA26，且本根出现下穿（收盘跌破 BBI / MA5 下穿 MA20 / EMA12 下穿 EMA26 任一）',
       'ADX(14) ≥ 18 视为有趋势，才允许进场',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 2×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 4×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
+      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因均线重新跌破或趋势分类翻转提前离场',
+      '不因均线重新反向穿越或趋势分类翻转提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
     id: 'D',
-    label: '策略 D · 形态（Ichimoku / Alligator / TD）',
+    regime: 'trend',
+    label: '策略 D · 形态（Ichimoku / Alligator / TD，多空双向）',
     timeframe: '15m',
     description:
-      '把三个形态/结构系统放在一起投票：一目均衡表判断多空结构，鳄鱼线判断趋势是否张口，TD 序列判断是否衰竭，命中两个以上才做多。',
+      '把三个形态/结构系统放在一起投票：一目均衡表判断多空结构，鳄鱼线判断趋势是否张口，TD 序列判断是否衰竭，命中两个以上才进场。',
     rules: [
-      '一目：收盘价站上云层（先行带 A/B）且转换线 > 基准线',
-      '鳄鱼线：唇 > 齿 > 颚 且张口宽度 > 0.1×ATR',
-      'TD：买入结构 9 或 Countdown 13 完成',
-      '三项命中 ≥2 才进场，只做多',
+      '一目：做多要求收盘站上云层且转换线 > 基准线；做空要求收盘跌破云层且转换线 < 基准线',
+      '鳄鱼线：做多要求唇 > 齿 > 颚且张口 > 0.1×ATR；做空要求唇 < 齿 < 颚且张口 > 0.1×ATR',
+      'TD：做多看买入结构 9 或买入 Countdown 13；做空看卖出结构 9 或卖出 Countdown 13',
+      '同方向三项命中 ≥2 且至少一项本根新发生，才按该方向进场',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 2×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 4×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
+      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因跌回云层或鳄鱼线闭口提前离场',
+      '不因跌回/涨回云层或鳄鱼线闭口提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
     id: 'E',
-    label: '策略 E · 通道（BOLL / DC / KC / ENE / SAR）',
+    regime: 'trend',
+    label: '策略 E · 通道（BOLL / DC / KC / ENE / SAR，多空双向）',
     timeframe: '15m',
     description:
-      '五个通道系统一起盯突破：BOLL、唐奇安、肯特纳、轨道线四个上轨加上 SAR 翻多，两个以上同时成立且本根有新突破时做多。',
+      '五个通道系统一起盯突破：做多看上轨（BOLL、唐奇安、肯特纳、轨道线）与 SAR 翻多，做空看下轨与 SAR 翻空，两个以上成立且本根有新突破时顺势进场。',
     rules: [
-      'BOLL(20,2)：收盘突破上轨',
-      'DC 唐奇安(20)：收盘突破 20 根最高价',
-      'KC 肯特纳：收盘突破 EMA20 + 2×ATR',
-      'ENE 轨道：收盘突破 MA20 × 1.02',
-      'SAR：本根由空翻多',
-      '五项命中 ≥2 且至少一项本根新突破，只做多',
+      '做多：BOLL 上轨 / 唐奇安 20 上轨 / 肯特纳上轨 / ENE 上轨四个里 ≥2 个被收盘突破，或 SAR 本根由空翻多参与凑数，且至少一项本根新突破',
+      '做空：BOLL 下轨 / 唐奇安 20 下轨 / 肯特纳下轨 / ENE 下轨四个里 ≥2 个被收盘跌破，或 SAR 本根由多翻空参与凑数，且至少一项本根新突破',
+      'DC 唐奇安(20)、KC 肯特纳 = EMA20 ± 2×ATR、ENE = MA20 × (1 ± 2%)',
+      '多空同时成立时只取命中更多的一侧，命中数相同视为冲突、不开仓',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 2×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 4×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
+      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因跌回通道内或 SAR 翻空提前离场',
+      '不因跌回/涨回通道内或 SAR 反向翻转让提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
   {
     id: 'F',
-    label: '策略 F · 量价（VPVR / 筹码 / 大单 / 深度）',
+    regime: 'both',
+    label: '策略 F · 量价（VPVR / 筹码 / 大单 / 深度，多空双向）',
     timeframe: '15m',
     description:
-      '从成交量结构里找主力痕迹：VPVR 价值区、筹码获利盘、大额成交、主力大单净流入、买盘承接深度五个维度投票，三项以上成立且本根有新变化时做多。',
+      '从成交量结构里找主力痕迹：VPVR 价值区、筹码获利盘、大额成交、主力大单净流入、买盘承接深度五个维度投票，做多看做多侧、做空看做空侧。',
     rules: [
-      'VPVR(96 根分 24 桶)：收盘站上价值区上沿 VAH',
-      '筹码(480 根成本分布)：获利盘比例 > 50%',
-      '大额成交：单根成交量 ≥ 3× 20 根均量且收在区间上半区',
-      '主力大单：12 根内放量 ≥2× 的大单净额由负转正',
-      '全量深度代理：12 根买盘承接占比 > 60% 且走强',
-      '五项命中 ≥3 且至少一项本根新发生，只做多',
+      '做多：VPVR 收盘站上价值区上沿 VAH / 获利盘 >50% / 放量 3× 且收在上半区 / 主力大单净额由负转正 / 买盘承接占比 >60% 且走强，≥3 项且至少一项本根新发生',
+      '做空：VPVR 收盘跌破价值区下沿 VAL / 获利盘 <50% / 放量 3× 且收在下半区 / 主力大单净额由正转负 / 买盘承接占比 <40% 且走弱，≥3 项且至少一项本根新发生',
+      'VPVR(96 根分 24 桶)、筹码(480 根成本分布)、大单与深度均为代理指标，只用已收盘数据',
+      '多空同时成立时只取命中更多的一侧，命中数相同视为冲突、不开仓',
     ],
     exits: [
-      '止损：最低价触及 开仓价 − 2×ATR(14) 时按止损价平仓',
-      '止盈：最高价触及 开仓价 + 4×ATR(14) 时按止盈价平仓',
+      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
+      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因跌回价值区或大单净额转负提前离场',
+      '不因跌回价值区或大单净额反向提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
     risk: { riskPerTrade: 0.5, stopAtr: 2, takeAtr: 4, maxBars: 24 },
   },
 ];
+
+/** 各类策略的市况闸门说明，统一追加到规则里 */
+export const REGIME_GATE_TEXT: Record<RegimeApplicability, string> = {
+  range:
+    '市况闸门：只在震荡市开仓，判定为趋势市时当根信号直接作废（偏反转 / 回归类指标）',
+  trend:
+    '市况闸门：只在趋势市开仓，判定为震荡市时当根信号直接作废（偏趋势跟随类指标）',
+  both: '市况闸门：不限市况，震荡市与趋势市都可以开仓（量价类信号两边都适用）',
+};
+
+// 所有策略统一附带市况闸门与市场状态判定口径，避免每个策略页各写一套说明
+STRATEGY_META.forEach((meta) => {
+  meta.rules.push(REGIME_GATE_TEXT[meta.regime]);
+  meta.rules.push(MARKET_REGIME_RULE);
+});
 
 export interface IndicatorSeries {
   atr: number[];
@@ -169,8 +204,11 @@ export interface IndicatorSeries {
   teeth: number[];
   lips: number[];
   dcUpper: number[];
+  dcLower: number[];
   kcUpper: number[];
+  kcLower: number[];
   eneUpper: number[];
+  eneLower: number[];
   sar: number[];
   sarTrend: number[];
   buySetup: number[];
@@ -243,8 +281,11 @@ export function buildSeries(candles: Candle[]): IndicatorSeries {
     teeth: gator.teeth,
     lips: gator.lips,
     dcUpper: channel.dcUpper,
+    dcLower: channel.dcLower,
     kcUpper: channel.kcUpper,
+    kcLower: channel.kcLower,
     eneUpper: channel.eneUpper,
+    eneLower: channel.eneLower,
     sar: sar.sar,
     sarTrend: sar.trend,
     buySetup: td.buySetup,
@@ -370,12 +411,14 @@ function evaluateA(
     };
   };
 
-  if (longHits.length >= 3) {
-    const result = pick(longHits, 'long');
-    if (result) return result;
+  // 多空同时成立时取命中更多的一侧，命中数相同视为冲突
+  const long = longHits.length >= 3 ? pick(longHits, 'long') : null;
+  const short = shortHits.length >= 3 ? pick(shortHits, 'short') : null;
+  if (long && short) {
+    if (longHits.length === shortHits.length) return null;
+    return longHits.length > shortHits.length ? long : short;
   }
-  if (shortHits.length >= 3) return pick(shortHits, 'short');
-  return null;
+  return long ?? short;
 }
 
 /** 策略 B：趋势回调顺势 */
@@ -475,7 +518,7 @@ function evaluateB(
   return null;
 }
 
-/** 策略 C：趋势分类 MA / EMA / BBI（只做多） */
+/** 策略 C：趋势分类 MA / EMA / BBI（多空双向） */
 function evaluateC(
   candles: Candle[],
   series: IndicatorSeries,
@@ -504,42 +547,72 @@ function evaluateC(
     return null;
   }
 
-  // 三个趋势系统必须同向，才认为行情被归类为多头
   const trendUp =
     bar.close > series.bbi[i] &&
     series.ma5[i] > series.ma20[i] &&
     series.ema12[i] > series.ema26[i];
-  if (!trendUp || series.adx[i] < 18) return null;
+  const trendDown =
+    bar.close < series.bbi[i] &&
+    series.ma5[i] < series.ma20[i] &&
+    series.ema12[i] < series.ema26[i];
+  // 三个趋势系统必须同向，且 ADX 确认有趋势，才允许进场
+  if ((!trendUp && !trendDown) || series.adx[i] < 18) return null;
 
   const hits: Hit[] = [
-    { key: 'classify', label: 'MA/EMA/BBI 同向多头', family: '趋势' },
+    {
+      key: 'classify',
+      label: trendUp ? 'MA/EMA/BBI 同向多头' : 'MA/EMA/BBI 同向空头',
+      family: '趋势',
+    },
     { key: 'adx', label: `ADX ${series.adx[i].toFixed(1)}`, family: '趋势' },
   ];
 
-  // 本根出现上穿才进场，避免在趋势中段反复追高
-  const crossBbi =
-    bar.close > series.bbi[i] && candles[i - 1].close <= series.bbi[i - 1];
-  const crossMa = series.ma5[i] > series.ma20[i] && series.ma5[i - 1] <= series.ma20[i - 1];
-  const crossEma =
-    series.ema12[i] > series.ema26[i] && series.ema12[i - 1] <= series.ema26[i - 1];
+  // 本根出现同向穿越才进场，避免在趋势中段反复追单
+  const crossBbi = trendUp
+    ? bar.close > series.bbi[i] && candles[i - 1].close <= series.bbi[i - 1]
+    : bar.close < series.bbi[i] && candles[i - 1].close >= series.bbi[i - 1];
+  const crossMa = trendUp
+    ? series.ma5[i] > series.ma20[i] && series.ma5[i - 1] <= series.ma20[i - 1]
+    : series.ma5[i] < series.ma20[i] && series.ma5[i - 1] >= series.ma20[i - 1];
+  const crossEma = trendUp
+    ? series.ema12[i] > series.ema26[i] && series.ema12[i - 1] <= series.ema26[i - 1]
+    : series.ema12[i] < series.ema26[i] && series.ema12[i - 1] >= series.ema26[i - 1];
 
-  if (crossBbi) hits.push({ key: 'bbi', label: '收盘突破 BBI', family: '趋势' });
-  if (crossMa) hits.push({ key: 'ma', label: 'MA5 上穿 MA20', family: '趋势' });
-  if (crossEma) hits.push({ key: 'ema', label: 'EMA12 上穿 EMA26', family: '趋势' });
+  if (crossBbi) {
+    hits.push({
+      key: 'bbi',
+      label: trendUp ? '收盘突破 BBI' : '收盘跌破 BBI',
+      family: '趋势',
+    });
+  }
+  if (crossMa) {
+    hits.push({
+      key: 'ma',
+      label: trendUp ? 'MA5 上穿 MA20' : 'MA5 下穿 MA20',
+      family: '趋势',
+    });
+  }
+  if (crossEma) {
+    hits.push({
+      key: 'ema',
+      label: trendUp ? 'EMA12 上穿 EMA26' : 'EMA12 下穿 EMA26',
+      family: '趋势',
+    });
+  }
   if (!crossBbi && !crossMa && !crossEma) return null;
 
   return {
-    side: 'long',
+    side: trendUp ? 'long' : 'short',
     score: hits.length,
     total: 5,
     hits,
     atr: atrValue,
-    stopLoss: bar.close - atrValue * 2,
-    takeProfit: bar.close + atrValue * 4,
+    stopLoss: trendUp ? bar.close - atrValue * 2 : bar.close + atrValue * 2,
+    takeProfit: trendUp ? bar.close + atrValue * 4 : bar.close - atrValue * 4,
   };
 }
 
-/** 策略 D：形态组合（一目 + 鳄鱼 + TD，只做多） */
+/** 策略 D：形态组合（一目 + 鳄鱼 + TD，多空双向） */
 function evaluateD(
   candles: Candle[],
   series: IndicatorSeries,
@@ -564,15 +637,18 @@ function evaluateD(
     return null;
   }
 
-  const hits: Hit[] = [];
-  let fresh = false;
-
-  // 一目：价格在云层之上，且转换线在基准线之上
   const cloudTop = Math.max(series.senkouA[i], series.senkouB[i]);
+  const cloudBottom = Math.min(series.senkouA[i], series.senkouB[i]);
   const prevCloudTop = Math.max(series.senkouA[i - 1], series.senkouB[i - 1]);
-  const ichimokuState = bar.close > cloudTop && series.tenkan[i] > series.kijun[i];
-  if (ichimokuState) {
-    hits.push({
+  const prevCloudBottom = Math.min(series.senkouA[i - 1], series.senkouB[i - 1]);
+
+  const sides: { side: 'long' | 'short'; hits: Hit[]; fresh: boolean }[] = [];
+
+  // 一目：多头站上云层，空头跌破云层，转换线与基准线同向
+  const longHits: Hit[] = [];
+  let longFresh = false;
+  if (bar.close > cloudTop && series.tenkan[i] > series.kijun[i]) {
+    longHits.push({
       key: 'ichimoku',
       label: '一目：站上云层 + 转换线>基准线',
       family: '趋势',
@@ -582,46 +658,79 @@ function evaluateD(
     (bar.close > cloudTop && candles[i - 1].close <= prevCloudTop) ||
     (series.tenkan[i] > series.kijun[i] && series.tenkan[i - 1] <= series.kijun[i - 1])
   ) {
-    fresh = true;
+    longFresh = true;
   }
-
-  // 鳄鱼线：唇 > 齿 > 颚 且张口宽度足够
-  const spread = series.lips[i] - series.jaw[i];
-  const alligatorState =
-    series.lips[i] > series.teeth[i] &&
-    series.teeth[i] > series.jaw[i] &&
-    spread > atrValue * 0.1;
-  if (alligatorState) {
-    hits.push({ key: 'alligator', label: '鳄鱼线多头张口', family: '趋势' });
+  const longSpread = series.lips[i] - series.jaw[i];
+  if (series.lips[i] > series.teeth[i] && series.teeth[i] > series.jaw[i] && longSpread > atrValue * 0.1) {
+    longHits.push({ key: 'alligator', label: '鳄鱼线多头张口', family: '趋势' });
   }
   if (series.lips[i] > series.teeth[i] && series.lips[i - 1] <= series.teeth[i - 1]) {
-    fresh = true;
+    longFresh = true;
+  }
+  const longTd =
+    (series.buySetup[i] === 9 && series.buySetup[i - 1] === 8) ||
+    series.buyCountdown[i] >= 13;
+  if (longTd) {
+    longHits.push({ key: 'td', label: 'TD 买入结构 9 / Countdown 13', family: '动量' });
+    longFresh = true;
+  }
+  if (longHits.length >= 2 && longFresh) {
+    sides.push({ side: 'long', hits: longHits, fresh: longFresh });
   }
 
-  // TD：买入结构刚数满 9，或 Countdown 13 完成
-  const tdSetupCompleted =
-    series.buySetup[i] === 9 && series.buySetup[i - 1] === 8;
-  const tdHit = tdSetupCompleted || series.buyCountdown[i] >= 13;
-  if (tdHit) {
-    hits.push({ key: 'td', label: 'TD 结构 9 / Countdown 13', family: '动量' });
-    fresh = true;
+  // 空头镜像条件
+  const shortHits: Hit[] = [];
+  let shortFresh = false;
+  if (bar.close < cloudBottom && series.tenkan[i] < series.kijun[i]) {
+    shortHits.push({
+      key: 'ichimoku',
+      label: '一目：跌破云层 + 转换线<基准线',
+      family: '趋势',
+    });
+  }
+  if (
+    (bar.close < cloudBottom && candles[i - 1].close >= prevCloudBottom) ||
+    (series.tenkan[i] < series.kijun[i] && series.tenkan[i - 1] >= series.kijun[i - 1])
+  ) {
+    shortFresh = true;
+  }
+  const shortSpread = series.jaw[i] - series.lips[i];
+  if (series.lips[i] < series.teeth[i] && series.teeth[i] < series.jaw[i] && shortSpread > atrValue * 0.1) {
+    shortHits.push({ key: 'alligator', label: '鳄鱼线空头张口', family: '趋势' });
+  }
+  if (series.lips[i] < series.teeth[i] && series.lips[i - 1] >= series.teeth[i - 1]) {
+    shortFresh = true;
+  }
+  const shortTd =
+    (series.sellSetup[i] === 9 && series.sellSetup[i - 1] === 8) ||
+    series.sellCountdown[i] >= 13;
+  if (shortTd) {
+    shortHits.push({ key: 'td', label: 'TD 卖出结构 9 / Countdown 13', family: '动量' });
+    shortFresh = true;
+  }
+  if (shortHits.length >= 2 && shortFresh) {
+    sides.push({ side: 'short', hits: shortHits, fresh: shortFresh });
   }
 
-  // 两个以上形态成立，且至少有一项是「本根新发生」的突破，避免趋势中段反复追单
-  if (hits.length < 2 || !fresh) return null;
+  if (!sides.length) return null;
+  // 多空同时成立时取命中更多的一侧，命中数相同视为冲突
+  sides.sort((a, b) => b.hits.length - a.hits.length);
+  if (sides.length === 2 && sides[0].hits.length === sides[1].hits.length) return null;
+  const picked = sides[0];
+  const long = picked.side === 'long';
 
   return {
-    side: 'long',
-    score: hits.length,
+    side: picked.side,
+    score: picked.hits.length,
     total: 3,
-    hits,
+    hits: picked.hits,
     atr: atrValue,
-    stopLoss: bar.close - atrValue * 2,
-    takeProfit: bar.close + atrValue * 4,
+    stopLoss: long ? bar.close - atrValue * 2 : bar.close + atrValue * 2,
+    takeProfit: long ? bar.close + atrValue * 4 : bar.close - atrValue * 4,
   };
 }
 
-/** 策略 E：通道突破（BOLL / DC / KC / ENE / SAR，只做多） */
+/** 策略 E：通道突破（BOLL / DC / KC / ENE / SAR，多空双向） */
 function evaluateE(
   candles: Candle[],
   series: IndicatorSeries,
@@ -636,9 +745,13 @@ function evaluateE(
     !finite(
       atrValue,
       series.upper[i],
+      series.lower[i],
       series.dcUpper[i],
+      series.dcLower[i],
       series.kcUpper[i],
+      series.kcLower[i],
       series.eneUpper[i],
+      series.eneLower[i],
       series.sarTrend[i],
       series.sarTrend[i - 1],
     )
@@ -646,54 +759,67 @@ function evaluateE(
     return null;
   }
 
-  const hits: Hit[] = [];
-  let fresh = false;
+  const sides: { side: 'long' | 'short'; hits: Hit[] }[] = [];
 
-  const channelHits: { key: string; label: string; level: number }[] = [
-    { key: 'boll', label: '突破 BOLL 上轨', level: series.upper[i] },
-    { key: 'dc', label: '突破唐奇安 20 上轨', level: series.dcUpper[i] },
-    { key: 'kc', label: '突破肯特纳上轨', level: series.kcUpper[i] },
-    { key: 'ene', label: '突破轨道线 ENE 上轨', level: series.eneUpper[i] },
+  // 做多：四个上轨里 ≥2 个被收盘突破，SAR 翻多可参与凑数
+  const longHits: Hit[] = [];
+  let longFresh = false;
+  const upperLevels: { key: string; label: string; level: number; prevLevel: number }[] = [
+    { key: 'boll', label: '突破 BOLL 上轨', level: series.upper[i], prevLevel: series.upper[i - 1] },
+    { key: 'dc', label: '突破唐奇安 20 上轨', level: series.dcUpper[i], prevLevel: series.dcUpper[i - 1] },
+    { key: 'kc', label: '突破肯特纳上轨', level: series.kcUpper[i], prevLevel: series.kcUpper[i - 1] },
+    { key: 'ene', label: '突破轨道线 ENE 上轨', level: series.eneUpper[i], prevLevel: series.eneUpper[i - 1] },
   ];
-
-  const prevLevels = [
-    Number.NaN,
-    series.dcUpper[i - 1],
-    series.kcUpper[i - 1],
-    series.eneUpper[i - 1],
-  ];
-  // BOLL 上轨需要上一根的上一根值，单独取一次
-  const prevBoll = series.upper[i - 1];
-
-  channelHits.forEach((item, index) => {
-    const level = item.level;
-    if (!(bar.close > level)) return;
-    hits.push({ key: item.key, label: item.label, family: '波动' });
-
-    const prevLevel = item.key === 'boll' ? prevBoll : prevLevels[index];
-    if (Number.isFinite(prevLevel) && prev.close <= prevLevel) fresh = true;
+  upperLevels.forEach((item) => {
+    if (!(bar.close > item.level)) return;
+    longHits.push({ key: item.key, label: item.label, family: '波动' });
+    if (Number.isFinite(item.prevLevel) && prev.close <= item.prevLevel) longFresh = true;
   });
-
-  // SAR 本根由空翻多
   if (series.sarTrend[i] === 1 && series.sarTrend[i - 1] === -1) {
-    hits.push({ key: 'sar', label: 'SAR 翻多', family: '趋势' });
-    fresh = true;
+    longHits.push({ key: 'sar', label: 'SAR 翻多', family: '趋势' });
+    longFresh = true;
   }
+  if (longHits.length >= 2 && longFresh) sides.push({ side: 'long', hits: longHits });
 
-  if (hits.length < 2 || !fresh) return null;
+  // 做空：四个下轨里 ≥2 个被收盘跌破，SAR 翻空可参与凑数
+  const shortHits: Hit[] = [];
+  let shortFresh = false;
+  const lowerLevels: { key: string; label: string; level: number; prevLevel: number }[] = [
+    { key: 'boll', label: '跌破 BOLL 下轨', level: series.lower[i], prevLevel: series.lower[i - 1] },
+    { key: 'dc', label: '跌破唐奇安 20 下轨', level: series.dcLower[i], prevLevel: series.dcLower[i - 1] },
+    { key: 'kc', label: '跌破肯特纳下轨', level: series.kcLower[i], prevLevel: series.kcLower[i - 1] },
+    { key: 'ene', label: '跌破轨道线 ENE 下轨', level: series.eneLower[i], prevLevel: series.eneLower[i - 1] },
+  ];
+  lowerLevels.forEach((item) => {
+    if (!(bar.close < item.level)) return;
+    shortHits.push({ key: item.key, label: item.label, family: '波动' });
+    if (Number.isFinite(item.prevLevel) && prev.close >= item.prevLevel) shortFresh = true;
+  });
+  if (series.sarTrend[i] === -1 && series.sarTrend[i - 1] === 1) {
+    shortHits.push({ key: 'sar', label: 'SAR 翻空', family: '趋势' });
+    shortFresh = true;
+  }
+  if (shortHits.length >= 2 && shortFresh) sides.push({ side: 'short', hits: shortHits });
+
+  if (!sides.length) return null;
+  // 多空同时成立时取命中更多的一侧，命中数相同视为冲突
+  sides.sort((a, b) => b.hits.length - a.hits.length);
+  if (sides.length === 2 && sides[0].hits.length === sides[1].hits.length) return null;
+  const picked = sides[0];
+  const long = picked.side === 'long';
 
   return {
-    side: 'long',
-    score: hits.length,
+    side: picked.side,
+    score: picked.hits.length,
     total: 5,
-    hits,
+    hits: picked.hits,
     atr: atrValue,
-    stopLoss: bar.close - atrValue * 2,
-    takeProfit: bar.close + atrValue * 4,
+    stopLoss: long ? bar.close - atrValue * 2 : bar.close + atrValue * 2,
+    takeProfit: long ? bar.close + atrValue * 4 : bar.close - atrValue * 4,
   };
 }
 
-/** 策略 F：量价（VPVR / 筹码 / 大额成交 / 主力大单 / 承接深度，只做多） */
+/** 策略 F：量价（VPVR / 筹码 / 大额成交 / 主力大单 / 承接深度，多空双向） */
 function evaluateF(
   candles: Candle[],
   series: IndicatorSeries,
@@ -721,54 +847,81 @@ function evaluateF(
     return null;
   }
 
-  const hits: Hit[] = [];
-  let fresh = false;
+  const sides: { side: 'long' | 'short'; hits: Hit[] }[] = [];
+  const mid = (bar.high + bar.low) / 2;
+  const volumeBurst = bar.volume >= series.volMa20[i] * 3;
 
-  // VPVR：收盘站上价值区上沿，本根刚上穿
+  // 做多侧
+  const longHits: Hit[] = [];
+  let longFresh = false;
   if (bar.close > series.vah[i]) {
-    hits.push({ key: 'vpvr', label: '站上 VPVR 价值区上沿', family: '量能' });
-    if (Number.isFinite(series.vah[i - 1]) && prev.close <= series.vah[i - 1]) {
-      fresh = true;
-    }
+    longHits.push({ key: 'vpvr', label: '站上 VPVR 价值区上沿', family: '量能' });
+    if (Number.isFinite(series.vah[i - 1]) && prev.close <= series.vah[i - 1]) longFresh = true;
   }
-
-  // 筹码：获利盘过半，本根刚越过 50%
   if (series.profitRatio[i] > 0.5) {
-    hits.push({
+    longHits.push({
       key: 'chip',
       label: `获利盘 ${(series.profitRatio[i] * 100).toFixed(0)}%`,
       family: '量能',
     });
-    if (series.profitRatio[i - 1] <= 0.5) fresh = true;
+    if (series.profitRatio[i - 1] <= 0.5) longFresh = true;
   }
-
-  // 大额成交：单根量 ≥3× 20 根均量，且收在当根区间上半区
-  if (bar.volume >= series.volMa20[i] * 3 && bar.close > (bar.high + bar.low) / 2) {
-    hits.push({ key: 'bigTrade', label: '放量 3× 且收在上半区', family: '量能' });
-    fresh = true;
+  if (volumeBurst && bar.close > mid) {
+    longHits.push({ key: 'bigTrade', label: '放量 3× 且收在上半区', family: '量能' });
+    longFresh = true;
   }
-
-  // 主力大单：12 根内大单净额由负转正
   if (series.mainDelta[i] > 0 && series.mainDelta[i - 1] <= 0) {
-    hits.push({ key: 'mainMoney', label: '主力大单净流入转正', family: '量能' });
-    fresh = true;
+    longHits.push({ key: 'mainMoney', label: '主力大单净流入转正', family: '量能' });
+    longFresh = true;
   }
-
-  // 全量深度代理：买盘承接占比 > 60% 且继续走强
   if (series.buyRatio[i] > 0.6 && series.buyRatio[i] > series.buyRatio[i - 1]) {
-    hits.push({ key: 'depth', label: '买盘承接占比走强', family: '量能' });
+    longHits.push({ key: 'depth', label: '买盘承接占比走强', family: '量能' });
   }
+  if (longHits.length >= 3 && longFresh) sides.push({ side: 'long', hits: longHits });
 
-  if (hits.length < 3 || !fresh) return null;
+  // 做空侧镜像
+  const shortHits: Hit[] = [];
+  let shortFresh = false;
+  if (bar.close < series.val[i]) {
+    shortHits.push({ key: 'vpvr', label: '跌破 VPVR 价值区下沿', family: '量能' });
+    if (Number.isFinite(series.val[i - 1]) && prev.close >= series.val[i - 1]) shortFresh = true;
+  }
+  if (series.profitRatio[i] < 0.5) {
+    shortHits.push({
+      key: 'chip',
+      label: `获利盘 ${(series.profitRatio[i] * 100).toFixed(0)}%（多数套牢）`,
+      family: '量能',
+    });
+    if (series.profitRatio[i - 1] >= 0.5) shortFresh = true;
+  }
+  if (volumeBurst && bar.close < mid) {
+    shortHits.push({ key: 'bigTrade', label: '放量 3× 且收在下半区', family: '量能' });
+    shortFresh = true;
+  }
+  if (series.mainDelta[i] < 0 && series.mainDelta[i - 1] >= 0) {
+    shortHits.push({ key: 'mainMoney', label: '主力大单净流出转负', family: '量能' });
+    shortFresh = true;
+  }
+  if (series.buyRatio[i] < 0.4 && series.buyRatio[i] < series.buyRatio[i - 1]) {
+    shortHits.push({ key: 'depth', label: '买盘承接占比走弱', family: '量能' });
+  }
+  if (shortHits.length >= 3 && shortFresh) sides.push({ side: 'short', hits: shortHits });
+
+  if (!sides.length) return null;
+  // 多空同时成立时取命中更多的一侧，命中数相同视为冲突
+  sides.sort((a, b) => b.hits.length - a.hits.length);
+  if (sides.length === 2 && sides[0].hits.length === sides[1].hits.length) return null;
+  const picked = sides[0];
+  const long = picked.side === 'long';
 
   return {
-    side: 'long',
-    score: hits.length,
+    side: picked.side,
+    score: picked.hits.length,
     total: 5,
-    hits,
+    hits: picked.hits,
     atr: atrValue,
-    stopLoss: bar.close - atrValue * 2,
-    takeProfit: bar.close + atrValue * 4,
+    stopLoss: long ? bar.close - atrValue * 2 : bar.close + atrValue * 2,
+    takeProfit: long ? bar.close + atrValue * 4 : bar.close - atrValue * 4,
   };
 }
 

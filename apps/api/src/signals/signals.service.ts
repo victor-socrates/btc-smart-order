@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject, type Observable } from 'rxjs';
 import type { Candle } from '../market/types';
+import { closedCandles } from '../market/timeframes';
 import { MarketService } from '../market/market.service';
 import { PaperService } from './paper.service';
-import { STRATEGY_META, evaluateStrategy } from './strategies';
+import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type {
   Signal,
   SignalsOverview,
@@ -16,8 +17,8 @@ import type {
 const TIMEFRAME = '15m';
 /** 每次评估都重新拉一遍最近的 K 线，10 秒轮询足够覆盖 15m 收盘节奏 */
 const POLL_MS = 10_000;
-/** 启动时回放多少根历史 K 线来预热纸面账户 */
-const REPLAY_BARS = 320;
+/** 启动时回放多少根历史 K 线来预热纸面账户（≥500 才能覆盖策略 F 的 480 根筹码窗口） */
+const REPLAY_BARS = 500;
 /** 需要至少 60 根历史才能把 EMA60 / ADX 算稳 */
 const MIN_BARS = 60;
 /**
@@ -129,14 +130,14 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** 只取已收盘的 K 线，最后一根由交易所返回的是盘中数据 */
+  /** 只取已收盘的 K 线：交易所返回的最后一根是盘中数据，按收盘时间剔除 */
   private async loadClosed(): Promise<Candle[]> {
     const { source, candles } = await this.marketService.getCandles(
       TIMEFRAME,
       WARMUP_BARS,
     );
     this.sourceLabel = source.label;
-    return candles.slice(0, -1);
+    return closedCandles(candles, TIMEFRAME);
   }
 
   private runStrategies(
@@ -144,8 +145,11 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
     bar: Candle,
     historical: boolean,
   ): void {
-    (['A', 'B'] as const).forEach((strategy) => {
-      const result = evaluateStrategy(strategy, candles);
+    // A–F 共用同一份指标序列，避免每个策略重复计算
+    const series = buildSeries(candles);
+    const index = candles.length - 1;
+    (['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((strategy) => {
+      const result = evaluateAt(strategy, candles, series, index);
       const signal = result ? this.makeSignal(strategy, bar, result, historical) : null;
 
       if (signal) {

@@ -74,7 +74,6 @@ export function TimeframeBar({
           </button>
         </div>
 
-        <span className="hint-text">滚轮缩放 · 拖拽平移 · 十字光标查看数值</span>
         <IndicatorSettings config={config} onChange={onConfigChange} />
       </div>
     </div>

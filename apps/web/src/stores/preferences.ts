@@ -5,7 +5,12 @@ import {
   normalizeIndicators,
   type IndicatorConfig,
 } from '@/features/market/lib/indicators';
+import {
+  DEFAULT_TIMEFRAME,
+  isTimeframe,
+} from '@/features/market/lib/timeframes';
 import { isView, type View } from '@/features/market/lib/views';
+import type { Timeframe } from '@/types/market';
 
 /** 视图 Tab 的记忆位置：刷新后回到上次停留的页面 */
 const VIEW_STORAGE_KEY = 'btc-smart-order:view';
@@ -16,6 +21,19 @@ const VIEW_SCHEMA = '2';
 const LEGACY_VIEWS: Record<string, View> = { D: 'C', E: 'D', F: 'E', G: 'F' };
 /** 指标（主图叠加 + 副图开关）的记忆位置 */
 const INDICATORS_STORAGE_KEY = 'btc-smart-order:indicators';
+/** 周期栏的记忆位置：刷新后回到上次选的周期 */
+const TIMEFRAME_STORAGE_KEY = 'btc-smart-order:timeframe';
+/** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
+const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
+  '1s': '1m',
+  '30s': '1m',
+  '45m': '30m',
+  '2h': '1h',
+  '3h': '4h',
+  '2d': '1d',
+  '15d': '1w',
+  '1Q': '1M',
+};
 
 function loadView(): View {
   try {
@@ -69,16 +87,46 @@ function saveIndicators(indicators: IndicatorConfig): void {
   }
 }
 
+function loadTimeframe(): Timeframe {
+  try {
+    const saved = window.localStorage.getItem(TIMEFRAME_STORAGE_KEY);
+    if (!saved) return DEFAULT_TIMEFRAME;
+
+    // 已下线的周期按近似周期回落，完全无法识别的残留值回到默认周期
+    const next: Timeframe = LEGACY_TIMEFRAMES[saved]
+      ? LEGACY_TIMEFRAMES[saved]
+      : isTimeframe(saved)
+        ? saved
+        : DEFAULT_TIMEFRAME;
+
+    if (next !== saved) window.localStorage.setItem(TIMEFRAME_STORAGE_KEY, next);
+    return next;
+  } catch {
+    return DEFAULT_TIMEFRAME;
+  }
+}
+
+function saveTimeframe(timeframe: Timeframe): void {
+  try {
+    window.localStorage.setItem(TIMEFRAME_STORAGE_KEY, timeframe);
+  } catch {
+    // 同上
+  }
+}
+
 interface PreferencesState {
   /** 默认深色盘面 + 绿涨红跌，浅色与红涨绿跌为开关 */
   theme: Theme;
   colorMode: ColorMode;
   indicators: IndicatorConfig;
+  /** 周期栏：默认 15 分，刷新后恢复上次选择 */
+  timeframe: Timeframe;
   /** 顶部视图 Tab：盘面或某个策略页 */
   view: View;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
   setIndicators: (indicators: IndicatorConfig) => void;
+  setTimeframe: (timeframe: Timeframe) => void;
   setView: (view: View) => void;
 }
 
@@ -86,12 +134,17 @@ export const usePreferences = create<PreferencesState>((set) => ({
   theme: 'dark',
   colorMode: 'green-up',
   indicators: loadIndicators(),
+  timeframe: loadTimeframe(),
   view: loadView(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
   setIndicators: (indicators) => {
     saveIndicators(indicators);
     set({ indicators });
+  },
+  setTimeframe: (timeframe) => {
+    saveTimeframe(timeframe);
+    set({ timeframe });
   },
   setView: (view) => {
     saveView(view);

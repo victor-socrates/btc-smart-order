@@ -1,6 +1,9 @@
 import type { StrategyId } from '@/types/signals';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 
+/** 技术项用法查表：A–F 之外的策略页（如自定义策略 K1）也在这里登记 */
+export type TechUsageKey = StrategyId | 'K1';
+
 /** 技术项的唯一标识，供 hover 解释卡片查表 */
 export type TechId =
   | 'kline'
@@ -38,7 +41,7 @@ export interface TechDoc {
   /** 当前实际参数值 */
   params: (config: IndicatorConfig) => string;
   /** 在该策略的开仓判断里承担什么角色 */
-  usage: Partial<Record<StrategyId, string>>;
+  usage: Partial<Record<TechUsageKey, string>>;
 }
 
 /**
@@ -52,7 +55,9 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     role: '展示开高低收与成交量，是所有策略判断的原始输入。',
     formula: '每根 15 分钟 K 线包含开盘、最高、最低、收盘与成交量；策略只用已收盘的那一根。',
     params: () => '15m · 1000 根',
-    usage: {},
+    usage: {
+      K1: '拐点只在已收盘的 15m K 线上判定；1h 确认同样只用收盘时间不晚于开仓那根 15m 的 1h，盘中数据一律不参与。',
+    },
   },
   ma: {
     name: 'MA · 简单移动平均线',
@@ -108,6 +113,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     usage: {
       A: 'K < 25 且 K 上穿 D 记低位金叉票；K > 75 且 K 下穿 D 记高位死叉票。',
       B: 'K < 55 且 K 上穿 D 记「回调到位」一票。',
+      K1: '双周期用法：15m K 上穿 / 下穿 D 定义拐点与方向（交易周期），1h KDJ 只做同向确认——口径 A 要求 15m 拐点与 1h 拐点落在同一小时，口径 B 放宽到两端收盘相差 ≤ 1 根 15m；两个口径都只用已收盘的 1h。J 拐头同向是硬性条件：15m 的 J 要由降转升才做多、由升转降才做空。策略为反手模式：没有止损止盈超时，出现反向共振就在同一根 15m 收盘价平旧仓并开反向仓。',
     },
   },
   rsi: {
@@ -294,7 +300,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
 };
 
 /** 查表：该技术项在这个策略里的用法，未建模时给出统一说明 */
-export function techUsage(id: TechId, strategy: StrategyId): string {
+export function techUsage(id: TechId, strategy: TechUsageKey): string {
   return (
     TECH_DOCS[id].usage[strategy] ??
     '该策略仅把它作为辅助参考，未单独建模，也没有独立的进出场条件。'

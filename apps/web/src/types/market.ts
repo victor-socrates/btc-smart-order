@@ -1,26 +1,18 @@
-/** AICoin 的 22 个周期档位（与 api 侧保持一致） */
+/** AICoin 的 14 个周期档位（与 api 侧保持一致） */
 export type Timeframe =
-  | '1s'
-  | '30s'
   | '1m'
   | '5m'
   | '10m'
   | '15m'
   | '30m'
-  | '45m'
   | '1h'
-  | '2h'
-  | '3h'
   | '4h'
   | '8h'
   | '12h'
   | '1d'
-  | '2d'
   | '3d'
   | '1w'
-  | '15d'
   | '1M'
-  | '1Q'
   | '1Y';
 
 /** 与 klinecharts 的 KLineData 结构对齐，timestamp 为毫秒 */
@@ -62,6 +54,13 @@ export interface CandlesResponse {
 export interface TickerResponse {
   source: MarketSource;
   ticker: Ticker;
+}
+
+export interface ClosedBarResponse {
+  source: MarketSource;
+  timeframe: Timeframe;
+  /** 最新一根已收盘 K 线，数据不足时为 null */
+  bar: Candle | null;
 }
 
 export type ConnState = 'connecting' | 'live' | 'reconnecting' | 'error';

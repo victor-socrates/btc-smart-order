@@ -7,6 +7,8 @@ import {
   dispose,
   init,
   registerIndicator,
+  type Axis,
+  type Bounding,
   type Chart,
   type Indicator,
   type IndicatorFigure,
@@ -36,9 +38,11 @@ export interface ChartMarker {
   /** 开仓依据（含当时数值），hover 卡片里逐条展示 */
   notes?: string[];
   /** 平仓原因 */
-  reason?: 'tp' | 'sl' | 'timeout';
+  reason?: 'tp' | 'sl' | 'timeout' | 'reverse';
   /** 该笔收益率（%） */
   pnlPct?: number;
+  /** 当前未平仓位：只画开仓标记与持有虚线，不画平仓方块 */
+  open?: boolean;
 }
 
 /** 智能撑压线：画在主图上的水平虚线，强度决定线与文字的透明度 */
@@ -55,13 +59,25 @@ interface Props {
   theme: Theme;
   colorMode: ColorMode;
   timeframe: Timeframe;
-  dataVersion: number;
+  dataVersion: number | string;
   /** 回测成交标记，只有策略页会传 */
   markers?: ChartMarker[];
   /** 标记主色（按策略区分），默认与策略 A 同色 */
   markerColor?: string;
   /** 主图撑压线，只有情绪页会传 */
   priceLines?: ChartPriceLine[];
+  /** 十字光标所在 K 线的开盘时间，用于和净值曲线做纵向联动 */
+  onCrosshair?: (ts: number | null) => void;
+  /** 逐笔净值（初始点 + 每次平仓一个点），画成 K 线下方的净值副图 */
+  equity?: { ts: number; balance: number }[];
+  /** 跟随容器高度铺满：主图与副图各占一半，不出现整页滚动（首页用） */
+  fitHeight?: boolean;
+  /** 滑到最左端时请求更早的历史 K 线（策略页分页） */
+  onLoadOlder?: () => void;
+  /** 是否正在加载更早的历史 K 线 */
+  loadingOlder?: boolean;
+  /** 是否还有更早的历史可加载 */
+  hasOlder?: boolean;
 }
 
 interface LegendItem {
@@ -144,8 +160,96 @@ const SUB_PANE_HEIGHTS: Record<(typeof SUB_PANES)[number], number> = {
   pane_td: 110,
 };
 
+/** KDJ / RSI 的 0–100 值域只留少量上下留白，参考线才落在 AiCoin 的位置上 */
+const SUB_PANE_GAPS: Partial<Record<(typeof SUB_PANES)[number], { top: number; bottom: number }>> = {
+  pane_rsi: { top: 0.05, bottom: 0.05 },
+  pane_kdj: { top: 0.05, bottom: 0.05 },
+};
+
 /** 首屏默认展示的 K 线根数：数据仍保留 1000 根，左侧可拖出更早的部分 */
 const DEFAULT_VISIBLE_BARS = 300;
+
+/** 净值副图：固定贴在所有副图最下方，与 K 线共用时间轴 */
+const EQUITY_PANE_ID = 'pane_equity';
+const EQUITY_PANE_HEIGHT = 110;
+const EQUITY_COLOR = '#7c8cff';
+
+/** 按指标配置列出会创建的副图，顺序与 applyIndicators 保持一致 */
+function enabledSubPanes(config: IndicatorConfig): (typeof SUB_PANES)[number][] {
+  return SUB_PANES.filter((paneId) => {
+    switch (paneId) {
+      case 'pane_rsi':
+        return config.rsi.enabled;
+      case 'pane_macd':
+        return config.macd.enabled;
+      case 'pane_kdj':
+        return config.kdj.enabled;
+      case 'pane_vol':
+        return config.volume.enabled;
+      case 'pane_mavol':
+        return config.mavol.enabled;
+      case 'pane_td':
+        return config.td.enabled;
+      default:
+        return false;
+    }
+  });
+}
+
+/**
+ * 容器总高度 = 主图 + 各副图 + 分隔线 + 时间轴。
+ * 首次渲染就按配置算出高度，避免图表在 0 高度容器里初始化（klinecharts 在
+ * 0 高度下会把副图压成 0 / minHeight，Canvas 缓冲区也会停在错误尺寸）。
+ */
+function computeShellHeight(config: IndicatorConfig, hasEquity: boolean): number {
+  const panes = enabledSubPanes(config);
+  let total = MAIN_PANE_HEIGHT + X_AXIS_HEIGHT + (panes.length + (hasEquity ? 1 : 0)) * PANE_SEPARATOR_HEIGHT;
+  panes.forEach((paneId) => {
+    total += SUB_PANE_HEIGHTS[paneId];
+  });
+  if (hasEquity) total += EQUITY_PANE_HEIGHT;
+  return total;
+}
+
+/**
+ * 净值序列按时间戳对齐到每根 K 线（阶梯式：只有成交那一根才跳变）。
+ * 指标模板的 calc 是全局注册的，只能通过这个模块级缓存读取当前策略的序列。
+ */
+let equityLookup: Map<number, number> | null = null;
+
+registerIndicator({
+  name: 'EQUITY',
+  shortName: '净值',
+  precision: 2,
+  figures: [{ key: 'equity', title: '净值: ', type: 'line' }],
+  calc: (dataList: { timestamp: number }[]) =>
+    dataList.map((item) => ({
+      equity: equityLookup?.get(item.timestamp) ?? null,
+    })),
+} as Parameters<typeof registerIndicator>[0]);
+
+/** 逐笔净值按时间摊到每根 K 线：两次成交之间保持水平，成交那根跳变 */
+function buildEquityLookup(
+  points: { ts: number; balance: number }[] | undefined,
+  candles: { timestamp: number }[],
+): Map<number, number> | null {
+  if (!points?.length || !candles.length) return null;
+  const sorted = [...points].sort((a, b) => a.ts - b.ts);
+  const firstTs = sorted[0].ts;
+  const lookup = new Map<number, number>();
+  let cursor = 0;
+  let current: number | null = null;
+  for (const candle of candles) {
+    // 早于净值序列起点的 K 线（包括回测区间之前的历史分页）不伪造净值
+    if (candle.timestamp < firstTs) continue;
+    while (cursor < sorted.length && sorted[cursor].ts <= candle.timestamp) {
+      current = sorted[cursor].balance;
+      cursor += 1;
+    }
+    if (current !== null) lookup.set(candle.timestamp, current);
+  }
+  return lookup.size ? lookup : null;
+}
 
 /**
  * TD 是自定义指标：klinecharts 要求先按名字注册模板，createIndicator 才找得到。
@@ -212,9 +316,24 @@ registerIndicator({
     });
   },
 });
+/**
+ * 纵轴守卫：klinecharts 的副图纵轴按可见数据自适应，RSI 只在 20–80 波动时
+ * 70 / 30 参考线和中性色带会被挤出画布。这里在副图里叠一个不可见的 0–100
+ * 常量指标，把 KDJ / RSI 的纵轴固定在 AiCoin 的 0–100 口径上。
+ */
+registerIndicator({
+  name: 'RANGE_GUARD',
+  shortName: 'RANGE_GUARD',
+  figures: [
+    { key: 'lower', type: 'line' },
+    { key: 'upper', type: 'line' },
+  ],
+  calc: (dataList) => dataList.map(() => ({ lower: 0, upper: 100 })),
+});
+
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-const REASON_TEXT = { tp: '止盈', sl: '止损', timeout: '超时' } as const;
+const REASON_TEXT = { tp: '止盈', sl: '止损', timeout: '超时', reverse: '反手' } as const;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -237,6 +356,123 @@ const barStyle = (upColor: string, downColor: string, noChangeColor: string) => 
   borderSize: 0,
   borderDashedValue: [],
 });
+
+/** AiCoin 的 KDJ 副图：高线 80、中线 50、低线 20，三条都画 */
+const KDJ_GUIDES = [80, 50, 20];
+/** AiCoin 的 RSI 副图：70 / 30 两条参考线，中间铺中性色带 */
+const RSI_GUIDES = [70, 30];
+const RSI_BAND: [number, number] = [30, 70];
+
+/** 参考线：1px 长虚线（10 实 10 空），比网格亮一点、比指标线淡，画在指标线之下 */
+function drawGuideLines(
+  ctx: CanvasRenderingContext2D,
+  bounding: Bounding,
+  yAxis: Axis,
+  values: number[],
+  palette: Palette,
+) {
+  ctx.save();
+  ctx.strokeStyle = palette.guide;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([10, 10]);
+  values.forEach((value) => {
+    // 副图画布的原点在 pane 顶部，convertToPixel 给的也是 pane 内坐标，
+    // 所以纵向范围就是 0–height（bounding.top 是图表绝对坐标，不能用）
+    const y = yAxis.convertToPixel(value);
+    if (!Number.isFinite(y) || y < 0 || y > bounding.height) return;
+    // 0.5 偏移让 1px 线落在像素中心，避免发虚
+    const py = Math.round(y) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(bounding.left, py);
+    ctx.lineTo(bounding.left + bounding.width, py);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+/** RSI 分档色带：中性区（30–70）整条铺一层暗紫，超出画布的部分自动裁掉 */
+function drawGuideBand(
+  ctx: CanvasRenderingContext2D,
+  bounding: Bounding,
+  yAxis: Axis,
+  [from, to]: [number, number],
+  color: string,
+) {
+  const top = yAxis.convertToPixel(to);
+  const bottom = yAxis.convertToPixel(from);
+  if (!Number.isFinite(top) || !Number.isFinite(bottom)) return;
+  const start = Math.max(0, Math.min(top, bottom));
+  const end = Math.min(bounding.height, Math.max(top, bottom));
+  if (end <= start) return;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.fillRect(bounding.left, start, bounding.width, end - start);
+  ctx.restore();
+}
+
+/** 在已有指标的副图里叠一个不可见的 0–100 常量指标，用来锁定纵向值域 */
+function createRangeGuard(chart: Chart, paneId: string) {
+  chart.createIndicator(
+    {
+      name: 'RANGE_GUARD',
+      precision: 2,
+      styles: {
+        lines: [
+          { ...lineStyle('transparent'), size: 0 },
+          { ...lineStyle('transparent'), size: 0 },
+        ],
+      },
+    },
+    true,
+    { id: paneId },
+  );
+}
+
+/**
+ * 副图参考线的右侧刻度标签：与 AiCoin 一致，用刻度灰小字（80.00 / 70.00）。
+ * 先把整条刻度底色铺一遍，压掉可能落在同一高度的自动刻度，再写参考线数值，
+ * 避免两段文字叠在一起出现残字。
+ */
+function drawGuideAxisTags(
+  ctx: CanvasRenderingContext2D,
+  chart: Chart,
+  width: number,
+  palette: Palette,
+) {
+  const axisWidth = chart.getSize('candle_pane', DomPosition.YAxis)?.width ?? 60;
+  const axisLeft = width - axisWidth;
+
+  ctx.save();
+  ctx.font = '12px -apple-system, "PingFang SC", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  [
+    { paneId: 'pane_kdj', values: KDJ_GUIDES },
+    { paneId: 'pane_rsi', values: RSI_GUIDES },
+  ].forEach(({ paneId, values }) => {
+    const dom = chart.getDom(paneId);
+    if (!dom) return;
+    const top = dom.offsetTop;
+    const bottom = top + dom.clientHeight;
+    values.forEach((value) => {
+      const coord = chart.convertToPixel(
+        { value },
+        { paneId, absolute: true },
+      ) as { y?: number } | null;
+      if (typeof coord?.y !== 'number') return;
+      if (coord.y < top + 7 || coord.y > bottom - 7) return;
+
+      ctx.fillStyle = palette.chartBg;
+      // 13px 底衬：正好盖住同高度的自动刻度字形，又不会啃到上下相邻的刻度
+      ctx.fillRect(axisLeft + 1, coord.y - 6.5, axisWidth - 2, 13);
+      ctx.fillStyle = palette.axisText;
+      ctx.fillText(value.toFixed(2), width - 6, coord.y);
+    });
+  });
+
+  ctx.restore();
+}
 
 function legendTime(timestamp: number): string {
   const date = new Date(timestamp);
@@ -375,10 +611,17 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
             lineStyle(palette.rsi[i % palette.rsi.length]),
           ),
         },
+        // 分档色带与 70 / 30 参考线画在指标线之前，不会盖住 RSI 本身
+        draw: ({ ctx, bounding, yAxis }) => {
+          drawGuideBand(ctx, bounding, yAxis, RSI_BAND, palette.guideBand);
+          drawGuideLines(ctx, bounding, yAxis, RSI_GUIDES, palette);
+          return false;
+        },
       },
       false,
       { id: 'pane_rsi', height: SUB_PANE_HEIGHTS.pane_rsi, minHeight: 56 },
     );
+    createRangeGuard(chart, 'pane_rsi');
   }
   if (config.macd.enabled) {
     chart.createIndicator(
@@ -408,10 +651,16 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
         styles: {
           lines: palette.kdj.map((color) => lineStyle(color)),
         },
+        // 80 / 50 / 20 三条横向参考线
+        draw: ({ ctx, bounding, yAxis }) => {
+          drawGuideLines(ctx, bounding, yAxis, KDJ_GUIDES, palette);
+          return false;
+        },
       },
       false,
       { id: 'pane_kdj', height: SUB_PANE_HEIGHTS.pane_kdj, minHeight: 56 },
     );
+    createRangeGuard(chart, 'pane_kdj');
   }
   if (config.volume.enabled) {
     chart.createIndicator(
@@ -526,14 +775,33 @@ export function ChartPanel({
   markers,
   markerColor = '#f0a020',
   priceLines,
+  onCrosshair,
+  equity,
+  fitHeight = false,
+  onLoadOlder,
+  loadingOlder = false,
+  hasOlder = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const markerCanvasRef = useRef<HTMLCanvasElement>(null);
   const chartRef = useRef<Chart | null>(null);
-  const appliedVersionRef = useRef(-1);
+  const appliedVersionRef = useRef<number | string | null>(null);
+  const appliedRangeRef = useRef<{
+    firstTs: number;
+    lastTs: number;
+    count: number;
+  } | null>(null);
   const barCountRef = useRef(0);
   const candlesRef = useRef(candles);
   candlesRef.current = candles;
+  const dataVersionRef = useRef<number | string>(dataVersion);
+  dataVersionRef.current = dataVersion;
+  const onLoadOlderRef = useRef(onLoadOlder);
+  onLoadOlderRef.current = onLoadOlder;
+  const loadingOlderRef = useRef(loadingOlder);
+  loadingOlderRef.current = loadingOlder;
+  const hasOlderRef = useRef(hasOlder);
+  hasOlderRef.current = hasOlder;
 
   const markersRef = useRef<ChartMarker[]>(markers ?? []);
   const markerColorRef = useRef(markerColor);
@@ -542,6 +810,12 @@ export function ChartPanel({
 
   const priceLinesRef = useRef<ChartPriceLine[]>(priceLines ?? []);
   priceLinesRef.current = priceLines ?? [];
+
+  // 十字光标回调存进 ref：父组件换函数不触发图表重建
+  const onCrosshairRef = useRef(onCrosshair);
+  onCrosshairRef.current = onCrosshair;
+  /** 上一次回传的时间戳：同一根 K 线上不重复通知，避免父组件每帧重渲染 */
+  const lastCrosshairTsRef = useRef<number | null>(null);
 
   const [paneTops, setPaneTops] = useState<Record<string, number>>({});
   const [axisTag, setAxisTag] = useState<AxisTagState | null>(null);
@@ -558,8 +832,13 @@ export function ChartPanel({
   const hideTimerRef = useRef(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  /** 图表容器总高度 = 400 主图 + 各副图 + 分隔线 + 时间轴 */
-  const [shellHeight, setShellHeight] = useState<number | null>(null);
+  /**
+   * 图表容器总高度 = 400 主图 + 各副图 + 分隔线 + 时间轴。
+   * 首帧就按配置与净值副图是否存在算出高度，保证 klinecharts 初始化时容器尺寸有效。
+   */
+  const [shellHeight, setShellHeight] = useState<number | null>(() =>
+    fitHeight ? null : computeShellHeight(config, Boolean(equity?.length)),
+  );
 
   const palette = useMemo(() => createPalette(theme, colorMode), [theme, colorMode]);
   const configKey = JSON.stringify(config);
@@ -570,6 +849,9 @@ export function ChartPanel({
   configRef.current = config;
   paletteRef.current = palette;
 
+  const fitHeightRef = useRef(fitHeight);
+  fitHeightRef.current = fitHeight;
+
   /**
    * 主图固定 400px，副图用各自固定高度；容器高度随副图数量变化。
    * klinecharts 的分配公式是「容器 - 时间轴 - 分隔线 - 副图高度」，所以把总高度精确补齐。
@@ -577,20 +859,112 @@ export function ChartPanel({
   const applyPaneHeights = useCallback(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const ids = SUB_PANES.filter((paneId) => chart.getDom(paneId));
+    const ids = [...SUB_PANES, EQUITY_PANE_ID].filter((paneId) =>
+      chart.getDom(paneId),
+    );
+
+    // 首页：主图与副图各占容器一半，副图之间按默认高度比例分配
+    if (fitHeightRef.current) {
+      const available = containerRef.current?.clientHeight ?? 0;
+      if (available > 0) {
+        const usable =
+          available - X_AXIS_HEIGHT - ids.length * PANE_SEPARATOR_HEIGHT;
+        const mainHeight = Math.max(160, Math.round(usable * 0.5));
+        const subTotal = Math.max(0, usable - mainHeight);
+        const weights = ids.map((paneId) =>
+          paneId === EQUITY_PANE_ID
+            ? 0.8
+            : SUB_PANE_HEIGHTS[paneId as (typeof SUB_PANES)[number]] / 100,
+        );
+        const weightSum = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+        chart.setPaneOptions({ id: 'candle_pane', height: mainHeight });
+        ids.forEach((paneId, index) => {
+          const height = Math.max(
+            40,
+            Math.round((subTotal * weights[index]) / weightSum),
+          );
+          chart.setPaneOptions({
+            id: paneId,
+            height,
+            minHeight: 40,
+            gap:
+              paneId === EQUITY_PANE_ID
+                ? undefined
+                : SUB_PANE_GAPS[paneId as (typeof SUB_PANES)[number]],
+          });
+        });
+        // 容器高度由 CSS 100% 决定，不再写死 shell 高度
+        setShellHeight(0);
+        return;
+      }
+    }
+
     let total =
       MAIN_PANE_HEIGHT +
       X_AXIS_HEIGHT +
       ids.length * PANE_SEPARATOR_HEIGHT;
 
     ids.forEach((paneId) => {
-      const height = SUB_PANE_HEIGHTS[paneId];
-      chart.setPaneOptions({ id: paneId, height, minHeight: 48 });
+      const height =
+        paneId === EQUITY_PANE_ID
+          ? EQUITY_PANE_HEIGHT
+          : SUB_PANE_HEIGHTS[paneId as (typeof SUB_PANES)[number]];
       total += height;
+    });
+
+    // 容器高度还没跟上目标高度时，先只更新壳高度；等 ResizeObserver 回调
+    // 在正确高度下再写 pane 高度，避免 klinecharts 用旧高度量出错误的主图高度
+    const containerHeight = containerRef.current?.clientHeight ?? 0;
+    if (containerHeight > 0 && Math.abs(containerHeight - total) > 0) {
+      setShellHeight(total);
+      return;
+    }
+
+    ids.forEach((paneId) => {
+      const height =
+        paneId === EQUITY_PANE_ID
+          ? EQUITY_PANE_HEIGHT
+          : SUB_PANE_HEIGHTS[paneId as (typeof SUB_PANES)[number]];
+      chart.setPaneOptions({
+        id: paneId,
+        height,
+        minHeight: 48,
+        gap: paneId === EQUITY_PANE_ID ? undefined : SUB_PANE_GAPS[paneId as (typeof SUB_PANES)[number]],
+      });
     });
 
     setShellHeight(total);
   }, []);
+
+  /**
+   * 重建净值副图：放在所有副图之后创建，才能保证它是最下面那张。
+   * 指标切换会把已有副图重排，所以每次指标重建后都要重新挂一次。
+   */
+  const mountEquityPane = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (chart.getDom(EQUITY_PANE_ID)) chart.removeIndicator(EQUITY_PANE_ID);
+    equityLookup = buildEquityLookup(equityRef.current, candlesRef.current);
+    // K 线还没到时也先把净值副图挂好，保证容器高度从首帧就包含它，不触发中途改高度
+    if (!equityLookup && !equityRef.current?.length) return;
+    chart.createIndicator('EQUITY', false, {
+      id: EQUITY_PANE_ID,
+      height: EQUITY_PANE_HEIGHT,
+      minHeight: 56,
+    });
+  }, []);
+
+  const equityRef = useRef(equity);
+  equityRef.current = equity;
+  /** 逐笔净值 → 每根 K 线一个值：两次成交之间保持水平，成交那根跳变 */
+  const equityMap = useMemo(
+    () => buildEquityLookup(equity, candles),
+    [candles, equity],
+  );
+
+  const equityKey = equity?.length
+    ? `${equity.length}:${equity[0].ts}:${equity[equity.length - 1].ts}`
+    : '';
 
   const fitBars = useCallback((count: number) => {
     const chart = chartRef.current;
@@ -610,7 +984,7 @@ export function ChartPanel({
     if (!chart) return;
 
     const tops: Record<string, number> = {};
-    ['candle_pane', ...SUB_PANES].forEach((paneId) => {
+    ['candle_pane', ...SUB_PANES, EQUITY_PANE_ID].forEach((paneId) => {
       const element = chart.getDom(paneId);
       tops[paneId] = element ? element.offsetTop : 0;
     });
@@ -682,6 +1056,9 @@ export function ChartPanel({
     if (!ctx) return;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+
+    // 副图参考线的右侧刻度标签：与成交标记无关，单独先画
+    drawGuideAxisTags(ctx, chart, width, paletteRef.current);
 
     const list = markersRef.current;
     const lines = priceLinesRef.current;
@@ -837,7 +1214,7 @@ export function ChartPanel({
         });
       }
 
-      if (showExit) {
+      if (showExit && !marker.open) {
         drawClose(exit.x, exitY, long);
         hitsRef.current.push({
           x: exit.x,
@@ -974,42 +1351,120 @@ export function ChartPanel({
     });
   }, [drawMarkers, refreshHover]);
 
-  // 初始化图表
+  /**
+   * 把数据应用到图表：整段替换（切周期 / 换策略 / 刷新）或左侧前插（历史分页）。
+   * 前插用 applyMoreData：klinecharts 会按右侧偏移保持当前可视的 K 线不变，
+   * 不会把用户正在看的历史位置弹回实时端。
+   */
+  const applyData = useCallback(
+    (nextCandles: Candle[], version: number | string) => {
+      const chart = chartRef.current;
+      if (!chart || !nextCandles.length) return;
+      const prev = appliedRangeRef.current;
+      const first = nextCandles[0];
+      const last = nextCandles[nextCandles.length - 1];
+      const isPrepend = Boolean(
+        prev &&
+          nextCandles.length > prev.count &&
+          first.timestamp < prev.firstTs &&
+          last.timestamp === prev.lastTs &&
+          nextCandles[nextCandles.length - prev.count]?.timestamp === prev.firstTs,
+      );
+
+      if (isPrepend && prev) {
+        const addedCount = nextCandles.length - prev.count;
+        chart.applyMoreData(nextCandles.slice(0, addedCount), true);
+        appliedVersionRef.current = version;
+        barCountRef.current = nextCandles.length;
+        appliedRangeRef.current = {
+          firstTs: first.timestamp,
+          lastTs: last.timestamp,
+          count: nextCandles.length,
+        };
+        mountEquityPane();
+        applyPaneHeights();
+        syncOverlay();
+        scheduleDraw();
+        return;
+      }
+
+      chart.applyNewData(nextCandles);
+      appliedVersionRef.current = version;
+      barCountRef.current = nextCandles.length;
+      appliedRangeRef.current = {
+        firstTs: first.timestamp,
+        lastTs: last.timestamp,
+        count: nextCandles.length,
+      };
+      // applyNewData 会重建副图，净值副图要跟着重新挂到最下面
+      mountEquityPane();
+      applyPaneHeights();
+      fitBars(nextCandles.length);
+      syncOverlay();
+      scheduleDraw();
+    },
+    [
+      mountEquityPane,
+      applyPaneHeights,
+      fitBars,
+      syncOverlay,
+      scheduleDraw,
+    ],
+  );
+  const applyDataRef = useRef(applyData);
+  applyDataRef.current = applyData;
+
+  /** 接近左端且还有更早数据时，通知父组件加载下一页历史 */
+  const maybeLoadOlder = useCallback(() => {
+    if (!onLoadOlderRef.current || loadingOlderRef.current || !hasOlderRef.current) {
+      return;
+    }
+    const chart = chartRef.current;
+    if (!chart) return;
+    const range = chart.getVisibleRange();
+    if (range.from <= 1) onLoadOlderRef.current();
+  }, []);
+
+  // 净值副图：数据变化（换策略 / 换变体 / 回测回来）时重建并补齐高度。
+  // 只认 equityKey，父组件每次渲染新建数组也不会反复重建指标。
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    mountEquityPane();
+    applyPaneHeights();
+    chart.resize();
+    syncOverlay();
+    setRevision((value) => value + 1);
+  }, [equityKey, mountEquityPane, applyPaneHeights, syncOverlay]);
+
+  // 初始化图表：容器尺寸为 0 时先不创建，等布局给出有效宽高后再初始化并补数据，
+  // 避免 klinecharts 在 0 高度下把副图压扁、Canvas 缓冲区停在错误尺寸。
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
 
-    const chart = init(element, {
-      locale: 'zh-CN',
-      timezone: 'Asia/Shanghai',
-      thousandsSeparator: '',
-      styles: createChartStyles(theme, colorMode),
-    });
-    if (!chart) return;
+    let disposed = false;
+    let chart: Chart | null = null;
 
-    chartRef.current = chart;
-    chart.setPriceVolumePrecision(1, 2);
-    applyIndicators(chart, configRef.current, paletteRef.current);
-    applyPaneHeights();
-
-    const onCrosshair = (param?: { kLineData?: unknown; dataIndex?: number }) => {
-      setHoverIndex(
+    const handleCrosshair = (param?: { kLineData?: unknown; dataIndex?: number }) => {
+      const index =
         param?.kLineData && typeof param.dataIndex === 'number'
           ? param.dataIndex
-          : null,
-      );
+          : null;
+      setHoverIndex(index);
+      const ts =
+        index === null ? null : (candlesRef.current[index]?.timestamp ?? null);
+      if (ts === lastCrosshairTsRef.current) return;
+      lastCrosshairTsRef.current = ts;
+      onCrosshairRef.current?.(ts);
     };
-    chart.subscribeAction(ActionType.OnCrosshairChange, onCrosshair);
 
     const reposition = () => {
       syncOverlay();
       // 可视区间变化后按新坐标重绘标记；hover 由 refreshHover 重新对位，不直接清空
       scheduleDraw();
+      maybeLoadOlder();
     };
-    chart.subscribeAction(ActionType.OnZoom, reposition);
-    chart.subscribeAction(ActionType.OnScroll, reposition);
-    chart.subscribeAction(ActionType.OnVisibleRangeChange, reposition);
-    chart.subscribeAction(ActionType.OnPaneDrag, reposition);
 
     /** hover 命中测试：热区由 drawMarkers 每次重绘时写入，监听挂在外壳上以便移入卡片时不断开 */
     const shell = shellRef.current ?? element;
@@ -1023,24 +1478,76 @@ export function ChartPanel({
     const onPointerLeave = () => {
       pointerRef.current = null;
       scheduleHide();
+      // 光标离开图表时清掉联动：否则净值曲线会一直停在最后一次的位置
+      if (lastCrosshairTsRef.current !== null) {
+        lastCrosshairTsRef.current = null;
+        onCrosshairRef.current?.(null);
+      }
     };
-    shell.addEventListener('mousemove', onPointerMove);
-    shell.addEventListener('mouseleave', onPointerLeave);
+
+    const createChart = () => {
+      if (disposed || chart) return;
+      if (element.clientWidth <= 0 || element.clientHeight <= 0) return;
+
+      const instance = init(element, {
+        locale: 'zh-CN',
+        timezone: 'Asia/Shanghai',
+        thousandsSeparator: '',
+        styles: createChartStyles(theme, colorMode),
+      });
+      if (!instance) return;
+
+      chart = instance;
+      chartRef.current = instance;
+      instance.setPriceVolumePrecision(1, 2);
+      applyIndicators(instance, configRef.current, paletteRef.current);
+      // 首屏可能已经有回测结果，直接带上净值副图
+      mountEquityPane();
+      applyPaneHeights();
+
+      instance.subscribeAction(ActionType.OnCrosshairChange, handleCrosshair);
+      instance.subscribeAction(ActionType.OnZoom, reposition);
+      instance.subscribeAction(ActionType.OnScroll, reposition);
+      instance.subscribeAction(ActionType.OnVisibleRangeChange, reposition);
+      instance.subscribeAction(ActionType.OnPaneDrag, reposition);
+
+      shell.addEventListener('mousemove', onPointerMove);
+      shell.addEventListener('mouseleave', onPointerLeave);
+
+      // 初始化前数据可能已经到位（或父组件已经更新过 dataVersion），这里补一次
+      const currentCandles = candlesRef.current;
+      if (currentCandles.length) {
+        applyDataRef.current(currentCandles, dataVersionRef.current);
+      }
+      syncOverlay();
+    };
 
     const observer = new ResizeObserver(() => {
+      if (!chart) {
+        createChart();
+        return;
+      }
+      // 先按当前配置补齐容器与 pane 高度，再让 klinecharts 重新测量宽高
+      applyPaneHeights();
       chart.resize();
       if (barCountRef.current) fitBars(barCountRef.current);
-      applyPaneHeights();
       syncOverlay();
       setRevision((value) => value + 1);
     });
     observer.observe(element);
-
+    createChart();
     syncOverlay();
 
     return () => {
+      disposed = true;
       observer.disconnect();
-      chart.unsubscribeAction(ActionType.OnCrosshairChange);
+      if (chart) {
+        chart.unsubscribeAction(ActionType.OnCrosshairChange);
+        chart.unsubscribeAction(ActionType.OnZoom);
+        chart.unsubscribeAction(ActionType.OnScroll);
+        chart.unsubscribeAction(ActionType.OnVisibleRangeChange);
+        chart.unsubscribeAction(ActionType.OnPaneDrag);
+      }
       shell.removeEventListener('mousemove', onPointerMove);
       shell.removeEventListener('mouseleave', onPointerLeave);
       if (drawFrameRef.current) cancelAnimationFrame(drawFrameRef.current);
@@ -1049,7 +1556,8 @@ export function ChartPanel({
       hideTimerRef.current = 0;
       dispose(element);
       chartRef.current = null;
-      appliedVersionRef.current = -1;
+      appliedVersionRef.current = null;
+      appliedRangeRef.current = null;
       barCountRef.current = 0;
     };
   }, []);
@@ -1059,7 +1567,9 @@ export function ChartPanel({
     const chart = chartRef.current;
     if (!chart) return;
     applyIndicators(chart, config, palette);
+    mountEquityPane();
     applyPaneHeights();
+    chart.resize();
     syncOverlay();
     setRevision((value) => value + 1);
   }, [configKey]);
@@ -1070,22 +1580,20 @@ export function ChartPanel({
     if (!chart) return;
     chart.setStyles(createChartStyles(theme, colorMode));
     applyIndicators(chart, configRef.current, palette);
+    mountEquityPane();
     applyPaneHeights();
+    chart.resize();
     setRevision((value) => value + 1);
   }, [paletteKey]);
 
-  // 全量数据（切周期 / 刷新）
+  // 全量数据（切周期 / 刷新 / 左侧分页前插）
   useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || !candles.length) return;
+    if (!candles.length) return;
     if (appliedVersionRef.current === dataVersion) return;
-    chart.applyNewData(candles);
-    appliedVersionRef.current = dataVersion;
-    barCountRef.current = candles.length;
-    fitBars(candles.length);
-    syncOverlay();
-    setRevision((value) => value + 1);
-  }, [dataVersion]);
+    const chart = chartRef.current;
+    if (!chart) return;
+    applyData(candles, dataVersion);
+  }, [dataVersion, candles, applyData]);
 
   // 增量更新最后一根未收盘 K 线
   useEffect(() => {
@@ -1094,7 +1602,9 @@ export function ChartPanel({
     if (appliedVersionRef.current !== dataVersion) return;
     chart.updateData(candles[candles.length - 1]);
     syncOverlay();
-  }, [candles, dataVersion]);
+    // 纵轴区间可能随新价变化，副图参考线标签要跟着重画
+    scheduleDraw();
+  }, [candles, dataVersion, scheduleDraw]);
 
   // 成交标记：缩放、滚动、换周期、换策略后按图表坐标重绘
   useEffect(() => {
@@ -1236,6 +1746,10 @@ export function ChartPanel({
     if (config.rsi.enabled) {
       pushSubPane('pane_rsi', 'RSI', palette.rsi, `RSI(${config.rsi.periods.join(',')})`, 2);
     }
+    // 净值副图：十字光标所在的这根 K 线对应多少净值，直接显示在图例里
+    if (equityMap) {
+      pushSubPane(EQUITY_PANE_ID, 'EQUITY', [EQUITY_COLOR], '净值', 2);
+    }
     if (config.macd.enabled) {
       pushSubPane(
         'pane_macd',
@@ -1317,6 +1831,10 @@ export function ChartPanel({
     >
       <div className="chart" ref={containerRef} />
       <canvas className="marker-layer" ref={markerCanvasRef} />
+
+      {loadingOlder ? (
+        <div className="chart-older-hint">正在加载更早 K 线…</div>
+      ) : null}
 
       {legendBlocks.map((block) => (
         <div className="legend" key={block.paneId} style={{ top: block.top + 4 }}>
@@ -1434,7 +1952,11 @@ export function ChartPanel({
                   : '平空'}
             </span>
             <span className="marker-tip-title">
-              {markerHover.kind === 'entry' ? '开仓依据' : '平仓结算'}
+              {markerHover.kind === 'entry'
+                ? markerHover.marker.open
+                  ? '开仓依据 · 持仓中'
+                  : '开仓依据'
+                : '平仓结算'}
             </span>
             <span
               className={`marker-tip-pnl ${markerHover.marker.pnl >= 0 ? 'up' : 'down'}`}
@@ -1451,11 +1973,19 @@ export function ChartPanel({
             <b>{legendTime(markerHover.marker.entryTs)}</b>
             <em>{fixed(markerHover.marker.entryPrice, 1)}</em>
           </div>
-          <div className="marker-tip-row">
-            <span>{markerHover.marker.side === 'long' ? '平多' : '平空'}</span>
-            <b>{legendTime(markerHover.marker.exitTs)}</b>
-            <em>{fixed(markerHover.marker.exitPrice, 1)}</em>
-          </div>
+          {markerHover.marker.open ? (
+            <div className="marker-tip-row">
+              <span>持仓中</span>
+              <b>{legendTime(markerHover.marker.exitTs)}</b>
+              <em>{fixed(markerHover.marker.exitPrice, 1)}</em>
+            </div>
+          ) : (
+            <div className="marker-tip-row">
+              <span>{markerHover.marker.side === 'long' ? '平多' : '平空'}</span>
+              <b>{legendTime(markerHover.marker.exitTs)}</b>
+              <em>{fixed(markerHover.marker.exitPrice, 1)}</em>
+            </div>
+          )}
           {markerHover.marker.reason ? (
             <div className="marker-tip-row">
               <span>平仓原因</span>

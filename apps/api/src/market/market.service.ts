@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { MARKET_PROVIDERS } from './providers';
-import { timeframeMs } from './timeframes';
+import { closedCandles, timeframeMs } from './timeframes';
 import type {
   Candle,
   MarketProvider,
@@ -38,6 +38,11 @@ export class MarketService {
     string,
     { at: number; candles: Candle[] }
   >();
+  /**
+   * 长历史缓存（只存已收盘 K 线）：下次请求只补最近一页并向前合并，
+   * 避免每根新 K 线收盘都把几万根历史整段重新翻页。
+   */
+  private readonly historyCache = new Map<string, Candle[]>();
   private tickerCache: { at: number; ticker: Ticker } | null = null;
 
   /** 按优先级探测可用的行情源，第一个能返回行情的源生效 */
@@ -124,23 +129,101 @@ export class MarketService {
   }
 
   /**
-   * 回溯取长历史：带时间锚点向前翻页，凑够 totalBars 根连续 K 线。
-   * 交易所单页上限只有 300 根（聚合周期还要再乘 ratio），一次请求拿不到 1000 根，
-   * 所以默认根数改成 1000 后必须由这里多页拼够；回测要几万根 15m 同样走这里。
-   * getCandles 命中 5 秒短缓存，getHistory 刻意不进缓存，避免长历史挤掉实时 K 线。
+   * 历史分页：取早于 before（毫秒，不含）的 limit 根连续 K 线。
+   * 交易所接口的 after 锚点本身是排他的，前端用当前最老一根的时间戳作为
+   * 下一页 before，天然不会和已有数据重复或跳空。
    */
-  async getHistory(
+  async getCandlesBefore(
     timeframe: Timeframe,
-    totalBars: number,
+    limit: number,
+    before: number,
   ): Promise<{ source: SourceInfo; candles: Candle[] }> {
     const { value, selection } = await this.withFallback((provider) =>
-      this.backfill(provider, timeframe, totalBars),
+      provider.fetchCandles(timeframe, limit, before),
     );
 
     return {
       source: this.toSourceInfo(selection.provider, selection.degraded),
       candles: value,
     };
+  }
+
+  /** 最新一根已收盘 K 线（剔除交易所返回的盘中 K 线），用于判断缓存是否过期 */
+  async getLatestClosedCandle(
+    timeframe: Timeframe,
+  ): Promise<{ source: SourceInfo; candle: Candle | null }> {
+    const { source, candles } = await this.getCandles(timeframe, 50);
+    const closed = closedCandles(candles, timeframe);
+    return { source, candle: closed[closed.length - 1] ?? null };
+  }
+
+  /**
+   * 回溯取长历史：带时间锚点向前翻页，凑够 totalBars 根连续 K 线。
+   * 交易所单页上限只有 300 根（聚合周期还要再乘 ratio），一次请求拿不到 1000 根，
+   * 所以默认根数改成 1000 后必须由这里多页拼够；回测要几万根 15m 同样走这里。
+   * 只返回已收盘 K 线；长历史单独缓存在 historyCache，避免挤掉实时 K 线短缓存。
+   */
+  async getHistory(
+    timeframe: Timeframe,
+    totalBars: number,
+  ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const target = Math.max(1, Math.ceil(totalBars));
+    const key = `${timeframe}:${target}`;
+    const { value, selection } = await this.withFallback((provider) =>
+      this.loadHistory(provider, timeframe, target, key),
+    );
+    this.rememberHistory(key, value);
+
+    return {
+      source: this.toSourceInfo(selection.provider, selection.degraded),
+      candles: value,
+    };
+  }
+
+  /**
+   * 先取最近一页已收盘 K 线：
+   * - 与缓存首尾相接时只把新收盘的几根并到缓存前面，几万根历史不用重新翻页；
+   * - 缓存缺失、出现断档或最近一页不够目标根数时，回退到完整翻页。
+   */
+  private async loadHistory(
+    provider: MarketProvider,
+    timeframe: Timeframe,
+    target: number,
+    key: string,
+  ): Promise<Candle[]> {
+    const span = timeframeMs(timeframe);
+    const recent = closedCandles(
+      await provider.fetchCandles(timeframe, HISTORY_PAGE),
+      timeframe,
+    );
+
+    if (recent.length >= target) return recent.slice(-target);
+
+    const cached = this.historyCache.get(key);
+    if (cached?.length && recent.length) {
+      const overlapStart = recent[0].timestamp;
+      const older = cached.filter((candle) => candle.timestamp < overlapStart);
+      const joined =
+        older.length > 0 &&
+        older[older.length - 1].timestamp + span === overlapStart;
+      if (joined) {
+        const merged = [...older, ...recent];
+        if (merged.length >= target) return merged.slice(-target);
+      }
+    }
+
+    const raw = await this.backfill(provider, timeframe, target + 1);
+    return closedCandles(raw, timeframe).slice(-target);
+  }
+
+  /** 历史缓存只保留最近几次不同目标根数的请求 */
+  private rememberHistory(key: string, candles: Candle[]): void {
+    this.historyCache.set(key, candles);
+    while (this.historyCache.size > 8) {
+      const oldest = this.historyCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.historyCache.delete(oldest);
+    }
   }
 
   /** 单页 300 根向前回溯，直到凑够 target 根或用尽交易所历史 */
@@ -191,6 +274,7 @@ export class MarketService {
       this.selection = null;
       this.tickerCache = null;
       this.candleCache.clear();
+      this.historyCache.clear();
 
       selection = await this.resolve(true);
       if (!selection.degraded.includes(failedLabel)) {

@@ -2,7 +2,16 @@ import type { IndicatorConfig } from './indicators';
 import type { TechId } from '@/features/signals/techInfo';
 
 /** 盘面与策略页的 Tab 定义，localStorage 恢复时也用它做校验 */
-export type View = 'chart' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sentiment';
+export type View =
+  | 'chart'
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'D'
+  | 'E'
+  | 'F'
+  | 'sentiment'
+  | 'K1';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -61,7 +70,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'C',
-    label: '策略 C · 趋势分类',
+    label: '策略 C · 均线同向突破',
     tech: [
       { label: 'MA(5,20)', id: 'ma', indicator: 'ma' },
       { label: 'EMA(12,26)', id: 'ema', indicator: 'ema' },
@@ -111,6 +120,14 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'S4 多空账户比极值' },
     ],
   },
+  {
+    id: 'K1',
+    label: '自定义 1 · KDJ 双周期共振',
+    tech: [
+      { label: 'KDJ(9,3,3) · 15m + 1h', id: 'kdj', indicator: 'kdj' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
@@ -122,7 +139,8 @@ export type ViewGroupId =
   | 'channel'
   | 'shape'
   | 'volume'
-  | 'sentiment';
+  | 'sentiment'
+  | 'custom';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -143,6 +161,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   { id: 'shape', label: '三、形态', views: ['D'] },
   { id: 'volume', label: '四、量价', views: ['F'] },
   { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
+  { id: 'custom', label: '六、自定义策略', views: ['K1'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

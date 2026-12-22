@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCandles, fetchMarketSource, fetchTicker } from '@/api/market';
 import { timeframeMs } from '@/features/market/lib/timeframes';
+import { usePreferences } from '@/stores/preferences';
 import type { Candle, ConnState, Timeframe, Ticker } from '@/types/market';
 
 export const BAR_COUNT = 1000;
@@ -12,7 +13,7 @@ interface StreamTrade {
   ts: number;
 }
 
-/** 月线 / 季线 / 年线按自然月切分，避免用固定毫秒桶导致最后一根无法更新 */
+/** 月线 / 年线按自然月切分，避免用固定毫秒桶导致最后一根无法更新 */
 function isSameCalendarBucket(
   timeframe: Timeframe,
   left: number,
@@ -22,14 +23,12 @@ function isSameCalendarBucket(
   const b = new Date(right);
   if (a.getFullYear() !== b.getFullYear()) return false;
   if (timeframe === '1Y') return true;
-  if (timeframe === '1Q') {
-    return Math.floor(a.getMonth() / 3) === Math.floor(b.getMonth() / 3);
-  }
   return a.getMonth() === b.getMonth();
 }
 
 export function useMarket() {
-  const [timeframe, setTimeframeState] = useState<Timeframe>('15m');
+  const timeframe = usePreferences((state) => state.timeframe);
+  const setStoredTimeframe = usePreferences((state) => state.setTimeframe);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
   const [connState, setConnState] = useState<ConnState>('connecting');
@@ -93,7 +92,7 @@ export function useMarket() {
         const last = prev[prev.length - 1];
         const next = prev.slice();
 
-        const calendar = current === '1M' || current === '1Q' || current === '1Y';
+        const calendar = current === '1M' || current === '1Y';
         const interval = timeframeMs(current);
         const bucket = Math.floor(trade.ts / interval) * interval;
         const sameBucket = calendar
@@ -169,12 +168,15 @@ export function useMarket() {
       detach();
     };
   }, []);
-  const setTimeframe = useCallback((next: Timeframe) => {
-    if (timeframeRef.current === next) return;
-    timeframeRef.current = next;
-    setCandles([]);
-    setTimeframeState(next);
-  }, []);
+  const setTimeframe = useCallback(
+    (next: Timeframe) => {
+      if (timeframeRef.current === next) return;
+      timeframeRef.current = next;
+      setCandles([]);
+      setStoredTimeframe(next);
+    },
+    [setStoredTimeframe],
+  );
 
   const reload = useCallback(() => {
     void candlesQuery.refetch();

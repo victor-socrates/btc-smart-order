@@ -1,26 +1,25 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
 import type { Candle } from '../market/types';
-import { PaperService } from './paper.service';
-import { buildSeries, evaluateAt } from './strategies';
-import type { PaperStats, Signal, StrategyId } from './types';
-
-export interface BacktestTrade {
-  id: string;
-  side: 'long' | 'short';
-  entryTs: number;
-  entryPrice: number;
-  exitTs: number;
-  exitPrice: number;
-  pnl: number;
-  reason: 'tp' | 'sl' | 'timeout';
-  barsHeld: number;
-}
+import {
+  MODE_META,
+  runSimulation,
+  type ExitMode,
+  type SimResult,
+  type SimSignal,
+} from '../backtest/engine';
+import {
+  buildRegimes,
+  MARKET_REGIME_OVERFIT_NOTE,
+  MARKET_REGIME_RULE,
+} from '../backtest/regime';
+import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
+import type { StrategyId } from './types';
 
 export interface BacktestStrategyResult {
-  stats: PaperStats;
-  balance: number;
-  trades: BacktestTrade[];
+  id: StrategyId;
+  /** 同一份逐根信号，按两种离场口径各回放一遍 */
+  modes: Record<ExitMode, SimResult>;
 }
 
 export interface BacktestResult {
@@ -30,7 +29,15 @@ export interface BacktestResult {
   bars: number;
   from: number;
   to: number;
+  /** 本次回测使用的最后一根已收盘 K 线时间（缓存按它失效） */
+  barTs: number;
   generatedAt: number;
+  /** 两种离场口径的名称与说明，前端 Tab 直接用 */
+  modes: Record<ExitMode, { label: string; note: string }>;
+  /** 成交明细「市场」列的判定口径说明 */
+  regimeNote: string;
+  /** 按市况挑策略的过拟合提示 */
+  regimeOverfitNote: string;
   strategies: Record<StrategyId, BacktestStrategyResult>;
 }
 
@@ -39,17 +46,44 @@ const BARS_PER_DAY = 96;
 const CACHE_TTL = 30 * 60_000;
 const MIN_INDEX = 60;
 
+const STRATEGIES = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+
 @Injectable()
 export class BacktestService {
   private readonly logger = new Logger(BacktestService.name);
-  private readonly cache = new Map<number, { at: number; result: BacktestResult }>();
+  private readonly cache = new Map<
+    number,
+    { at: number; barTs: number; result: BacktestResult }
+  >();
+  private readonly pending = new Map<string, Promise<BacktestResult>>();
 
   constructor(private readonly marketService: MarketService) {}
 
   async run(days: number): Promise<BacktestResult> {
+    // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
+    const { candle } = await this.marketService.getLatestClosedCandle('15m');
+    const latestBarTs = candle?.timestamp ?? 0;
     const cached = this.cache.get(days);
-    if (cached && Date.now() - cached.at < CACHE_TTL) return cached.result;
+    if (
+      cached &&
+      cached.barTs === latestBarTs &&
+      Date.now() - cached.at < CACHE_TTL
+    ) {
+      return cached.result;
+    }
 
+    const pendingKey = `${days}:${latestBarTs}`;
+    const inflight = this.pending.get(pendingKey);
+    if (inflight) return inflight;
+
+    const task = this.compute(days, latestBarTs).finally(() => {
+      this.pending.delete(pendingKey);
+    });
+    this.pending.set(pendingKey, task);
+    return task;
+  }
+
+  private async compute(days: number, latestBarTs: number): Promise<BacktestResult> {
     const started = Date.now();
     const { source, candles } = await this.marketService.getHistory(
       '15m',
@@ -61,13 +95,16 @@ export class BacktestService {
     }
 
     const result = this.simulate(days, source.label, candles);
-    this.cache.set(days, { at: Date.now(), result });
+    this.cache.set(days, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `回测完成：${days} 天 / ${candles.length} 根 / ` +
-        `A ${result.strategies.A.trades.length} 笔 / B ${result.strategies.B.trades.length} 笔 / ` +
-        `C ${result.strategies.C.trades.length} 笔 / D ${result.strategies.D.trades.length} 笔 / ` +
-        `E ${result.strategies.E.trades.length} 笔 / F ${result.strategies.F.trades.length} 笔，` +
-        `耗时 ${Date.now() - started} ms`,
+      `回测完成（多空双向 · 两口径）：${days} 天 / ${candles.length} 根 / ` +
+        STRATEGIES.map(
+          (id) =>
+            `${id} ATR ${result.strategies[id].modes.atr.trades.length} 笔 / 反手 ${
+              result.strategies[id].modes.reverse.trades.length
+            } 笔`,
+        ).join(' · ') +
+        `，耗时 ${Date.now() - started} ms`,
     );
     return result;
   }
@@ -78,51 +115,45 @@ export class BacktestService {
     candles: Candle[],
   ): BacktestResult {
     const series = buildSeries(candles);
+    const regimes = buildRegimes(candles, series.adx, series.atr);
     const strategies = {} as Record<StrategyId, BacktestStrategyResult>;
 
-    (['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((strategy) => {
-      const paper = new PaperService();
-
+    STRATEGIES.forEach((strategy) => {
+      const meta = STRATEGY_META.find((item) => item.id === strategy)!;
+      // 每根 K 线最多一个信号，多空双向都保留
+      const signals: (SimSignal | null)[] = new Array(candles.length).fill(null);
       for (let i = MIN_INDEX; i < candles.length; i += 1) {
-        const bar = candles[i];
+        // 市况闸门：与策略适用市况不匹配时，当根信号直接作废（只用当时及之前的数据）
+        const regime = regimes[i]?.label;
+        if (!regime) continue;
+        if (meta.regime !== 'both' && meta.regime !== regime) continue;
         const output = evaluateAt(strategy, candles, series, i);
-        // 只回放做多信号：统计与图上的标记保持同一口径
-        const signal: Signal | null =
-          output && output.side === 'long'
-            ? {
-              id: `bt-${strategy}-${bar.timestamp}`,
-              strategy,
-              side: output.side,
-              barTs: bar.timestamp,
-              price: bar.close,
-              score: output.score,
-              total: output.total,
-              hits: output.hits,
-              atr: output.atr,
-              stopLoss: output.stopLoss,
-              takeProfit: output.takeProfit,
-              createdAt: Date.now(),
-              historical: true,
-            }
-          : null;
-        paper.onBar(strategy, bar, signal);
+        if (!output) continue;
+        signals[i] = {
+          side: output.side,
+          stopLoss: output.stopLoss,
+          takeProfit: output.takeProfit,
+          notes: output.hits.map((hit) => hit.label),
+        };
       }
 
-      const state = paper.getState(strategy);
+      const run = (mode: ExitMode) =>
+        runSimulation({
+          idPrefix: `bt-${strategy}-${mode}`,
+          candles,
+          startIndex: MIN_INDEX,
+          mode,
+          regimes,
+          atr: series.atr,
+          maxBars: meta.risk.maxBars,
+          stopAtr: meta.risk.stopAtr,
+          takeAtr: meta.risk.takeAtr,
+          signalAt: (index) => signals[index],
+        });
+
       strategies[strategy] = {
-        stats: state.stats,
-        balance: state.balance,
-        trades: state.trades.map((trade) => ({
-          id: trade.id,
-          side: trade.side,
-          entryTs: trade.entryTs,
-          entryPrice: trade.entryPrice,
-          exitTs: trade.exitTs,
-          exitPrice: trade.exitPrice,
-          pnl: trade.pnl,
-          reason: trade.reason,
-          barsHeld: trade.barsHeld,
-        })),
+        id: strategy,
+        modes: { atr: run('atr'), reverse: run('reverse') },
       };
     });
 
@@ -133,7 +164,11 @@ export class BacktestService {
       bars: candles.length,
       from: candles[0].timestamp,
       to: candles[candles.length - 1].timestamp,
+      barTs: candles[candles.length - 1].timestamp,
       generatedAt: Date.now(),
+      modes: MODE_META,
+      regimeNote: MARKET_REGIME_RULE,
+      regimeOverfitNote: MARKET_REGIME_OVERFIT_NOTE,
       strategies,
     };
   }

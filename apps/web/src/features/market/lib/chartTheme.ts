@@ -27,6 +27,10 @@ export interface Palette {
   down: string;
   upVol: string;
   downVol: string;
+  /** 副图参考线（KDJ 80/50/20、RSI 70/30）的虚线颜色 */
+  guide: string;
+  /** RSI 中性区分档色带 */
+  guideBand: string;
   ema: string[];
   ma: string[];
   boll: string[];
@@ -65,6 +69,9 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
     down,
     upVol: volUp,
     downVol: volDown,
+    // 参考线取 AiCoin 的灰白虚线（深色盘面上约 #565656），色带是 30–70 的暗紫
+    guide: light ? 'rgba(18, 24, 34, 0.22)' : 'rgba(255, 255, 255, 0.30)',
+    guideBand: light ? 'rgba(139, 0, 139, 0.10)' : 'rgba(139, 0, 139, 0.27)',
     ema: INDICATOR_COLORS.ema,
     ma: light
       ? ['#555b66', '#c9a227', '#28afe3', '#2abb93']

@@ -8,7 +8,7 @@ import type { IndicatorConfig } from './indicators';
  * 只列图表画得出来的：CCI、ADX、BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
  * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
  */
-const PRESETS: Record<StrategyId, Partial<IndicatorConfig>> = {
+const PRESETS: Record<StrategyId | 'K1', Partial<IndicatorConfig>> = {
   // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5
   A: {
     boll: { enabled: true, period: 20, mult: 2 },
@@ -41,6 +41,10 @@ const PRESETS: Record<StrategyId, Partial<IndicatorConfig>> = {
   F: {
     volume: { enabled: true, maPeriods: [20] },
   },
+  // K1：自定义 KDJ 双周期共振，只开 KDJ(9,3,3)
+  K1: {
+    kdj: { enabled: true, n: 9, k: 3, d: 3 },
+  },
 };
 
 /** 全部关闭的基底，保证策略页只出现该策略用到的指标 */
@@ -60,6 +64,6 @@ const ALL_OFF: IndicatorConfig = {
  * 策略页的图表指标配置：纯展示层，不写入 preferences / localStorage，
  * 切回盘面时直接丢弃，首页仍用用户自己的选择。
  */
-export function strategyIndicators(strategy: StrategyId): IndicatorConfig {
+export function strategyIndicators(strategy: StrategyId | 'K1'): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

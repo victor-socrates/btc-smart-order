@@ -9,7 +9,9 @@ import { Observable, interval, map, merge } from 'rxjs';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   candlesQuerySchema,
+  closedBarQuerySchema,
   type CandlesQuery,
+  type ClosedBarQuery,
 } from './dto/market-query.schema';
 import { MarketStreamService } from './market-stream.service';
 import { MarketService } from './market.service';
@@ -35,11 +37,25 @@ export class MarketController {
   async getCandles(
     @Query(new ZodValidationPipe(candlesQuerySchema)) query: CandlesQuery,
   ) {
-    const { source, candles } = await this.marketService.getCandles(
-      query.timeframe,
-      query.limit,
-    );
+    const { source, candles } = query.before
+      ? await this.marketService.getCandlesBefore(
+          query.timeframe,
+          query.limit,
+          query.before,
+        )
+      : await this.marketService.getCandles(query.timeframe, query.limit);
     return { source, timeframe: query.timeframe, candles };
+  }
+
+  /** 最新一根已收盘 K 线：策略页据此判断回测/信号缓存是否已经落后 */
+  @Get('closed-bar')
+  async getClosedBar(
+    @Query(new ZodValidationPipe(closedBarQuerySchema)) query: ClosedBarQuery,
+  ) {
+    const { source, candle } = await this.marketService.getLatestClosedCandle(
+      query.timeframe,
+    );
+    return { source, timeframe: query.timeframe, bar: candle };
   }
 
   /** 24h 行情快照（SSE 断开时的兜底轮询） */

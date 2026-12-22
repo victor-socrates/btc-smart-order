@@ -1,4 +1,5 @@
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
+import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePreferences } from '@/stores/preferences';
@@ -10,10 +11,12 @@ import { IndicatorBar } from './components/IndicatorBar';
 import { TimeframeBar } from './components/TimeframeBar';
 import { TopBar } from './components/TopBar';
 import { useMarket } from './hooks/useMarket';
+import { usePulse } from './hooks/usePulse';
 import { VIEW_GROUPS, VIEW_TABS, groupOfView, type View } from './lib/views';
 
 export function MarketView() {
   const market = useMarket();
+  const pulse = usePulse();
   const theme = usePreferences((state) => state.theme);
   const colorMode = usePreferences((state) => state.colorMode);
   const indicators = usePreferences((state) => state.indicators);
@@ -62,6 +65,7 @@ export function MarketView() {
         connState={market.connState}
         sourceLabel={market.source?.label ?? '连接中'}
         fallbackNote={market.fallbackNote}
+        pulse={pulse.data ?? null}
       />
 
       <TimeframeBar
@@ -126,7 +130,7 @@ export function MarketView() {
         </nav>
       ) : null}
 
-      <main className={`chart-area ${view === 'chart' ? '' : 'scroll'}`}>
+      <main className={`chart-area ${view === 'chart' ? 'fit' : 'scroll'}`}>
         {view === 'chart' ? (
           <ErrorBoundary
             resetKey={`chart-${market.timeframe}`}
@@ -141,6 +145,7 @@ export function MarketView() {
                   colorMode={colorMode}
                   timeframe={market.timeframe}
                   dataVersion={market.dataVersion}
+                  fitHeight
                 />
 
                 {showLoadingCover ? (
@@ -161,6 +166,18 @@ export function MarketView() {
         ) : view === 'sentiment' ? (
           <ErrorBoundary resetKey="sentiment" title="情绪视图渲染失败">
             <SentimentView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+            />
+          </ErrorBoundary>
+        ) : view === 'K1' ? (
+          <ErrorBoundary resetKey="K1" title="自定义策略视图渲染失败">
+            <KdjResonanceView
               candles={market.candles}
               dataVersion={market.dataVersion}
               timeframe={market.timeframe}

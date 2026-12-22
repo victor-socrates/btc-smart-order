@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { fixed } from '@/features/market/lib/format';
-import type { SentimentEquityPoint } from '@/types/sentiment';
 
 interface Props {
-  points: SentimentEquityPoint[];
+  /** 逐笔净值序列（初始点 + 每次平仓一个点，可能含末尾浮动持仓点） */
+  points: { ts: number; balance: number }[];
 }
 
 const WIDTH = 640;
@@ -21,10 +21,10 @@ function dayLabel(ts: number): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
-function momentLabel(ts: number): string {
+/** 本地自然日的零点时间戳 */
+function dayStart(ts: number): number {
   const date = new Date(ts);
-  if (!Number.isFinite(date.getTime())) return '--';
-  return `${dayLabel(ts)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
 /**
@@ -43,40 +43,73 @@ function tickLabel(ts: number, prevTs: number | null): string {
     : `${date.getFullYear()}-${monthDay}`;
 }
 
-export function EquityChart({ points }: Props) {
+/**
+ * 逐笔净值按日收盘归并：同一天只保留最后一个点（当天收盘时的净资金），
+ * 没有成交的日子沿用前一天余额，形成连续的按日净资金序列；只使用已发生的点。
+ */
+function toDailyEquity(points: { ts: number; balance: number }[]) {
+  if (!points.length) return [];
+  const sorted = [...points].sort((a, b) => a.ts - b.ts);
+  const byDay = new Map<number, number>();
+  sorted.forEach((point) => {
+    const key = dayStart(point.ts);
+    byDay.set(key, point.balance);
+  });
+  const days = [...byDay.keys()].sort((a, b) => a - b);
+  const result: { ts: number; balance: number }[] = [];
+  let current = byDay.get(days[0]) ?? START_BALANCE;
+  let cursor = new Date(days[0]);
+  const lastDay = days[days.length - 1];
+  while (true) {
+    const ts = new Date(
+      cursor.getFullYear(),
+      cursor.getMonth(),
+      cursor.getDate(),
+    ).getTime();
+    if (byDay.has(ts)) current = byDay.get(ts)!;
+    result.push({ ts, balance: current });
+    if (ts >= lastDay) break;
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1);
+  }
+  return result;
+}
+
+/** 三处策略页共用的按日净资金走势图：横轴按日、5 个刻度带年份、hover 吸附显示日期与净资金 */
+export function DailyEquityChart({ points }: Props) {
+  const daily = useMemo(() => toDailyEquity(points), [points]);
   const [hover, setHover] = useState<{ index: number; x: number } | null>(null);
 
-  if (points.length < 2) {
-    return <p className="empty-hint">没有成交，净值曲线保持初始 10000。</p>;
+  if (daily.length < 2) {
+    return <p className="empty-hint">没有成交，净资金保持初始 10000。</p>;
   }
 
-  const values = points.map((point) => point.balance);
+  const values = daily.map((point) => point.balance);
   const min = Math.min(...values, START_BALANCE);
   const max = Math.max(...values, START_BALANCE);
   const span = max - min || 1;
-  const stepX = (WIDTH - PAD * 2) / (points.length - 1);
+  const stepX = (WIDTH - PAD * 2) / (daily.length - 1);
   const toX = (index: number) => PAD + index * stepX;
   const toY = (value: number) =>
     HEIGHT - PAD - ((value - min) / span) * (HEIGHT - PAD * 2);
 
-  const line = points
+  const line = daily
     .map(
       (point, index) =>
         `${index === 0 ? 'M' : 'L'}${toX(index).toFixed(1)},${toY(point.balance).toFixed(1)}`,
     )
     .join(' ');
-  const area = `${line} L${toX(points.length - 1).toFixed(1)},${HEIGHT - PAD} L${PAD},${HEIGHT - PAD} Z`;
+  const area = `${line} L${toX(daily.length - 1).toFixed(1)},${HEIGHT - PAD} L${PAD},${HEIGHT - PAD} Z`;
 
-  const last = points[points.length - 1].balance;
+  const last = daily[daily.length - 1].balance;
   const rising = last >= START_BALANCE;
   const color = rising ? '#26a380' : '#cf3e3e';
   const baseline = toY(START_BALANCE);
 
   const ticks = Array.from({ length: TICK_COUNT }, (_, position) =>
-    Math.round((position * (points.length - 1)) / (TICK_COUNT - 1)),
+    Math.round((position * (daily.length - 1)) / (TICK_COUNT - 1)),
   ).filter((index, position, list) => list.indexOf(index) === position);
 
-  const hovered = hover ? points[hover.index] : null;
+  const hovered = hover ? daily[hover.index] : null;
   const hoveredY = hovered ? toY(hovered.balance) : 0;
   const hoveredX = hover ? toX(hover.index) : 0;
   // 点位靠上时把卡片放到点下方，避免压住曲线
@@ -86,14 +119,14 @@ export function EquityChart({ points }: Props) {
     <div className="equity-chart">
       <div className="equity-meta">
         <span>
-          净值 <b style={{ color }}>{fixed(last, 2)}</b> USDT
+          净资金 <b style={{ color }}>{fixed(last, 2)}</b> USDT
         </span>
         <span>初始 {START_BALANCE}</span>
         <span>
           区间 {fixed(min, 0)} – {fixed(max, 0)}
         </span>
         <span>
-          {dayLabel(points[0].ts)} → {dayLabel(points[points.length - 1].ts)}
+          {dayLabel(daily[0].ts)} → {dayLabel(daily[daily.length - 1].ts)}（按日收盘）
         </span>
       </div>
 
@@ -102,13 +135,10 @@ export function EquityChart({ points }: Props) {
         onMouseMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           if (!rect.width) return;
-          // 鼠标位置换算到 SVG 坐标，再吸附到最近的净值点
+          // 鼠标位置换算到 SVG 坐标，再吸附到最近的按日净值点
           const svgX = ((event.clientX - rect.left) / rect.width) * WIDTH;
           const raw = (svgX - PAD) / stepX;
-          const index = Math.max(
-            0,
-            Math.min(points.length - 1, Math.round(raw)),
-          );
+          const index = Math.max(0, Math.min(daily.length - 1, Math.round(raw)));
           setHover({ index, x: event.clientX - rect.left });
         }}
         onMouseLeave={() => setHover(null)}
@@ -117,7 +147,7 @@ export function EquityChart({ points }: Props) {
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           preserveAspectRatio="none"
           role="img"
-          aria-label="回测净值曲线"
+          aria-label="按日净资金走势"
         >
           <line
             x1={PAD}
@@ -152,10 +182,8 @@ export function EquityChart({ points }: Props) {
                 transform: tipAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
               }}
             >
-              <span>{momentLabel(hovered.ts)}</span>
-              <b style={{ color }}>
-                {fixed(hovered.balance, 2)} USDT
-              </b>
+              <span>{dayLabel(hovered.ts)}</span>
+              <b style={{ color }}>{fixed(hovered.balance, 2)} USDT</b>
             </div>
           </>
         ) : null}
@@ -176,7 +204,7 @@ export function EquityChart({ points }: Props) {
                     : 'translateX(-50%)',
             }}
           >
-            {tickLabel(points[index].ts, index === 0 ? null : points[ticks[position - 1]].ts)}
+            {tickLabel(daily[index].ts, index === 0 ? null : daily[ticks[position - 1]].ts)}
           </span>
         ))}
       </div>

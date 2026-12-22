@@ -5,20 +5,29 @@ import {
   type ChartMarker,
   type ChartPriceLine,
 } from '@/features/market/components/ChartPanel';
+import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
+import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
-import { fixed, fixedSigned } from '@/features/market/lib/format';
+import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
+import {
+  ExitModeTabs,
+  REGIME_LABEL,
+  StatsCards,
+  StatusPanel,
+  TradeCount,
+  TradeTable,
+  dayOf,
+} from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
+import type { ExitMode, SimResult } from '@/types/backtest';
 import type {
   ComboCandidate,
   ComboResult,
-  ComboSegmentStats,
-  PaperStats,
   SentimentStrategyId,
-  SentimentTrade,
   SentimentVariant,
 } from '@/types/sentiment';
-import { EquityChart } from './components/EquityChart';
 import { useLevels, useSentimentBacktest } from './hooks/useSentiment';
 
 interface Props {
@@ -36,8 +45,6 @@ const BAR_COUNT = 1000;
 /** 主图最多画 6 条最强撑压线，完整清单在下方列表里 */
 const MAX_CHART_LEVELS = 6;
 
-const SIDE_LABEL = { long: '多', short: '空' } as const;
-const REASON_LABEL = { tp: '止盈', sl: '止损', timeout: '超时' } as const;
 const SOURCE_LABEL = {
   volume: '成交密集',
   swing: '摆动点',
@@ -62,6 +69,14 @@ const STRATEGY_COLOR: Record<StrategyTab, string> = {
   S4: '#26a380',
   COMBO: '#ded645',
 };
+/** 综合策略本身不再额外加闸门：S1/S3/S4 只在震荡市发声、S2 只在趋势市发声 */
+const STRATEGY_REGIME: Record<StrategyTab, 'range' | 'trend' | 'both'> = {
+  S1: 'range',
+  S2: 'trend',
+  S3: 'range',
+  S4: 'range',
+  COMBO: 'both',
+};
 
 /** 综合策略的规则说明：与后端 COMBO_RULES、投票有效期常量逐条对应 */
 const COMBO_RULES = [
@@ -70,86 +85,58 @@ const COMBO_RULES = [
   'S3：资金费率事件触发的方向在之后 32 根（8 小时）内保持有效',
   'S4：多空比事件触发的方向在之后 96 根（1 天）内保持有效',
   '候选规则：2/3/4-of-4 多数票、两组带权投票（S1×2、S3&S4×2）、6 组 AND 两两组合、6 组 OR 两两组合，共 17 种',
-  '前 70% 数据用于挑选规则，后 30% 用于验证；训练段不足 30 笔的候选不参与排名',
+  '综合策略本身不再额外加市况闸门：S1/S3/S4 只在震荡市发声、S2 只在趋势市发声，组合投票天然继承了子信号的闸门',
+  '全周期单段连续回测（不做训练/验证切分），每笔只用当时及之前已收盘的数据；不足 30 笔的候选不参与排名',
 ];
 
-const COMBO_EXITS = [
+const COMBO_ATR_EXITS = [
   '止损：入场收盘价 ∓ 1.5×ATR(14)',
   '止盈：入场收盘价 ± 3×ATR(14)',
   '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
   '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
 ];
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
-function formatTime(ts: number): string {
-  const date = new Date(ts);
-  if (!Number.isFinite(date.getTime())) return '--';
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
-
-function dayOf(ts: number | null): string {
-  if (ts === null) return '--';
-  const date = new Date(ts);
-  if (!Number.isFinite(date.getTime())) return '--';
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** 指标对比：每个口径一列，加过滤前/后并排，表格样式沿用成交明细那套 */
-const COMPARE_ROWS: {
-  label: string;
-  value: (variant: SentimentVariant) => string;
-  tone?: (variant: SentimentVariant) => 'up' | 'down' | '';
-}[] = [
-  { label: '成交笔数', value: (variant) => `${variant.stats.count}` },
-  { label: '胜率', value: (variant) => `${fixed(variant.stats.winRate, 1)}%` },
-  { label: '盈亏比', value: (variant) => fixed(variant.stats.profitFactor, 2) },
-  {
-    label: '累计盈亏',
-    value: (variant) => fixedSigned(variant.stats.netPnl, 2),
-    tone: (variant) => (variant.stats.netPnl >= 0 ? 'up' : 'down'),
-  },
-  {
-    label: '每笔期望',
-    value: (variant) => fixedSigned(variant.stats.expectancy, 2),
-    tone: (variant) => (variant.stats.expectancy >= 0 ? 'up' : 'down'),
-  },
-  {
-    label: '最大回撤',
-    value: (variant) => `${fixed(variant.stats.maxDrawdown, 2)}%`,
-  },
-  { label: '最大连亏', value: (variant) => `${variant.stats.maxConsecutiveLosses}` },
-  {
-    label: '期末净值',
-    value: (variant) => fixed(variant.balance, 2),
-    tone: (variant) => (variant.balance >= 10_000 ? 'up' : 'down'),
-  },
+const COMBO_REVERSE_EXITS = [
+  '没有止损、没有止盈、没有超时',
+  '反向信号即当根收盘价平旧仓并立刻反向开仓，手续费按「平 + 开」两笔各收一次',
+  '仓位按当时净值的 1 倍名义，数据末尾未平仓位计浮动，不计入已平仓统计',
 ];
 
-function VariantCompare({ variants }: { variants: SentimentVariant[] }) {
+function StatsTable({
+  rows,
+  columns,
+}: {
+  rows: {
+    label: string;
+    values: { key: string; value: string; tone?: 'up' | 'down' }[];
+  }[];
+  columns: { key: string; title: string; note?: string }[];
+}) {
   return (
     <table className="trades-table">
       <thead>
         <tr>
           <th>指标</th>
-          {variants.map((variant) => (
-            <th key={variant.key}>
-              {variant.label}
-              <br />
-              {variant.note}
+          {columns.map((column) => (
+            <th key={column.key}>
+              {column.title}
+              {column.note ? (
+                <>
+                  <br />
+                  {column.note}
+                </>
+              ) : null}
             </th>
           ))}
         </tr>
       </thead>
       <tbody>
-        {COMPARE_ROWS.map((row) => (
+        {rows.map((row) => (
           <tr key={row.label}>
             <th scope="row">{row.label}</th>
-            {variants.map((variant) => (
-              <td key={variant.key} className={row.tone?.(variant) ?? ''}>
-                {row.value(variant)}
+            {row.values.map((item) => (
+              <td key={item.key} className={item.tone ?? ''}>
+                {item.value}
               </td>
             ))}
           </tr>
@@ -159,216 +146,175 @@ function VariantCompare({ variants }: { variants: SentimentVariant[] }) {
   );
 }
 
-function StatsCards({
-  stats,
-  balance,
+/** 口径对比：S1/S2 并排「加过滤前 / 加过滤后」，跟随当前离场口径 */
+function VariantCompare({
+  variants,
+  mode,
+  from,
+  to,
 }: {
-  stats: PaperStats;
-  balance: number;
+  variants: SentimentVariant[];
+  mode: ExitMode;
+  from: number | null;
+  to: number | null;
 }) {
-  const startBalance = 10_000;
-  const totalPct = ((balance - startBalance) / startBalance) * 100;
-  const items = [
-    { label: '回测净值', value: fixed(balance, 2), hint: `初始 ${startBalance}` },
+  const rows = [
     {
-      label: '累计盈亏',
-      value: fixedSigned(stats.netPnl, 2),
-      hint: `${fixedSigned(totalPct, 2)}%`,
-      tone: stats.netPnl >= 0 ? 'up' : 'down',
+      label: '成交笔数',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: `${variant.modes[mode].stats.count}`,
+      })),
     },
     {
       label: '胜率',
-      value: `${fixed(stats.winRate, 1)}%`,
-      hint: `${stats.wins} 胜 / ${stats.losses} 负`,
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: `${fixed(variant.modes[mode].stats.winRate, 1)}%`,
+      })),
     },
-    { label: '盈亏比', value: fixed(stats.profitFactor, 2), hint: '总盈利 / 总亏损' },
-    { label: '每笔期望', value: fixed(stats.expectancy, 2), hint: 'USDT / 笔' },
-    { label: '最大回撤', value: `${fixed(stats.maxDrawdown, 2)}%`, hint: '按净值峰谷' },
-    { label: '最大连亏', value: `${stats.maxConsecutiveLosses}`, hint: '笔' },
-    { label: '成交笔数', value: `${stats.count}`, hint: '含未平仓' },
-  ];
-
-  return (
-    <section className="stats-grid">
-      {items.map((item) => (
-        <div className="stat-card" key={item.label}>
-          <span className="stat-card-label">{item.label}</span>
-          <span className={`stat-card-value ${item.tone ?? ''}`}>{item.value}</span>
-          <span className="stat-card-hint">{item.hint}</span>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function TradeRows({ trades }: { trades: SentimentTrade[] }) {
-  return (
-    <table className="trades-table">
-      <thead>
-        <tr>
-          <th>开仓</th>
-          <th>平仓</th>
-          <th>方向</th>
-          <th>入场</th>
-          <th>出场</th>
-          <th>盈亏</th>
-          <th>原因</th>
-          <th>持有</th>
-          <th className="trade-basis">开仓依据</th>
-        </tr>
-      </thead>
-      <tbody>
-        {trades.map((trade) => (
-          <tr key={trade.id}>
-            <td>{formatTime(trade.entryTs)}</td>
-            <td>{formatTime(trade.exitTs)}</td>
-            <td>
-              <span className={`side-badge ${trade.side}`}>
-                {SIDE_LABEL[trade.side]}
-              </span>
-            </td>
-            <td>{fixed(trade.entryPrice, 1)}</td>
-            <td>{fixed(trade.exitPrice, 1)}</td>
-            <td className={trade.pnl >= 0 ? 'up' : 'down'}>
-              {fixedSigned(trade.pnl, 2)}
-            </td>
-            <td>{REASON_LABEL[trade.reason]}</td>
-            <td>{trade.barsHeld}</td>
-            <td className="trade-basis">{trade.entryNotes.join('；')}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-/** 训练段 / 验证段的成绩对照，列固定，行按指标排 */
-function ComboCompare({
-  train,
-  validate,
-}: {
-  train: ComboSegmentStats;
-  validate: ComboSegmentStats;
-}) {
-  const rows: {
-    label: string;
-    pick: (stats: ComboSegmentStats) => string;
-    tone?: (stats: ComboSegmentStats) => 'up' | 'down' | '';
-  }[] = [
-    { label: '成交笔数', pick: (stats) => `${stats.trades}` },
     {
-      label: '胜率',
-      pick: (stats) => `${fixed(stats.winRate, 1)}%`,
+      label: '盈亏比',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: fixed(variant.modes[mode].stats.profitFactor, 2),
+      })),
     },
-    { label: '盈亏比', pick: (stats) => fixed(stats.profitFactor, 2) },
     {
       label: '累计盈亏',
-      pick: (stats) => fixedSigned(stats.netPnl, 2),
-      tone: (stats) => (stats.netPnl >= 0 ? 'up' : 'down'),
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: fixedSigned(variant.modes[mode].stats.netPnl, 2),
+        tone: (variant.modes[mode].stats.netPnl >= 0 ? 'up' : 'down') as 'up' | 'down',
+      })),
+    },
+    {
+      label: '每笔期望',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: fixedSigned(variant.modes[mode].stats.expectancy, 2),
+        tone: (variant.modes[mode].stats.expectancy >= 0 ? 'up' : 'down') as 'up' | 'down',
+      })),
+    },
+    {
+      label: '最大回撤',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: `${fixed(variant.modes[mode].stats.maxDrawdown, 2)}%`,
+      })),
+    },
+    {
+      label: '最大连亏',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: `${variant.modes[mode].stats.maxConsecutiveLosses}`,
+      })),
     },
     {
       label: '期末净值',
-      pick: (stats) => fixed(stats.balance, 2),
-      tone: (stats) => (stats.balance >= 10_000 ? 'up' : 'down'),
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: fixed(variant.modes[mode].balance, 2),
+        tone: (variant.modes[mode].balance >= 10_000 ? 'up' : 'down') as 'up' | 'down',
+      })),
     },
-    { label: '最大回撤', pick: (stats) => `${fixed(stats.maxDrawdown, 2)}%` },
     {
-      label: '区间',
-      pick: (stats) =>
-        stats.from === null
-          ? '无成交'
-          : `${dayOf(stats.from)} → ${dayOf(stats.to)}`,
+      label: '平均开仓间隔',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: openInterval(from, to, variant.modes[mode].stats.count).value,
+      })),
     },
   ];
 
   return (
-    <table className="trades-table">
-      <thead>
-        <tr>
-          <th>指标</th>
-          <th>训练段（前 70%，用于选规则）</th>
-          <th>验证段（后 30%，用于判断）</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.label}>
-            <td>{row.label}</td>
-            <td className={row.tone?.(train) ?? ''}>{row.pick(train)}</td>
-            <td className={row.tone?.(validate) ?? ''}>{row.pick(validate)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <StatsTable
+      rows={rows}
+      columns={variants.map((variant) => ({
+        key: variant.key,
+        title: variant.label,
+        note: variant.note,
+      }))}
+    />
   );
 }
 
 function ComboPanel({
   combo,
+  mode,
   selected,
   onSelect,
+  from,
+  to,
 }: {
   combo: ComboResult;
+  mode: ExitMode;
   selected: ComboCandidate | null;
   onSelect: (id: string) => void;
+  from: number;
+  to: number;
 }) {
+  const bestId = combo.best[mode];
   return (
     <>
-      <p className={`chart-hint ${combo.usable ? '' : 'down'}`}>
-        {combo.usable ? '结论：' : '结论（无可用组合）：'}
-        {combo.note}
-        {combo.bestId
-          ? ` 训练段排名第一的是 ${combo.candidates.find((item) => item.id === combo.bestId)?.label ?? combo.bestId}。`
-          : ' 没有任何候选在训练段达到 30 笔。'}
+      <p className={`chart-hint ${combo.usable[mode] ? '' : 'down'}`}>
+        {combo.usable[mode] ? '结论：' : '结论（无可用组合）：'}
+        {combo.note[mode]}
+        {bestId
+          ? ` 当前口径（${mode === 'atr' ? 'ATR 止损止盈' : '反手'}）排名第一的是 ${
+              combo.candidates.find((item) => item.id === bestId)?.label ?? bestId
+            }。`
+          : ` 没有任何候选达到 ${combo.params.minTrades} 笔。`}
       </p>
 
       <section className="panel-block">
         <h3>组合参数</h3>
         <p className="chart-hint">
-          止损 {combo.params.stopAtr} ATR · 止盈 {combo.params.takeAtr} ATR · 超时{' '}
-          {combo.params.maxBars} 根 15m；训练/验证切分{' '}
-          {Math.round(combo.params.trainRatio * 100)}% /{' '}
-          {Math.round((1 - combo.params.trainRatio) * 100)}%，最少 {combo.params.minTrades}{' '}
-          笔才排名；S3 投票延续 {combo.params.s3VoteBars} 根（8 小时）、S4 延续{' '}
+          ATR 口径：止损 {combo.params.stopAtr} ATR · 止盈 {combo.params.takeAtr} ATR ·
+          超时 {combo.params.maxBars} 根 15m；反手口径：无止损止盈，反向信号即反手。
+          全周期单段回测（不切训练/验证），最少 {combo.params.minTrades} 笔才参与排名；
+          S3 投票延续 {combo.params.s3VoteBars} 根（8 小时）、S4 延续{' '}
           {combo.params.s4VoteBars} 根（1 天）。
         </p>
         <p className="chart-hint">
-          训练段 {dayOf(combo.segments.train.from)} → {dayOf(combo.segments.train.to)}（
-          {combo.segments.train.bars} 根）· 验证段 {dayOf(combo.segments.validate.from)} →{' '}
-          {dayOf(combo.segments.validate.to)}（{combo.segments.validate.bars} 根）
+          回测区间 {dayOf(from)} → {dayOf(to)}（{combo.window.bars} 根 15m，连续单段，
+          每笔只用当时及之前已收盘的数据）
         </p>
         <p className="chart-hint">
           子信号发声占比：S1 {(combo.voteShare.s1 * 100).toFixed(1)}% · S2{' '}
           {(combo.voteShare.s2 * 100).toFixed(1)}% · S3{' '}
           {(combo.voteShare.s3 * 100).toFixed(1)}% · S4{' '}
-          {(combo.voteShare.s4 * 100).toFixed(1)}%（占全部 15m K 线的比例）
+          {(combo.voteShare.s4 * 100).toFixed(1)}%（占全部 15m K 线的比例，已剔除市况闸门挡掉的信号）
         </p>
       </section>
 
       <section className="panel-block">
         <h3>
-          候选规则对比 · 共 {combo.candidates.length} 种（点击行查看该候选的训练/验证成绩）
+          候选规则对比 · 共 {combo.candidates.length} 种（当前口径：
+          {mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}，点击行查看该候选的全周期成绩）
         </h3>
         <table className="trades-table">
           <thead>
             <tr>
               <th>规则</th>
-              <th>训练笔数</th>
-              <th>训练胜率</th>
-              <th>训练盈亏</th>
-              <th>验证笔数</th>
-              <th>验证胜率</th>
-              <th>验证盈亏</th>
+              <th>笔数</th>
+              <th>胜率</th>
+              <th>盈亏比</th>
+              <th>盈亏</th>
+              <th>净值</th>
+              <th>最大回撤</th>
               <th>备注</th>
             </tr>
           </thead>
           <tbody>
             {combo.candidates.map((candidate) => {
-              const flag = !candidate.eligible
-                ? '样本不足 30 笔，不参与排名'
-                : candidate.overfitRisk
-                  ? '过拟合风险高'
-                  : '';
+              const result = candidate.modes[mode];
+              const flag =
+                result.stats.count < combo.params.minTrades
+                  ? `样本不足 ${combo.params.minTrades} 笔，不参与排名`
+                  : result.stats.netPnl <= 0
+                    ? '全周期亏损'
+                    : '';
               return (
                 <tr
                   key={candidate.id}
@@ -376,16 +322,16 @@ function ComboPanel({
                   onClick={() => onSelect(candidate.id)}
                 >
                   <td>{candidate.label}</td>
-                  <td>{candidate.train.trades}</td>
-                  <td>{fixed(candidate.train.winRate, 1)}%</td>
-                  <td className={candidate.train.netPnl >= 0 ? 'up' : 'down'}>
-                    {fixedSigned(candidate.train.netPnl, 2)}
+                  <td>{result.stats.count}</td>
+                  <td>{fixed(result.stats.winRate, 1)}%</td>
+                  <td>{fixed(result.stats.profitFactor, 2)}</td>
+                  <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
+                    {fixedSigned(result.stats.netPnl, 2)}
                   </td>
-                  <td>{candidate.validate.trades}</td>
-                  <td>{fixed(candidate.validate.winRate, 1)}%</td>
-                  <td className={candidate.validate.netPnl >= 0 ? 'up' : 'down'}>
-                    {fixedSigned(candidate.validate.netPnl, 2)}
+                  <td className={result.balance >= 10_000 ? 'up' : 'down'}>
+                    {fixed(result.balance, 2)}
                   </td>
+                  <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
                   <td className={flag ? 'down' : ''}>{flag || '—'}</td>
                 </tr>
               );
@@ -398,11 +344,10 @@ function ComboPanel({
         <section className="panel-block">
           <h3>
             当前候选 · {selected.label}
-            {combo.bestId === selected.id ? '（训练段第一）' : ''}
+            {bestId === selected.id ? '（当前口径第一）' : ''}
           </h3>
           <p className="chart-hint">规则：{selected.rule}</p>
           <p className="chart-hint">用到子信号：{selected.signals.join('、')}</p>
-          <ComboCompare train={selected.train} validate={selected.validate} />
         </section>
       ) : (
         <p className="empty-hint">没有可展示的候选规则。</p>
@@ -411,7 +356,8 @@ function ComboPanel({
   );
 }
 
-export function SentimentView({  candles,
+export function SentimentView({
+  candles,
   dataVersion,
   timeframe,
   config,
@@ -424,6 +370,7 @@ export function SentimentView({  candles,
   const [strategy, setStrategy] = useState<StrategyTab>('S1');
   const [variantKey, setVariantKey] = useState<string>('filtered');
   const [comboId, setComboId] = useState<string | null>(null);
+  const [mode, setMode] = useState<ExitMode>('atr');
 
   const isCombo = strategy === 'COMBO';
   const analysis = levels.data?.analysis ?? null;
@@ -436,10 +383,23 @@ export function SentimentView({  candles,
     null;
   const selectedCombo = combo
     ? combo.candidates.find((candidate) => candidate.id === comboId) ??
-      combo.candidates.find((candidate) => candidate.id === combo.bestId) ??
+      combo.candidates.find((candidate) => candidate.id === combo.best[mode]) ??
       combo.candidates[0] ??
       null
     : null;
+
+  // 当前口径的结果：S1–S4 取所选变体，综合取所选候选
+  const activeMode: SimResult | null = isCombo
+    ? selectedCombo?.modes[mode] ?? null
+    : activeVariant?.modes[mode] ?? null;
+
+  const history = useChartHistory({
+    candles,
+    dataVersion,
+    timeframe,
+    resetKey: `sentiment-${strategy}`,
+    targetTs: backtest.data?.from ?? null,
+  });
 
   const priceLines = useMemo<ChartPriceLine[]>(
     () =>
@@ -455,33 +415,36 @@ export function SentimentView({  candles,
   );
 
   const markers = useMemo<ChartMarker[] | undefined>(() => {
-    // 综合策略的组合结果没有单独的成交曲线，图上不画标记
-    if (isCombo || !activeVariant || timeframe !== '15m') return undefined;
-    return activeVariant.trades.map((trade) => ({
-      id: trade.id,
-      side: trade.side,
-      entryTs: trade.entryTs,
-      entryPrice: trade.entryPrice,
-      exitTs: trade.exitTs,
-      exitPrice: trade.exitPrice,
-      pnl: trade.pnl,
-      notes: trade.entryNotes,
-      reason: trade.reason,
-      pnlPct: trade.pnlPct,
-    }));
-  }, [activeVariant, isCombo, timeframe]);
+    if (!activeMode || timeframe !== '15m') return undefined;
+    return buildChartMarkers(
+      activeMode.trades,
+      activeMode.floating,
+      activeMode.status?.barTs ?? backtest.data?.barTs ?? null,
+    );
+  }, [activeMode, timeframe, backtest.data?.barTs]);
 
-  const recentTrades = activeVariant
-    ? [...activeVariant.trades].reverse().slice(0, 30)
-    : [];
+  // 成交明细按时间正序展示（最新一行在最后），与当前状态、K 线最新标记对齐
+  const trades = activeMode ? activeMode.trades : [];
+  const regime = strategyResult?.regime ?? STRATEGY_REGIME[strategy];
+  const exits = isCombo
+    ? mode === 'atr'
+      ? COMBO_ATR_EXITS
+      : COMBO_REVERSE_EXITS
+    : mode === 'atr'
+      ? strategyResult?.exits ?? []
+      : strategyResult?.exitsReverse ?? [];
 
   return (
     <div className="strategy-page">
       <header className="strategy-head">
         <div className="strategy-title">
-          <h2>情绪</h2>
+          <h2>情绪 · {STRATEGY_SHORT[strategy]}</h2>
           <span className="strategy-tag">15m · 回测 {BACKTEST_DAYS} 天</span>
           <span className="strategy-tag">多空双向</span>
+          <span className={`strategy-tag regime-${regime}`}>
+            适用市况：{REGIME_LABEL[regime]}
+            {isCombo ? '（子信号各自设闸门）' : ''}
+          </span>
           {backtest.data ? (
             <span className="strategy-tag muted">
               {backtest.data.bars} 根 · {dayOf(backtest.data.from)} →{' '}
@@ -507,7 +470,7 @@ export function SentimentView({  candles,
             <section className="rule-group">
               <span className="rule-group-title exit">平仓依据</span>
               <ul className="rule-list">
-                {(isCombo ? COMBO_EXITS : strategyResult?.exits ?? []).map((rule) => (
+                {exits.map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
               </ul>
@@ -546,16 +509,31 @@ export function SentimentView({  candles,
               ))}
             </div>
             <span className="strategy-tag muted">
-              对比表同时列出两套口径，净值曲线 / 成交明细 / 图标记跟随所选口径
+              对比表同时列出两套口径，统计卡 / 净值曲线 / 成交明细 / 图标记跟随所选口径
             </span>
           </div>
         ) : null}
+        <div className="strategy-foot">
+          <ExitModeTabs
+            value={mode}
+            onChange={setMode}
+            modes={
+              backtest.data?.modes ?? {
+                atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
+                reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
+              }
+            }
+          />
+          <span className="strategy-tag muted">
+            {backtest.data?.modes[mode].note ?? '切换口径后所有区块一起切换，不保留旧口径数据'}
+          </span>
+        </div>
       </header>
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
-          正在拉取 {BACKTEST_DAYS} 天 15m 历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
-          15–40 秒（结果缓存 30 分钟）…
+          正在拉取 {BACKTEST_DAYS} 天 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
+          15–40 秒；之后每根新 K 线收盘自动重算…
         </div>
       ) : null}
       {backtest.error ? (
@@ -569,12 +547,15 @@ export function SentimentView({  candles,
         </div>
       ) : null}
 
-      {isCombo ? (
-        combo ? (
-          <ComboPanel combo={combo} selected={selectedCombo} onSelect={setComboId} />
-        ) : (
-          <p className="empty-hint">综合策略结果尚未生成。</p>
-        )
+      {isCombo && combo ? (
+        <ComboPanel
+          combo={combo}
+          mode={mode}
+          selected={selectedCombo}
+          onSelect={setComboId}
+          from={backtest.data?.from ?? 0}
+          to={backtest.data?.to ?? 0}
+        />
       ) : null}
 
       {strategyResult ? (
@@ -589,117 +570,137 @@ export function SentimentView({  candles,
             </p>
           ) : null}
 
-          <section className="panel-block">
-            <h3>口径对比</h3>
-            <VariantCompare variants={variants} />
-          </section>
-
-          {activeVariant ? (
-            <>
-              <StatsCards
-                stats={activeVariant.stats}
-                balance={activeVariant.balance}
+          {variants.length > 1 ? (
+            <section className="panel-block">
+              <h3>
+                口径对比（当前离场口径：{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）
+              </h3>
+              <VariantCompare
+                variants={variants}
+                mode={mode}
+                from={backtest.data?.from ?? null}
+                to={backtest.data?.to ?? null}
               />
-
-              <div className="equity-wrap">
-                <span className="equity-title">
-                  净值曲线 · {activeVariant.label}（{activeVariant.note}）
-                </span>
-                <EquityChart points={activeVariant.equity} />
-              </div>
-
-              <section className="panel-block">
-                <h3>
-                  成交明细 · {activeVariant.label}（最近 {recentTrades.length} 笔 / 共{' '}
-                  {activeVariant.trades.length} 笔）
-                </h3>
-                {recentTrades.length ? (
-                  <TradeRows trades={recentTrades} />
-                ) : (
-                  <p className="empty-hint">该区间没有成交。</p>
-                )}
-              </section>
-            </>
+            </section>
           ) : null}
         </>
       ) : null}
 
-      <section className="panel-block">
-        <div className="strategy-title">
-          <h3>智能撑压线</h3>
-          <span className="strategy-tag">
-            {timeframe} · {analysis?.bars ?? 0} 根 · 分价位成交量 + 摆动高低点
-          </span>
-          {analysis ? (
-            <span className="strategy-tag muted">
-              POC {fixed(analysis.pointOfControl, 1)} · 价值区{' '}
-              {fixed(analysis.valueAreaLow, 1)} – {fixed(analysis.valueAreaHigh, 1)}
-            </span>
-          ) : null}
-        </div>
+      {activeMode ? (
+        <>
+          <StatusPanel
+            status={activeMode.status}
+            refreshing={backtest.isFetching}
+            modeLabel={activeMode.label}
+          />
 
-        <section className="strategy-chart-wrap">
-          <div className="strategy-chart">
-            <ChartPanel
-              candles={candles}
-              config={config}
-              theme={theme}
-              colorMode={colorMode}
-              timeframe={timeframe}
-              dataVersion={dataVersion}
-              markers={markers}
-              markerColor={STRATEGY_COLOR[strategy]}
-              priceLines={priceLines}
-            />
-          </div>
-          <p className="chart-hint">
-            虚线 = 智能撑压线（绿=支撑 / 红=压力），线越粗越强，右端标注强度分；实心三角 =
-            开仓（绿=开多 / 红=开空），空心方块 = 平仓（绿=平多 / 红=平空），鼠标移到标记上可看开仓依据与平仓原因。
-            {timeframe === '15m'
-              ? ''
-              : ' 成交标记对应 15 分钟回测，切回 15分 周期即可看到。'}
-          </p>
-          <IndicatorBar config={config} onChange={onConfigChange} />
-        </section>
+          <StatsCards
+            result={activeMode}
+            from={backtest.data?.from ?? null}
+            to={backtest.data?.to ?? null}
+          />
 
-        {levels.isLoading ? <p className="empty-hint">正在计算撑压线…</p> : null}
-        {levels.error ? (
-          <p className="empty-hint">
-            撑压线请求失败：{(levels.error as Error)?.message ?? '未知错误'}
-          </p>
-        ) : null}
-
-        <div className="level-list">
-          {(analysis?.levels ?? []).map((level) => (
-            <div className="level-row" key={`${level.kind}-${level.price}`}>
-              <span className={`level-kind ${level.kind}`}>
-                {level.kind === 'support' ? '支撑' : '压力'}
-              </span>
-              <b className="level-price">{fixed(level.price, 1)}</b>
-              <span className="level-dist">{fixedSigned(level.distancePct, 2)}%</span>
-              <span className="level-bar">
-                <i style={{ width: `${level.strength}%` }} />
-              </span>
-              <span className="level-score">{level.strength}</span>
-              <span className="level-meta">
-                成交占比 {fixed(level.volumeShare, 2)}% · 触碰 {level.touches} 次 ·{' '}
-                {level.sources
-                  .map((source) => SOURCE_LABEL[source] ?? source)
-                  .join(' / ')}
-              </span>
+          <section className="strategy-chart-wrap">
+            <div className="strategy-chart">
+              <ChartPanel
+                candles={history.candles}
+                config={config}
+                theme={theme}
+                colorMode={colorMode}
+                timeframe={timeframe}
+                dataVersion={history.dataVersion}
+                markers={markers}
+                markerColor={STRATEGY_COLOR[strategy]}
+                priceLines={priceLines}
+                equity={activeMode.equity}
+                onLoadOlder={history.loadOlder}
+                loadingOlder={history.loadingOlder}
+                hasOlder={history.hasOlder}
+              />
             </div>
-          ))}
-        </div>
-        {!levels.isLoading && !levels.error && analysis?.levels.length === 0 ? (
-          <p className="empty-hint">当前窗口没有达到强度阈值的撑压线。</p>
-        ) : null}
-      </section>
+            <p className="chart-hint">
+              虚线 = 智能撑压线（绿=支撑 / 红=压力），线越粗越强，右端标注强度分；实心三角 =
+              开仓（绿=开多 / 红=开空），空心方块 = 平仓（绿=平多 / 红=平空），鼠标移到标记上可看开仓依据与平仓原因。
+              {timeframe === '15m'
+                ? ''
+                : ' 成交标记对应 15 分钟回测，切回 15分 周期即可看到。'}
+            </p>
+            <IndicatorBar config={config} onChange={onConfigChange} />
+          </section>
+
+          <section className="panel-block">
+            <h3>智能撑压线</h3>
+            <div className="strategy-title">
+              <span className="strategy-tag">
+                {timeframe} · {analysis?.bars ?? 0} 根 · 分价位成交量 + 摆动高低点
+              </span>
+              {analysis ? (
+                <span className="strategy-tag muted">
+                  POC {fixed(analysis.pointOfControl, 1)} · 价值区{' '}
+                  {fixed(analysis.valueAreaLow, 1)} – {fixed(analysis.valueAreaHigh, 1)}
+                </span>
+              ) : null}
+            </div>
+            {levels.isLoading ? <p className="empty-hint">正在计算撑压线…</p> : null}
+            {levels.error ? (
+              <p className="empty-hint">
+                撑压线请求失败：{(levels.error as Error)?.message ?? '未知错误'}
+              </p>
+            ) : null}
+            <div className="level-list">
+              {(analysis?.levels ?? []).map((level) => (
+                <div className="level-row" key={`${level.kind}-${level.price}`}>
+                  <span className={`level-kind ${level.kind}`}>
+                    {level.kind === 'support' ? '支撑' : '压力'}
+                  </span>
+                  <b className="level-price">{fixed(level.price, 1)}</b>
+                  <span className="level-dist">{fixedSigned(level.distancePct, 2)}%</span>
+                  <span className="level-bar">
+                    <i style={{ width: `${level.strength}%` }} />
+                  </span>
+                  <span className="level-score">{level.strength}</span>
+                  <span className="level-meta">
+                    成交占比 {fixed(level.volumeShare, 2)}% · 触碰 {level.touches} 次 ·{' '}
+                    {level.sources
+                      .map((source) => SOURCE_LABEL[source] ?? source)
+                      .join(' / ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {!levels.isLoading && !levels.error && analysis?.levels.length === 0 ? (
+              <p className="empty-hint">当前窗口没有达到强度阈值的撑压线。</p>
+            ) : null}
+          </section>
+
+          <section className="panel-block">
+            <h3>按日净资金走势 · {activeMode.label}</h3>
+            <DailyEquityChart points={activeMode.equity} />
+          </section>
+
+          <section className="panel-block">
+            <h3>
+              成交明细 · {activeMode.label}（<TradeCount count={trades.length} />）
+            </h3>
+            {backtest.data ? (
+              <p className="chart-hint muted">{backtest.data.regimeNote}</p>
+            ) : null}
+            {trades.length || activeMode.floating ? (
+              <TradeTable trades={trades} floating={activeMode.floating} />
+            ) : (
+              <p className="empty-hint">该区间没有成交。</p>
+            )}
+          </section>
+        </>
+      ) : null}
 
       <p className="disclaimer">
         回测使用交易所历史 15m K 线逐根回放，撑压线只使用当根之前的数据计算（刷新间隔
-        2 小时、放量时立即重算），按收盘价成交、双边手续费 0.05%、单笔风险 0.5%，不含滑点与资金费率。
-        S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据。
+        2 小时、放量时立即重算），按收盘价成交、双边手续费 0.05%、ATR 口径下单笔风险 0.5%，
+        不含滑点与资金费率。S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的
+        资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据。
         爆仓量没有历史数据，因此不参与任何信号。结果仅用于评估规则，不构成任何投资建议。
+        {backtest.data ? ` ${backtest.data.regimeOverfitNote}。` : ''}
       </p>
     </div>
   );

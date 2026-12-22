@@ -1,3 +1,5 @@
+import type { ExitMode, ModeMeta, SimResult, SimTrade } from './backtest';
+
 export type StrategyId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type Side = 'long' | 'short';
 
@@ -83,8 +85,12 @@ export interface StrategyMeta {
   timeframe: '15m';
   description: string;
   rules: string[];
-  /** 平仓依据：止损 / 止盈 / 超时的具体口径 */
+  /** 适用市况：range 只在震荡市开仓，trend 只在趋势市开仓，both 不限 */
+  regime: 'range' | 'trend' | 'both';
+  /** ATR 口径：止损 / 止盈 / 超时的具体口径 */
   exits: string[];
+  /** 反手口径：无止损无止盈，反向信号即反手 */
+  exitsReverse: string[];
   risk: {
     riskPerTrade: number;
     stopAtr: number;
@@ -104,22 +110,12 @@ export interface SignalsOverview {
   updatedAt: number;
 }
 
-export interface BacktestTrade {
-  id: string;
-  side: Side;
-  entryTs: number;
-  entryPrice: number;
-  exitTs: number;
-  exitPrice: number;
-  pnl: number;
-  reason: CloseReason;
-  barsHeld: number;
-}
+export type BacktestTrade = SimTrade;
 
 export interface BacktestStrategyResult {
-  stats: PaperStats;
-  balance: number;
-  trades: BacktestTrade[];
+  id: StrategyId;
+  /** 同一份逐根信号，按两种离场口径各回放一遍 */
+  modes: Record<ExitMode, SimResult>;
 }
 
 export interface BacktestResult {
@@ -129,6 +125,13 @@ export interface BacktestResult {
   bars: number;
   from: number;
   to: number;
+  /** 本次回测使用的最后一根已收盘 K 线时间 */
+  barTs: number;
   generatedAt: number;
+  modes: ModeMeta;
+  /** 成交明细「市场」列的判定口径 */
+  regimeNote: string;
+  /** 按市况挑策略的过拟合提示 */
+  regimeOverfitNote: string;
   strategies: Record<StrategyId, BacktestStrategyResult>;
 }

@@ -2,27 +2,28 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
 import type { Candle } from '../market/types';
 import { adx, atr, sma } from '../signals/indicators';
-import { PaperService } from '../signals/paper.service';
-import type { PaperStats, Signal, StrategyId } from '../signals/types';
+import type { Signal } from '../signals/types';
+import {
+  MODE_META,
+  runSimulation,
+  type ExitMode,
+  type SimResult,
+  type SimSignal,
+  type SimTrade,
+} from '../backtest/engine';
+import {
+  buildRegimes,
+  MARKET_REGIME_OVERFIT_NOTE,
+  MARKET_REGIME_RULE,
+  type RegimeApplicability,
+  type RegimeEvidence,
+} from '../backtest/regime';
 import { analyzeLevels, type LevelAnalysis, type PriceLevel } from './levels';
 import { OkxMetricsService, type SentimentMetrics } from './okx-metrics.service';
 
 export type SentimentStrategyId = 'S1' | 'S2' | 'S3' | 'S4';
 
-export interface SentimentTrade {
-  id: string;
-  side: 'long' | 'short';
-  entryTs: number;
-  entryPrice: number;
-  exitTs: number;
-  exitPrice: number;
-  pnl: number;
-  pnlPct: number;
-  reason: 'tp' | 'sl' | 'timeout';
-  barsHeld: number;
-  /** 开仓依据（含当时的具体数值），前端标记的 hover 卡片直接用 */
-  entryNotes: string[];
-}
+export type SentimentTrade = SimTrade;
 
 export interface SentimentEquityPoint {
   ts: number;
@@ -36,10 +37,8 @@ export interface SentimentVariant {
   label: string;
   /** 该口径的额外说明，例如 ADX 过滤阈值 */
   note: string;
-  stats: PaperStats;
-  balance: number;
-  trades: SentimentTrade[];
-  equity: SentimentEquityPoint[];
+  /** 同一份信号按 ATR / 反手两种离场口径各回放一遍 */
+  modes: Record<ExitMode, SimResult>;
 }
 
 export interface SentimentCoverage {
@@ -55,7 +54,12 @@ export interface SentimentStrategyResult {
   label: string;
   description: string;
   rules: string[];
+  /** 适用市况：range 只在震荡市开仓，trend 只在趋势市开仓 */
+  regime: RegimeApplicability;
+  /** ATR 口径的平仓说明 */
   exits: string[];
+  /** 反手口径的平仓说明 */
+  exitsReverse: string[];
   coverage: SentimentCoverage | null;
   /** S1/S2 返回「加过滤前 / 加过滤后」两个口径，S3/S4 只有一个 */
   variants: SentimentVariant[];
@@ -78,7 +82,15 @@ export interface SentimentBacktestResult {
   bars: number;
   from: number;
   to: number;
+  /** 本次回测使用的最后一根已收盘 K 线时间（缓存按它失效） */
+  barTs: number;
   generatedAt: number;
+  /** 两种离场口径的名称与说明，前端 Tab 直接用 */
+  modes: Record<ExitMode, { label: string; note: string }>;
+  /** 成交明细「市场」列的判定口径说明 */
+  regimeNote: string;
+  /** 按市况挑策略的过拟合提示 */
+  regimeOverfitNote: string;
   levels: LevelAnalysis | null;
   strategies: Record<SentimentStrategyId, SentimentStrategyResult>;
   /** 综合策略：S1–S4 投票组合的组合搜索结果 */
@@ -128,8 +140,6 @@ const COMBO_TAKE_ATR = 3;
 const COMBO_MAX_BARS = 24;
 /** 少于 30 笔不参与排名 */
 const COMBO_MIN_TRADES = 30;
-/** 前 70% 选规则、后 30% 验证 */
-const COMBO_TRAIN_RATIO = 0.7;
 
 type Vote = -1 | 0 | 1;
 
@@ -140,19 +150,6 @@ interface ComboVotes {
   s4: Int8Array;
 }
 
-export interface ComboSegmentStats {
-  from: number | null;
-  to: number | null;
-  trades: number;
-  wins: number;
-  losses: number;
-  winRate: number;
-  profitFactor: number;
-  netPnl: number;
-  balance: number;
-  maxDrawdown: number;
-}
-
 export interface ComboCandidate {
   id: string;
   label: string;
@@ -160,12 +157,8 @@ export interface ComboCandidate {
   rule: string;
   /** 用到的子信号，例如 S1、S2 */
   signals: string[];
-  /** 训练段是否够 30 笔，不够不参与排名 */
-  eligible: boolean;
-  train: ComboSegmentStats;
-  validate: ComboSegmentStats;
-  /** 训练段好看但验证段亏钱 */
-  overfitRisk: boolean;
+  /** 全周期单段：同一份投票按两种离场口径各回放一遍 */
+  modes: Record<ExitMode, SimResult>;
 }
 
 export interface ComboResult {
@@ -173,23 +166,21 @@ export interface ComboResult {
     stopAtr: number;
     takeAtr: number;
     maxBars: number;
-    trainRatio: number;
     minTrades: number;
     s3VoteBars: number;
     s4VoteBars: number;
   };
-  segments: {
-    train: { from: number; to: number; bars: number };
-    validate: { from: number; to: number; bars: number };
-  };
+  /** 全周期单段区间，不再切训练/验证 */
+  window: { from: number; to: number; bars: number };
   /** 各子信号非零投票的占比，用来判断某个信号是否几乎不发声 */
   voteShare: Record<'s1' | 's2' | 's3' | 's4', number>;
   candidates: ComboCandidate[];
-  /** 训练段最优且合格的候选；没有合格候选时为 null */
-  bestId: string | null;
-  /** 验证段是否至少有一个候选赚钱 */
-  usable: boolean;
-  note: string;
+  /** 每种口径下全周期净盈亏最高且合格的候选；没有则为 null */
+  best: Record<ExitMode, string | null>;
+  /** 每种口径下是否有候选赚钱 */
+  usable: Record<ExitMode, boolean>;
+  /** 每种口径的结论文案 */
+  note: Record<ExitMode, string>;
 }
 
 type VoteKey = keyof ComboVotes;
@@ -299,12 +290,30 @@ const COMBO_RULES: ComboRule[] = [
   })),
 ];
 
+/** 反手口径（S1–S4 共用）：无止损无止盈，反向信号即反手 */
+const REVERSE_EXITS = [
+  '没有止损、没有止盈、没有超时，任何情况下都不强制离场',
+  '持多期间出现做空信号 → 当根收盘价平多并立刻开空，反之同理（反手）',
+  '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
+  '仓位：每次开仓按当时净值的 1 倍名义，不加仓也不减仓',
+  '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
+];
+
 const STRATEGY_META: Record<
   SentimentStrategyId,
-  { label: string; description: string; rules: string[]; exits: string[] }
+  {
+    label: string;
+    description: string;
+    rules: string[];
+    /** 适用市况：range 只在震荡市开仓，trend 只在趋势市开仓 */
+    regime: RegimeApplicability;
+    exits: string[];
+    exitsReverse: string[];
+  }
 > = {
   S1: {
     label: 'S1 · 撑压回归（触及 + 放量）',
+    regime: 'range',
     description:
       '价格下探到强支撑并收回、或上冲强压力后回落，同时成交量放大到 20 根均量 1.5 倍时反向进场，博取区间内的回归。',
     rules: [
@@ -322,9 +331,11 @@ const STRATEGY_META: Record<
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
       '不因指标转弱或出现反向信号提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
   },
   S2: {
     label: 'S2 · 撑压突破（放量确认）',
+    regime: 'trend',
     description:
       '收盘放量突破强压力（或跌破强支撑）且成交量达到 20 根均量 1.8 倍时顺势进场，跟随突破方向。',
     rules: [
@@ -342,9 +353,11 @@ const STRATEGY_META: Record<
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
       '不因跌回通道内或出现反向突破提前离场',
     ],
+    exitsReverse: REVERSE_EXITS,
   },
   S3: {
     label: 'S3 · 资金费率极值 + 持仓量变化（反向）',
+    regime: 'range',
     description:
       '资金费率进入近 30 天极高分位说明多头付费拥挤，且持仓量仍在上升时反向做空；极低分位且持仓量下降时反向做多。',
     rules: [
@@ -361,9 +374,11 @@ const STRATEGY_META: Record<
       '超时：持有满 96 根 15m（24 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
     ],
+    exitsReverse: REVERSE_EXITS,
   },
   S4: {
     label: 'S4 · 多空账户比极值（回归）',
+    regime: 'range',
     description:
       '多空账户比冲到近 30 日极值说明散户账户一边倒，次日反向进场，博取情绪修复。',
     rules: [
@@ -380,11 +395,19 @@ const STRATEGY_META: Record<
       '超时：持有满 96 根 15m（24 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
     ],
+    exitsReverse: REVERSE_EXITS,
   },
 };
 
-/** 复用 PaperService 的纸面账户槽位：情绪策略统一挂在 A 槽，只取统计与成交 */
-const PAPER_SLOT: StrategyId = 'A';
+// 四个子策略统一附带市况闸门与市场状态口径说明，与 A–F、KDJ 使用同一段文字
+Object.values(STRATEGY_META).forEach((meta) => {
+  meta.rules.push(
+    meta.regime === 'range'
+      ? '市况闸门：只在震荡市开仓，判定为趋势市时当根信号直接作废（偏反转 / 回归类指标）'
+      : '市况闸门：只在趋势市开仓，判定为震荡市时当根信号直接作废（偏趋势跟随类指标）',
+  );
+  meta.rules.push(MARKET_REGIME_RULE);
+});
 
 interface CandidateSignal {
   side: 'long' | 'short';
@@ -409,60 +432,17 @@ interface EventSignal {
   notes: string[];
 }
 
-/**
- * 单个策略口径的回放器：负责把候选条件转成 Signal 交给 PaperService，
- * 并按开仓时间记录依据文案（PaperService 只保留成交，不保留信号）。
- */
-class Runner {
-  readonly paper = new PaperService();
-  private readonly notes = new Map<number, string[]>();
+/** 每个口径的逐根候选（与 K 线等长），两套离场口径共用同一份信号 */
+type CandidateSeries = (Candidate | null)[];
 
-  constructor(private readonly maxBars: number) {}
-
-  step(bar: Candle, candidate: Candidate | null): void {
-    let signal: Signal | null = null;
-    if (candidate) {
-      const { signal: body, notes } = candidate;
-      signal = {
-        id: `sentiment-${bar.timestamp}`,
-        strategy: PAPER_SLOT,
-        side: body.side,
-        barTs: bar.timestamp,
-        price: bar.close,
-        score: body.score,
-        total: body.total,
-        hits: body.hits,
-        atr: Number(body.atr.toFixed(2)),
-        stopLoss: Number(body.stopLoss.toFixed(1)),
-        takeProfit: Number(body.takeProfit.toFixed(1)),
-        createdAt: Date.now(),
-        historical: true,
-      };
-      this.notes.set(bar.timestamp, notes);
-    }
-    this.paper.onBar(PAPER_SLOT, bar, signal, this.maxBars);
-  }
-
-  result(): { stats: PaperStats; balance: number; trades: SentimentTrade[] } {
-    const state = this.paper.getState(PAPER_SLOT);
-    return {
-      stats: state.stats,
-      balance: state.balance,
-      trades: state.trades.map((trade) => ({
-        id: trade.id,
-        side: trade.side,
-        entryTs: trade.entryTs,
-        entryPrice: trade.entryPrice,
-        exitTs: trade.exitTs,
-        exitPrice: trade.exitPrice,
-        pnl: trade.pnl,
-        pnlPct: trade.pnlPct,
-        reason: trade.reason,
-        barsHeld: trade.barsHeld,
-        entryNotes: this.notes.get(trade.entryTs) ?? [],
-      })),
-    };
-  }
+function toSimSignal(candidate: Candidate | null): SimSignal | null {
+  if (!candidate) return null;
+  return {
+    side: candidate.signal.side,
+    stopLoss: candidate.signal.stopLoss,
+    takeProfit: candidate.signal.takeProfit,
+    notes: candidate.notes,
+  };
 }
 
 @Injectable()
@@ -470,8 +450,9 @@ export class SentimentBacktestService {
   private readonly logger = new Logger(SentimentBacktestService.name);
   private readonly cache = new Map<
     number,
-    { at: number; result: SentimentBacktestResult }
+    { at: number; barTs: number; result: SentimentBacktestResult }
   >();
+  private readonly pending = new Map<string, Promise<SentimentBacktestResult>>();
 
   constructor(
     private readonly marketService: MarketService,
@@ -479,9 +460,33 @@ export class SentimentBacktestService {
   ) {}
 
   async run(days: number): Promise<SentimentBacktestResult> {
+    // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
+    const { candle } = await this.marketService.getLatestClosedCandle('15m');
+    const latestBarTs = candle?.timestamp ?? 0;
     const cached = this.cache.get(days);
-    if (cached && Date.now() - cached.at < CACHE_TTL) return cached.result;
+    if (
+      cached &&
+      cached.barTs === latestBarTs &&
+      Date.now() - cached.at < CACHE_TTL
+    ) {
+      return cached.result;
+    }
 
+    const pendingKey = `${days}:${latestBarTs}`;
+    const inflight = this.pending.get(pendingKey);
+    if (inflight) return inflight;
+
+    const task = this.compute(days, latestBarTs).finally(() => {
+      this.pending.delete(pendingKey);
+    });
+    this.pending.set(pendingKey, task);
+    return task;
+  }
+
+  private async compute(
+    days: number,
+    latestBarTs: number,
+  ): Promise<SentimentBacktestResult> {
     const started = Date.now();
     const [{ source, candles }, metrics] = await Promise.all([
       this.marketService.getHistory('15m', days * BARS_PER_DAY),
@@ -492,14 +497,17 @@ export class SentimentBacktestService {
     }
 
     const result = this.simulate(days, source.label, candles, metrics);
-    this.cache.set(days, { at: Date.now(), result });
+    this.cache.set(days, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
       `情绪策略回测完成：${days} 天 / ${candles.length} 根 / ` +
         Object.values(result.strategies)
           .map(
             (strategy) =>
               `${strategy.id} ${strategy.variants
-                .map((variant) => `${variant.key}=${variant.trades.length}`)
+                .map(
+                  (variant) =>
+                    `${variant.key}=ATR ${variant.modes.atr.trades.length} / 反手 ${variant.modes.reverse.trades.length}`,
+                )
                 .join('/')}`,
           )
           .join(' · ') +
@@ -518,13 +526,15 @@ export class SentimentBacktestService {
     const atrSeries = atr(candles, ADX_PERIOD);
     const volMa20 = sma(volumes, 20);
     const adxSeries = adx(candles, ADX_PERIOD);
+    const regimes = buildRegimes(candles, adxSeries, atrSeries);
 
-    const s1Raw = new Runner(MAX_BARS);
-    const s1Filtered = new Runner(MAX_BARS);
-    const s2Raw = new Runner(MAX_BARS);
-    const s2Filtered = new Runner(MAX_BARS);
-    const s3 = new Runner(EVENT_MAX_BARS);
-    const s4 = new Runner(EVENT_MAX_BARS);
+    // 每个口径的逐根候选：两套离场口径共用同一份信号，避免统计口径漂移
+    const s1Raw: CandidateSeries = new Array(candles.length).fill(null);
+    const s1Filtered: CandidateSeries = new Array(candles.length).fill(null);
+    const s2Raw: CandidateSeries = new Array(candles.length).fill(null);
+    const s2Filtered: CandidateSeries = new Array(candles.length).fill(null);
+    const s3: CandidateSeries = new Array(candles.length).fill(null);
+    const s4: CandidateSeries = new Array(candles.length).fill(null);
 
     const s3Events = this.buildFundingEvents(metrics);
     const s4Events = this.buildRatioEvents(metrics);
@@ -593,26 +603,31 @@ export class SentimentBacktestService {
         );
       }
 
-      s1Raw.step(bar, reversion);
-      s1Filtered.step(bar, trend ? null : reversion);
-      s2Raw.step(bar, breakout);
-      s2Filtered.step(bar, trend ? breakout : null);
+      // 市况闸门：S1/S3/S4 只在震荡市、S2 只在趋势市发声，不匹配的信号直接作废
+      const market = regimes[i]?.label ?? null;
+      const s1Gated = market === 'range' ? reversion : null;
+      const s2Gated = market === 'trend' ? breakout : null;
+
+      s1Raw[i] = s1Gated;
+      s1Filtered[i] = trend ? null : s1Gated;
+      s2Raw[i] = s2Gated;
+      s2Filtered[i] = trend ? s2Gated : null;
 
       const fundingEvent = this.pickup(s3Events, s3Cursor, prevTs, bar.timestamp);
-      s3.step(
-        bar,
-        fundingEvent ? this.toEventCandidate(fundingEvent, bar, atrValue) : null,
-      );
+      s3[i] =
+        market === 'range' && fundingEvent
+          ? this.toEventCandidate(fundingEvent, bar, atrValue)
+          : null;
 
       const ratioEvent = this.pickup(s4Events, s4Cursor, prevTs, bar.timestamp);
-      s4.step(
-        bar,
-        ratioEvent ? this.toEventCandidate(ratioEvent, bar, atrValue) : null,
-      );
+      s4[i] =
+        market === 'range' && ratioEvent
+          ? this.toEventCandidate(ratioEvent, bar, atrValue)
+          : null;
 
       // 投票：S1/S2 只看当根有无信号，S3/S4 事件后在有效期内保持方向
-      if (reversion) votes.s1[i] = reversion.signal.side === 'long' ? 1 : -1;
-      if (breakout) votes.s2[i] = breakout.signal.side === 'long' ? 1 : -1;
+      if (s1Gated) votes.s1[i] = s1Gated.signal.side === 'long' ? 1 : -1;
+      if (s2Gated) votes.s2[i] = s2Gated.signal.side === 'long' ? 1 : -1;
       if (fundingEvent) {
         s3Sign = fundingEvent.side === 'long' ? 1 : -1;
         s3Until = i + S3_VOTE_BARS;
@@ -621,13 +636,14 @@ export class SentimentBacktestService {
         s4Sign = ratioEvent.side === 'long' ? 1 : -1;
         s4Until = i + S4_VOTE_BARS;
       }
-      if (i <= s3Until) votes.s3[i] = s3Sign;
-      if (i <= s4Until) votes.s4[i] = s4Sign;
+      // S3/S4 属于震荡市信号，趋势市里即使票还在有效期内也不参与投票
+      if (market === 'range') {
+        if (i <= s3Until) votes.s3[i] = s3Sign;
+        if (i <= s4Until) votes.s4[i] = s4Sign;
+      }
     }
 
-    const combo = this.runCombo(candles, atrSeries, votes);
-
-    const baseTs = candles[MIN_INDEX]?.timestamp ?? candles[0].timestamp;
+    const combo = this.runCombo(candles, atrSeries, regimes, votes);
 
     return {
       days,
@@ -636,39 +652,65 @@ export class SentimentBacktestService {
       bars: candles.length,
       from: candles[0].timestamp,
       to: candles[candles.length - 1].timestamp,
+      barTs: candles[candles.length - 1].timestamp,
       generatedAt: Date.now(),
+      modes: MODE_META,
+      regimeNote: MARKET_REGIME_RULE,
+      regimeOverfitNote: MARKET_REGIME_OVERFIT_NOTE,
       levels: analyzeLevels(candles, candles.length - 1, {
         lookback: LEVEL_LOOKBACK,
       }),
       strategies: {
-        S1: this.toStrategy('S1', baseTs, [
-          { key: 'raw', label: '加过滤前', note: '不限制市场状态', runner: s1Raw },
+        S1: this.toStrategy('S1', candles, atrSeries, regimes, [
+          { key: 'raw', label: '加过滤前', note: '不限制市场状态', candidates: s1Raw, maxBars: MAX_BARS },
           {
             key: 'filtered',
             label: '加过滤后',
             note: `ADX(14) < ${ADX_TREND}（震荡）才开仓`,
-            runner: s1Filtered,
+            candidates: s1Filtered,
+            maxBars: MAX_BARS,
           },
         ]),
-        S2: this.toStrategy('S2', baseTs, [
-          { key: 'raw', label: '加过滤前', note: '不限制市场状态', runner: s2Raw },
+        S2: this.toStrategy('S2', candles, atrSeries, regimes, [
+          { key: 'raw', label: '加过滤前', note: '不限制市场状态', candidates: s2Raw, maxBars: MAX_BARS },
           {
             key: 'filtered',
             label: '加过滤后',
             note: `ADX(14) ≥ ${ADX_TREND}（趋势）才开仓`,
-            runner: s2Filtered,
+            candidates: s2Filtered,
+            maxBars: MAX_BARS,
           },
         ]),
         S3: this.toStrategy(
           'S3',
-          baseTs,
-          [{ key: 'single', label: '唯一口径', note: '分位 + 持仓量确认', runner: s3 }],
+          candles,
+          atrSeries,
+          regimes,
+          [
+            {
+              key: 'single',
+              label: '唯一口径',
+              note: '分位 + 持仓量确认',
+              candidates: s3,
+              maxBars: EVENT_MAX_BARS,
+            },
+          ],
           this.fundingCoverage(metrics),
         ),
         S4: this.toStrategy(
           'S4',
-          baseTs,
-          [{ key: 'single', label: '唯一口径', note: '分位极值回归', runner: s4 }],
+          candles,
+          atrSeries,
+          regimes,
+          [
+            {
+              key: 'single',
+              label: '唯一口径',
+              note: '分位极值回归',
+              candidates: s4,
+              maxBars: EVENT_MAX_BARS,
+            },
+          ],
           this.ratioCoverage(metrics),
         ),
       },
@@ -679,29 +721,38 @@ export class SentimentBacktestService {
   }
 
   /**
-   * 综合策略：把 S1–S4 的逐根投票按候选规则组合，
-   * 前 70% 选规则、后 30% 验证，两段成绩都返回。
+   * 综合策略：把 S1–S4 的逐根投票按候选规则组合，整段连续回测，
+   * 不再切训练/验证；排名与结论都看全周期。
    */
   private runCombo(
     candles: Candle[],
     atrSeries: number[],
+    regimes: (RegimeEvidence | null)[],
     votes: ComboVotes,
   ): ComboResult {
     const start = MIN_INDEX;
-    const splitIndex = Math.max(
-      start + 1,
-      Math.floor(start + (candles.length - start) * COMBO_TRAIN_RATIO),
-    );
-    const splitTs = candles[Math.min(splitIndex, candles.length - 1)].timestamp;
 
     const candidates = COMBO_RULES.map((rule) =>
-      this.runComboRule(rule, candles, atrSeries, votes, start, splitTs),
+      this.runComboRule(rule, candles, atrSeries, regimes, votes, start),
     );
 
-    const eligible = candidates.filter((candidate) => candidate.eligible);
-    const ranked = [...eligible].sort((a, b) => b.train.netPnl - a.train.netPnl);
-    const bestId = ranked.length ? ranked[0].id : null;
-    const usable = candidates.some((candidate) => candidate.validate.netPnl > 0);
+    const best: Record<ExitMode, string | null> = { atr: null, reverse: null };
+    const usable: Record<ExitMode, boolean> = { atr: false, reverse: false };
+    const note: Record<ExitMode, string> = { atr: '', reverse: '' };
+
+    (['atr', 'reverse'] as ExitMode[]).forEach((mode) => {
+      const eligible = candidates.filter(
+        (candidate) => candidate.modes[mode].stats.count >= COMBO_MIN_TRADES,
+      );
+      const ranked = [...eligible].sort(
+        (a, b) => b.modes[mode].stats.netPnl - a.modes[mode].stats.netPnl,
+      );
+      best[mode] = ranked.length ? ranked[0].id : null;
+      usable[mode] = candidates.some((candidate) => candidate.modes[mode].stats.netPnl > 0);
+      note[mode] = usable[mode]
+        ? '全周期单段：以上候选按当前口径的全周期净盈亏排名，没有做样本外验证，排名靠前不代表未来有效。'
+        : '全周期单段：所有候选在当前口径下都是负收益，没有可用的综合策略。';
+    });
 
     const span = Math.max(1, candles.length - start);
     const count = (series: Int8Array) => {
@@ -717,22 +768,14 @@ export class SentimentBacktestService {
         stopAtr: COMBO_STOP_ATR,
         takeAtr: COMBO_TAKE_ATR,
         maxBars: COMBO_MAX_BARS,
-        trainRatio: COMBO_TRAIN_RATIO,
         minTrades: COMBO_MIN_TRADES,
         s3VoteBars: S3_VOTE_BARS,
         s4VoteBars: S4_VOTE_BARS,
       },
-      segments: {
-        train: {
-          from: candles[start].timestamp,
-          to: splitTs - BAR_MS,
-          bars: splitIndex - start,
-        },
-        validate: {
-          from: splitTs,
-          to: candles[candles.length - 1].timestamp,
-          bars: candles.length - splitIndex,
-        },
+      window: {
+        from: candles[start].timestamp,
+        to: candles[candles.length - 1].timestamp,
+        bars: candles.length - start,
       },
       voteShare: {
         s1: count(votes.s1),
@@ -741,11 +784,9 @@ export class SentimentBacktestService {
         s4: count(votes.s4),
       },
       candidates,
-      bestId,
+      best,
       usable,
-      note: usable
-        ? '验证段至少有一个候选赚钱；结论以验证段为准，训练段只用于挑选规则。'
-        : '所有候选在验证段都是负收益，没有可用的综合策略；训练段最好成绩不能当作结论。',
+      note,
     };
   }
 
@@ -753,41 +794,52 @@ export class SentimentBacktestService {
     rule: ComboRule,
     candles: Candle[],
     atrSeries: number[],
+    regimes: (RegimeEvidence | null)[],
     votes: ComboVotes,
     start: number,
-    splitTs: number,
   ): ComboCandidate {
-    const runner = new Runner(COMBO_MAX_BARS);
+    const candidates: CandidateSeries = new Array(candles.length).fill(null);
     for (let i = start; i < candles.length; i += 1) {
       const atrValue = atrSeries[i];
       const side: Vote =
         Number.isFinite(atrValue) && atrValue > 0 ? rule.decide(votes, i) : 0;
-      runner.step(
+      if (side === 0) continue;
+      candidates[i] = this.toComboCandidate(
+        rule,
+        side === 1 ? 'long' : 'short',
         candles[i],
-        side === 0
-          ? null
-          : this.toComboCandidate(
-              rule,
-              side === 1 ? 'long' : 'short',
-              candles[i],
-              atrValue,
-            ),
+        atrValue,
       );
     }
-
-    const { trades } = runner.result();
-    const train = comboStats(trades.filter((trade) => trade.entryTs < splitTs));
-    const validate = comboStats(trades.filter((trade) => trade.entryTs >= splitTs));
 
     return {
       id: rule.id,
       label: rule.label,
       rule: rule.text,
       signals: rule.signals,
-      eligible: train.trades >= COMBO_MIN_TRADES,
-      train,
-      validate,
-      overfitRisk: train.netPnl > 0 && validate.netPnl <= 0,
+      modes: {
+        atr: runSimulation({
+          idPrefix: `combo-${rule.id}-atr`,
+          candles,
+          startIndex: start,
+          mode: 'atr',
+          regimes,
+          atr: atrSeries,
+          maxBars: COMBO_MAX_BARS,
+          stopAtr: COMBO_STOP_ATR,
+          takeAtr: COMBO_TAKE_ATR,
+          signalAt: (index) => toSimSignal(candidates[index]),
+        }),
+        reverse: runSimulation({
+          idPrefix: `combo-${rule.id}-reverse`,
+          candles,
+          startIndex: start,
+          mode: 'reverse',
+          regimes,
+          atr: atrSeries,
+          signalAt: (index) => toSimSignal(candidates[index]),
+        }),
+      },
     };
   }
 
@@ -1169,12 +1221,15 @@ export class SentimentBacktestService {
 
   private toStrategy(
     id: SentimentStrategyId,
-    baseTs: number,
+    candles: Candle[],
+    atrSeries: number[],
+    regimes: (RegimeEvidence | null)[],
     variants: {
       key: SentimentVariantKey;
       label: string;
       note: string;
-      runner: Runner;
+      candidates: CandidateSeries;
+      maxBars: number;
     }[],
     coverage: SentimentCoverage | null = null,
   ): SentimentStrategyResult {
@@ -1184,22 +1239,29 @@ export class SentimentBacktestService {
       label: meta.label,
       description: meta.description,
       rules: meta.rules,
+      regime: meta.regime,
       exits: meta.exits,
+      exitsReverse: meta.exitsReverse,
       coverage,
       variants: variants.map((variant) => {
-        const { stats, balance, trades } = variant.runner.result();
-        const mapped = trades.map((trade) => ({
-          ...trade,
-          id: trade.id.replace(/^pos-A-/, `${id.toLowerCase()}-`),
-        }));
+        const run = (mode: ExitMode) =>
+          runSimulation({
+            idPrefix: `${id.toLowerCase()}-${variant.key}-${mode}`,
+            candles,
+            startIndex: MIN_INDEX,
+            mode,
+            regimes,
+            atr: atrSeries,
+            maxBars: variant.maxBars,
+            stopAtr: EVENT_STOP_ATR,
+            takeAtr: EVENT_TAKE_ATR,
+            signalAt: (index) => toSimSignal(variant.candidates[index]),
+          });
         return {
           key: variant.key,
           label: variant.label,
           note: variant.note,
-          stats,
-          balance,
-          trades: mapped,
-          equity: buildEquity(baseTs, mapped),
+          modes: { atr: run('atr'), reverse: run('reverse') },
         };
       }),
     };
@@ -1282,69 +1344,12 @@ export class SentimentBacktestService {
   }
 }
 
-/** 单段（训练 / 验证）的统计：胜率、盈亏比、净值、最大回撤都在这里算 */
-function comboStats(trades: SentimentTrade[]): ComboSegmentStats {
-  const startBalance = 10_000;
-  let balance = startBalance;
-  let peak = startBalance;
-  let maxDrawdown = 0;
-  let wins = 0;
-  let losses = 0;
-  let grossProfit = 0;
-  let grossLoss = 0;
-
-  trades.forEach((trade) => {
-    balance += trade.pnl;
-    if (trade.pnl >= 0) {
-      wins += 1;
-      grossProfit += trade.pnl;
-    } else {
-      losses += 1;
-      grossLoss += -trade.pnl;
-    }
-    peak = Math.max(peak, balance);
-    if (peak > 0) {
-      maxDrawdown = Math.max(maxDrawdown, ((peak - balance) / peak) * 100);
-    }
-  });
-
-  return {
-    from: trades.length ? trades[0].entryTs : null,
-    to: trades.length ? trades[trades.length - 1].exitTs : null,
-    trades: trades.length,
-    wins,
-    losses,
-    winRate: trades.length ? (wins / trades.length) * 100 : 0,
-    profitFactor:
-      grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 99 : 0,
-    netPnl: balance - startBalance,
-    balance,
-    maxDrawdown,
-  };
-}
-
 /** 小于 value 的样本占比，0–1 */
-function percentileRank(values: number[], value: number): number {  if (!values.length) return Number.NaN;
+function percentileRank(values: number[], value: number): number {
+  if (!values.length) return Number.NaN;
   let below = 0;
   for (const item of values) {
     if (item < value) below += 1;
   }
   return below / values.length;
-}
-
-function buildEquity(baseTs: number, trades: SentimentTrade[]): SentimentEquityPoint[] {
-  const startBalance = 10_000;
-  const points: SentimentEquityPoint[] = [{ ts: baseTs, balance: startBalance }];
-  let balance = startBalance;
-  trades.forEach((trade) => {
-    balance = Number((balance + trade.pnl).toFixed(2));
-    points.push({ ts: trade.exitTs, balance });
-  });
-
-  const maxPoints = 360;
-  if (points.length <= maxPoints) return points;
-  const stride = Math.ceil(points.length / maxPoints);
-  return points.filter(
-    (_, index) => index === 0 || index === points.length - 1 || index % stride === 0,
-  );
 }
