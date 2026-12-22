@@ -9,3 +9,4 @@ coverage
 apps/api/prisma/*.db
 .turbo
 .idea
+.trae
