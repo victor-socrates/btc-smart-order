@@ -24,11 +24,17 @@ export interface SimTrade {
   side: TradeSide;
   entryTs: number;
   entryPrice: number;
+  /** 开仓时的盈亏净值（仅展示参考；固定本金模式下不参与仓位计算） */
+  equityAtEntry: number;
+  /** 开仓名义金额（USDT），固定本金模式下每笔固定 10,000 */
+  notional: number;
+  /** 开仓 BTC 数量 */
+  qty: number;
   exitTs: number;
   exitPrice: number;
   fee: number;
   pnl: number;
-  /** 这笔成交平仓后的净资金（从 1 万本金起算，已扣开 + 平两笔手续费） */
+  /** 这笔成交平仓后的盈亏净值（固定本金 100,000 + 累计已实现盈亏，已扣开 + 平两笔手续费） */
   balanceAfter: number;
   pnlPct: number;
   reason: TradeReason;
@@ -42,6 +48,12 @@ export interface SimFloatingPosition {
   side: TradeSide;
   entryTs: number;
   entryPrice: number;
+  /** 开仓时的盈亏净值（仅展示参考） */
+  equityAtEntry: number;
+  /** 开仓名义金额（USDT），固定本金模式下每笔固定 10,000 */
+  notional: number;
+  /** 开仓 BTC 数量 */
+  qty: number;
   lastPrice: number;
   bars: number;
   pnl: number;

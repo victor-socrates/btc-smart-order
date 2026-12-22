@@ -11,13 +11,13 @@ import type {
   Trade,
 } from './types';
 
-const START_BALANCE = 10_000;
-/** 单笔风险：账户权益的 0.5% */
-const RISK_PER_TRADE = 0.005;
-/** 名义仓位上限：账户权益的 3 倍 */
-const MAX_NOTIONAL_RATIO = 3;
-/** 双边手续费按 taker 0.05% 计 */
+/** 固定本金 10 万 USDT（不按盈亏复利） */
+const START_BALANCE = 100_000;
+/** 每笔开仓名义固定 1 万 USDT，1x 杠杆 */
+const NOTIONAL_PER_TRADE = 10_000;
+/** 手续费按 1 万名义的 taker 0.05% 单边收取，开仓 + 平仓各一次 */
 const FEE_RATE = 0.0005;
+const ROUND_TRIP_FEE = NOTIONAL_PER_TRADE * FEE_RATE * 2;
 /** 保留全部成交（1 年 15m 回测约千笔），统计要覆盖完整曲线 */
 const MAX_TRADES = 3000;
 
@@ -122,14 +122,9 @@ export class PaperService {
 
   private open(state: PaperState, { signal, bar }: OpenInput) {
     const entry = bar.close;
-    const distance = Math.abs(entry - signal.stopLoss);
-    if (!(distance > 0)) return;
-
-    const riskAmount = state.balance * RISK_PER_TRADE;
-    let qty = riskAmount / distance;
-    const maxQty = (state.balance * MAX_NOTIONAL_RATIO) / entry;
-    qty = Math.min(qty, maxQty);
-    if (!(qty > 0)) return;
+    // 固定本金模式：每笔名义固定 10,000 USDT，BTC 数量 = 10,000 ÷ 开仓价
+    const qty = NOTIONAL_PER_TRADE / entry;
+    if (!(qty > 0) || !Number.isFinite(qty)) return;
 
     const position: Position = {
       id: `pos-${signal.strategy}-${bar.timestamp}`,
@@ -138,7 +133,7 @@ export class PaperService {
       signalId: signal.id,
       entryTs: bar.timestamp,
       entryPrice: entry,
-      qty: Number(qty.toFixed(6)),
+      qty: Number(qty.toFixed(8)),
       stopLoss: signal.stopLoss,
       takeProfit: signal.takeProfit,
       barsHeld: 0,
@@ -154,12 +149,14 @@ export class PaperService {
     reason: CloseReason,
   ) {
     const direction: Side = position.side;
+    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 10,000 − 固定双边手续费 10 USDT
     const gross =
-      (exitPrice - position.entryPrice) * position.qty * (direction === 'long' ? 1 : -1);
-    const fee =
-      (position.entryPrice + exitPrice) * position.qty * FEE_RATE;
+      (direction === 'long' ? 1 : -1) *
+      ((exitPrice - position.entryPrice) / position.entryPrice) *
+      NOTIONAL_PER_TRADE;
+    const fee = ROUND_TRIP_FEE;
     const pnl = gross - fee;
-    const notional = position.entryPrice * position.qty;
+    const notional = NOTIONAL_PER_TRADE;
 
     const trade: Trade = {
       id: position.id,

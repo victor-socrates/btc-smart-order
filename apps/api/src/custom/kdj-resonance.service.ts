@@ -3,7 +3,15 @@ import { MarketService } from '../market/market.service';
 import type { Candle } from '../market/types';
 import { adx, atr, kdj } from '../signals/indicators';
 import {
+  ATR_POSITION_RULE,
+  FEE_RULE,
+  LEVERAGE_RULE,
   MODE_META,
+  PNL_RULE,
+  REVERSE_POSITION_RULE,
+  START_BALANCE,
+  NOTIONAL_PER_TRADE,
+  LEVERAGE,
   runSimulation,
   type ExitMode,
   type SimResult,
@@ -35,8 +43,7 @@ const MIN_TRADES = 30;
 const ATR_STOP = 1.5;
 const ATR_TAKE = 3;
 const ATR_MAX_BARS = 24;
-/** 反手模式按当时净值的 1 倍名义开仓 */
-const NOTIONAL_RATIO = 1;
+/** 手续费按 1 万名义的 taker 0.05% 单边收取 */
 const FEE_RATE = 0.0005;
 const ATR_PERIOD = 14;
 
@@ -80,8 +87,10 @@ export interface KdjResonanceResult {
   regime: 'range';
   params: {
     kdj: { n: number; k: number; d: number };
+    principal: number;
+    notionalPerTrade: number;
+    leverage: number;
     feeRate: number;
-    notionalRatio: number;
     minTrades: number;
     atrStop: number;
     atrTake: number;
@@ -298,7 +307,7 @@ export class KdjResonanceService {
           (variant) =>
             `${variant.alignmentLabel}：净盈亏 ${fmtSigned(
               variant.result.stats.netPnl,
-            )}，净值 ${variant.result.balance.toFixed(2)}（含浮动 ${variant.result.equityValue.toFixed(
+            )}，盈亏净值 ${variant.result.balance.toFixed(2)}（含浮动 ${variant.result.equityValue.toFixed(
               2,
             )}）`,
         )
@@ -337,8 +346,10 @@ export class KdjResonanceService {
       regime: 'range',
       params: {
         kdj: { n: KDJ_N, k: KDJ_K, d: KDJ_D },
+        principal: START_BALANCE,
+        notionalPerTrade: NOTIONAL_PER_TRADE,
+        leverage: LEVERAGE,
         feeRate: FEE_RATE,
-        notionalRatio: NOTIONAL_RATIO,
         minTrades: MIN_TRADES,
         atrStop: ATR_STOP,
         atrTake: ATR_TAKE,
@@ -361,13 +372,19 @@ export class KdjResonanceService {
         `止盈：多头 开仓价 + ${ATR_TAKE}×ATR(14)，空头 开仓价 − ${ATR_TAKE}×ATR(14)`,
         `超时：持有满 ${ATR_MAX_BARS} 根 15m（6 小时）按当根收盘价平仓`,
         '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-        '仓位：单笔风险 0.5% 账户权益，名义敞口上限 3 倍',
+        ATR_POSITION_RULE,
+        LEVERAGE_RULE,
+        FEE_RULE,
+        PNL_RULE,
       ],
       exitsReverse: [
         '没有止损、没有止盈、没有超时，任何情况下都不强制离场',
         '持多期间出现做空共振 → 当根 15m 收盘价平多并立刻开空，反之同理（反手）',
         '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
-        '仓位：每次开仓按当时净值的 1 倍名义',
+        REVERSE_POSITION_RULE,
+        LEVERAGE_RULE,
+        FEE_RULE,
+        PNL_RULE,
         '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
       ],
       variants,

@@ -4,7 +4,12 @@ import type { Candle } from '../market/types';
 import { adx, atr, sma } from '../signals/indicators';
 import type { Signal } from '../signals/types';
 import {
+  ATR_POSITION_RULE,
+  FEE_RULE,
+  LEVERAGE_RULE,
   MODE_META,
+  PNL_RULE,
+  REVERSE_POSITION_RULE,
   runSimulation,
   type ExitMode,
   type SimResult,
@@ -295,7 +300,10 @@ const REVERSE_EXITS = [
   '没有止损、没有止盈、没有超时，任何情况下都不强制离场',
   '持多期间出现做空信号 → 当根收盘价平多并立刻开空，反之同理（反手）',
   '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
-  '仓位：每次开仓按当时净值的 1 倍名义，不加仓也不减仓',
+  REVERSE_POSITION_RULE,
+  LEVERAGE_RULE,
+  FEE_RULE,
+  PNL_RULE,
   '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
 ];
 
@@ -407,6 +415,8 @@ Object.values(STRATEGY_META).forEach((meta) => {
       : '市况闸门：只在趋势市开仓，判定为震荡市时当根信号直接作废（偏趋势跟随类指标）',
   );
   meta.rules.push(MARKET_REGIME_RULE);
+  // 仓位与手续费口径：固定本金 10 万、每笔名义 1 万、1x、历史成交按新口径重跑
+  meta.exits.push(ATR_POSITION_RULE, LEVERAGE_RULE, FEE_RULE, PNL_RULE);
 });
 
 interface CandidateSignal {

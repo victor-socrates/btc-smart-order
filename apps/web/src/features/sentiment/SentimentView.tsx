@@ -89,17 +89,32 @@ const COMBO_RULES = [
   '全周期单段连续回测（不做训练/验证切分），每笔只用当时及之前已收盘的数据；不足 30 笔的候选不参与排名',
 ];
 
+const FIXED_SIZING_RULE =
+  '本金与杠杆：固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT，1 倍杠杆（不加杠杆倍数）；不按盈亏复利，仓位不随账户盈亏放大或缩小';
+const FIXED_FEE_RULE =
+  '手续费：开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取，单笔往返合计 10 USDT；反手时平旧仓与开新仓分别计费';
+const FIXED_PNL_RULE =
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动';
+
 const COMBO_ATR_EXITS = [
   '止损：入场收盘价 ∓ 1.5×ATR(14)',
   '止盈：入场收盘价 ± 3×ATR(14)',
   '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
   '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
+  '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价',
+  FIXED_SIZING_RULE,
+  FIXED_FEE_RULE,
+  FIXED_PNL_RULE,
 ];
 
 const COMBO_REVERSE_EXITS = [
   '没有止损、没有止盈、没有超时',
   '反向信号即当根收盘价平旧仓并立刻反向开仓，手续费按「平 + 开」两笔各收一次',
-  '仓位按当时净值的 1 倍名义，数据末尾未平仓位计浮动，不计入已平仓统计',
+  '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价',
+  FIXED_SIZING_RULE,
+  FIXED_FEE_RULE,
+  FIXED_PNL_RULE,
+  '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓统计',
 ];
 
 function StatsTable({
@@ -211,11 +226,11 @@ function VariantCompare({
       })),
     },
     {
-      label: '期末净值',
+      label: '期末盈亏净值',
       values: variants.map((variant) => ({
         key: variant.key,
         value: fixed(variant.modes[mode].balance, 2),
-        tone: (variant.modes[mode].balance >= 10_000 ? 'up' : 'down') as 'up' | 'down',
+        tone: (variant.modes[mode].balance >= 100_000 ? 'up' : 'down') as 'up' | 'down',
       })),
     },
     {
@@ -301,7 +316,7 @@ function ComboPanel({
               <th>胜率</th>
               <th>盈亏比</th>
               <th>盈亏</th>
-              <th>净值</th>
+              <th>盈亏净值</th>
               <th>最大回撤</th>
               <th>备注</th>
             </tr>
@@ -328,7 +343,7 @@ function ComboPanel({
                   <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
                     {fixedSigned(result.stats.netPnl, 2)}
                   </td>
-                  <td className={result.balance >= 10_000 ? 'up' : 'down'}>
+                  <td className={result.balance >= 100_000 ? 'up' : 'down'}>
                     {fixed(result.balance, 2)}
                   </td>
                   <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
@@ -509,7 +524,7 @@ export function SentimentView({
               ))}
             </div>
             <span className="strategy-tag muted">
-              对比表同时列出两套口径，统计卡 / 净值曲线 / 成交明细 / 图标记跟随所选口径
+              对比表同时列出两套口径，统计卡 / 盈亏净值曲线 / 成交明细 / 图标记跟随所选口径
             </span>
           </div>
         ) : null}
@@ -674,7 +689,7 @@ export function SentimentView({
           </section>
 
           <section className="panel-block">
-            <h3>按日净资金走势 · {activeMode.label}</h3>
+            <h3>按日盈亏净值走势 · {activeMode.label}</h3>
             <DailyEquityChart points={activeMode.equity} />
           </section>
 
@@ -695,8 +710,11 @@ export function SentimentView({
       ) : null}
 
       <p className="disclaimer">
-        回测使用交易所历史 15m K 线逐根回放，撑压线只使用当根之前的数据计算（刷新间隔
-        2 小时、放量时立即重算），按收盘价成交、双边手续费 0.05%、ATR 口径下单笔风险 0.5%，
+        回测使用交易所历史 15m 已收盘 K 线逐根回放，撑压线只使用当根之前的数据计算（刷新间隔
+        2 小时、放量时立即重算），按收盘价成交：固定本金 100,000 USDT，每笔开仓名义固定 10,000
+        USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价
+        × 10,000 − 手续费；开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10
+        USDT，反手按平仓 + 开仓两笔分别计费）；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，
         不含滑点与资金费率。S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的
         资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据。
         爆仓量没有历史数据，因此不参与任何信号。结果仅用于评估规则，不构成任何投资建议。

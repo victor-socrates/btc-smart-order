@@ -66,9 +66,9 @@ interface Props {
   markerColor?: string;
   /** 主图撑压线，只有情绪页会传 */
   priceLines?: ChartPriceLine[];
-  /** 十字光标所在 K 线的开盘时间，用于和净值曲线做纵向联动 */
+  /** 十字光标所在 K 线的开盘时间，用于和盈亏净值曲线做纵向联动 */
   onCrosshair?: (ts: number | null) => void;
-  /** 逐笔净值（初始点 + 每次平仓一个点），画成 K 线下方的净值副图 */
+  /** 逐笔盈亏净值（初始点 100,000 + 每次平仓一个点），画成 K 线下方的盈亏净值副图 */
   equity?: { ts: number; balance: number }[];
   /** 跟随容器高度铺满：主图与副图各占一半，不出现整页滚动（首页用） */
   fitHeight?: boolean;
@@ -169,7 +169,7 @@ const SUB_PANE_GAPS: Partial<Record<(typeof SUB_PANES)[number], { top: number; b
 /** 首屏默认展示的 K 线根数：数据仍保留 1000 根，左侧可拖出更早的部分 */
 const DEFAULT_VISIBLE_BARS = 300;
 
-/** 净值副图：固定贴在所有副图最下方，与 K 线共用时间轴 */
+/** 盈亏净值副图：固定贴在所有副图最下方，与 K 线共用时间轴 */
 const EQUITY_PANE_ID = 'pane_equity';
 const EQUITY_PANE_HEIGHT = 110;
 const EQUITY_COLOR = '#7c8cff';
@@ -212,23 +212,23 @@ function computeShellHeight(config: IndicatorConfig, hasEquity: boolean): number
 }
 
 /**
- * 净值序列按时间戳对齐到每根 K 线（阶梯式：只有成交那一根才跳变）。
+ * 盈亏净值序列按时间戳对齐到每根 K 线（阶梯式：只有成交那一根才跳变）。
  * 指标模板的 calc 是全局注册的，只能通过这个模块级缓存读取当前策略的序列。
  */
 let equityLookup: Map<number, number> | null = null;
 
 registerIndicator({
   name: 'EQUITY',
-  shortName: '净值',
+  shortName: '盈亏净值',
   precision: 2,
-  figures: [{ key: 'equity', title: '净值: ', type: 'line' }],
+  figures: [{ key: 'equity', title: '盈亏净值: ', type: 'line' }],
   calc: (dataList: { timestamp: number }[]) =>
     dataList.map((item) => ({
       equity: equityLookup?.get(item.timestamp) ?? null,
     })),
 } as Parameters<typeof registerIndicator>[0]);
 
-/** 逐笔净值按时间摊到每根 K 线：两次成交之间保持水平，成交那根跳变 */
+/** 逐笔盈亏净值按时间摊到每根 K 线：两次成交之间保持水平，成交那根跳变 */
 function buildEquityLookup(
   points: { ts: number; balance: number }[] | undefined,
   candles: { timestamp: number }[],
@@ -240,7 +240,7 @@ function buildEquityLookup(
   let cursor = 0;
   let current: number | null = null;
   for (const candle of candles) {
-    // 早于净值序列起点的 K 线（包括回测区间之前的历史分页）不伪造净值
+    // 早于盈亏净值序列起点的 K 线（包括回测区间之前的历史分页）不伪造盈亏净值
     if (candle.timestamp < firstTs) continue;
     while (cursor < sorted.length && sorted[cursor].ts <= candle.timestamp) {
       current = sorted[cursor].balance;
@@ -1746,9 +1746,9 @@ export function ChartPanel({
     if (config.rsi.enabled) {
       pushSubPane('pane_rsi', 'RSI', palette.rsi, `RSI(${config.rsi.periods.join(',')})`, 2);
     }
-    // 净值副图：十字光标所在的这根 K 线对应多少净值，直接显示在图例里
+    // 盈亏净值副图：十字光标所在的这根 K 线对应多少盈亏净值，直接显示在图例里
     if (equityMap) {
-      pushSubPane(EQUITY_PANE_ID, 'EQUITY', [EQUITY_COLOR], '净值', 2);
+      pushSubPane(EQUITY_PANE_ID, 'EQUITY', [EQUITY_COLOR], '盈亏净值', 2);
     }
     if (config.macd.enabled) {
       pushSubPane(

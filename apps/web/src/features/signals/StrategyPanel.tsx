@@ -239,7 +239,7 @@ export function StrategyPanel({
   }, [strategy]);
 
   const result = backtest.data?.strategies[strategy];
-  // Tab 切换只换数据源：统计卡、净值副图、成交明细、K 线标记一起跟着换，不会残留旧口径
+  // Tab 切换只换数据源：统计卡、盈亏净值副图、成交明细、K 线标记一起跟着换，不会残留旧口径
   const active = result?.modes[mode];
   const history = useChartHistory({
     candles,
@@ -355,7 +355,7 @@ export function StrategyPanel({
             }
           />
           <span className="strategy-tag muted">
-            {backtest.data?.modes[mode].note ?? '切换口径后，统计卡 / 净值副图 / 成交明细 / K 线标记一起切换'}
+            {backtest.data?.modes[mode].note ?? '切换口径后，统计卡 / 盈亏净值副图 / 成交明细 / K 线标记一起切换'}
           </span>
         </div>
       </header>
@@ -409,7 +409,7 @@ export function StrategyPanel({
           </section>
 
           <section className="panel-block">
-            <h3>按日净资金走势 · {active.label}</h3>
+            <h3>按日盈亏净值走势 · {active.label}</h3>
             <DailyEquityChart points={active.equity} />
           </section>
 
@@ -430,8 +430,11 @@ export function StrategyPanel({
       ) : null}
 
       <p className="disclaimer">
-        回测使用交易所历史 15m K 线逐根回放，按收盘价成交、双边手续费 0.05%、ATR 口径下
-        单笔风险 0.5%，不包含滑点与资金费率；结果仅用于评估规则，不构成任何投资建议。
+        回测使用交易所历史 15m 已收盘 K 线逐根回放，按收盘价成交：固定本金 100,000 USDT，每笔开仓名义固定
+        10,000 USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷
+        开仓价 × 10,000 − 手续费；开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10
+        USDT，反手按平仓 + 开仓两笔分别计费）；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，
+        不包含滑点与资金费率；结果仅用于评估规则，不构成任何投资建议。
         {backtest.data ? ` ${backtest.data.regimeOverfitNote}。` : ''}
       </p>
 

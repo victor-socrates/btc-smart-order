@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react';
 import { fixed } from '@/features/market/lib/format';
 
 interface Props {
-  /** 逐笔净值序列（初始点 + 每次平仓一个点，可能含末尾浮动持仓点） */
+  /** 逐笔盈亏净值序列（初始点 100,000 + 每次平仓一个点，只累计已实现盈亏；末尾浮动另标） */
   points: { ts: number; balance: number }[];
 }
 
 const WIDTH = 640;
 const HEIGHT = 150;
 const PAD = 10;
-const START_BALANCE = 10_000;
+const START_BALANCE = 100_000;
 /** x 轴刻度数量：首尾各一个，中间均分，避免标签挤在一起 */
 const TICK_COUNT = 5;
 
@@ -44,8 +44,8 @@ function tickLabel(ts: number, prevTs: number | null): string {
 }
 
 /**
- * 逐笔净值按日收盘归并：同一天只保留最后一个点（当天收盘时的净资金），
- * 没有成交的日子沿用前一天余额，形成连续的按日净资金序列；只使用已发生的点。
+ * 逐笔盈亏净值按日收盘归并：同一天只保留最后一个点（当天收盘时的盈亏净值），
+ * 没有成交的日子沿用前一天数值，形成连续的按日盈亏净值序列；只使用已发生的点。
  */
 function toDailyEquity(points: { ts: number; balance: number }[]) {
   if (!points.length) return [];
@@ -74,13 +74,13 @@ function toDailyEquity(points: { ts: number; balance: number }[]) {
   return result;
 }
 
-/** 三处策略页共用的按日净资金走势图：横轴按日、5 个刻度带年份、hover 吸附显示日期与净资金 */
+/** 三处策略页共用的按日盈亏净值走势图：横轴按日、5 个刻度带年份、hover 吸附显示日期与盈亏净值 */
 export function DailyEquityChart({ points }: Props) {
   const daily = useMemo(() => toDailyEquity(points), [points]);
   const [hover, setHover] = useState<{ index: number; x: number } | null>(null);
 
   if (daily.length < 2) {
-    return <p className="empty-hint">没有成交，净资金保持初始 10000。</p>;
+    return <p className="empty-hint">没有成交，盈亏净值保持初始 100000。</p>;
   }
 
   const values = daily.map((point) => point.balance);
@@ -119,11 +119,11 @@ export function DailyEquityChart({ points }: Props) {
     <div className="equity-chart">
       <div className="equity-meta">
         <span>
-          净资金 <b style={{ color }}>{fixed(last, 2)}</b> USDT
+          盈亏净值 <b style={{ color }}>{fixed(last, 2)}</b> USDT
         </span>
         <span>初始 {START_BALANCE}</span>
         <span>
-          区间 {fixed(min, 0)} – {fixed(max, 0)}
+          盈亏净值区间 {fixed(min, 0)} – {fixed(max, 0)}
         </span>
         <span>
           {dayLabel(daily[0].ts)} → {dayLabel(daily[daily.length - 1].ts)}（按日收盘）
@@ -135,7 +135,7 @@ export function DailyEquityChart({ points }: Props) {
         onMouseMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           if (!rect.width) return;
-          // 鼠标位置换算到 SVG 坐标，再吸附到最近的按日净值点
+          // 鼠标位置换算到 SVG 坐标，再吸附到最近的按日盈亏净值点
           const svgX = ((event.clientX - rect.left) / rect.width) * WIDTH;
           const raw = (svgX - PAD) / stepX;
           const index = Math.max(0, Math.min(daily.length - 1, Math.round(raw)));
@@ -147,7 +147,7 @@ export function DailyEquityChart({ points }: Props) {
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           preserveAspectRatio="none"
           role="img"
-          aria-label="按日净资金走势"
+          aria-label="按日盈亏净值走势"
         >
           <line
             x1={PAD}
@@ -182,7 +182,9 @@ export function DailyEquityChart({ points }: Props) {
                 transform: tipAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
               }}
             >
-              <span>{dayLabel(hovered.ts)}</span>
+              <span>
+                {dayLabel(hovered.ts)} · 盈亏净值
+              </span>
               <b style={{ color }}>{fixed(hovered.balance, 2)} USDT</b>
             </div>
           </>

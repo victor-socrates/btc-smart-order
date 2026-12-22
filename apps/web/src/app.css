@@ -1319,8 +1319,17 @@ button {
 
 .trades-scroll {
   max-height: 520px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
+  /* 始终预留滚动条槽位：滚动条出现/消失时表格列宽不跳动 */
+  scrollbar-gutter: stable;
+}
+
+/* 成交明细固定列宽：百分比列宽合计 100%，不随内容自适应 */
+.trades-table.trade-table {
+  table-layout: fixed;
+  width: 100%;
 }
 
 .trades-scroll .trades-table th {
@@ -1328,6 +1337,9 @@ button {
   top: 0;
   z-index: 1;
   background: var(--panel);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .trades-scroll .trades-table tbody tr.trade-row td {
@@ -1344,7 +1356,7 @@ button {
 }
 
 .trade-basis-text {
-  max-width: 520px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1373,7 +1385,7 @@ button {
 }
 
 .trades-table .trade-basis {
-  max-width: 520px;
+  max-width: none;
   font-size: 10.5px;
   color: var(--muted);
 }

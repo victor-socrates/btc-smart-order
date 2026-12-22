@@ -12,15 +12,29 @@ export type ExitMode = 'atr' | 'reverse';
 export type Side = 'long' | 'short';
 export type TradeReason = 'tp' | 'sl' | 'timeout' | 'reverse';
 
-export const START_BALANCE = 10_000;
-/** 双边手续费按 taker 0.05% 计，开仓 + 平仓各收一次 */
+/** 固定本金 10 万 USDT（不按盈亏复利，仓位不随账户盈亏放大缩小） */
+export const START_BALANCE = 100_000;
+/** 每笔开仓名义固定 1 万 USDT */
+export const NOTIONAL_PER_TRADE = 10_000;
+/** 固定 1 倍杠杆（不额外乘杠杆倍数） */
+export const LEVERAGE = 1;
+/** 手续费按 1 万名义的 taker 0.05% 单边收取，开仓 + 平仓各一次 */
 export const FEE_RATE = 0.0005;
-/** ATR 口径：单笔风险 0.5% 账户权益，名义敞口上限 3 倍 */
-const RISK_PER_TRADE = 0.005;
-const MAX_NOTIONAL_RATIO = 3;
-/** 反手口径：没有止损，按当时净值的 1 倍名义开仓 */
-const REVERSE_NOTIONAL_RATIO = 1;
+export const FEE_PER_SIDE = NOTIONAL_PER_TRADE * FEE_RATE;
+export const ROUND_TRIP_FEE = FEE_PER_SIDE * 2;
 const BAR_MS = 15 * 60_000;
+
+/** 仓位与费用口径说明：三处策略页的规则区直接复用同一段文字 */
+export const LEVERAGE_RULE =
+  '本金与杠杆：固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT，1 倍杠杆（不加杠杆倍数）；不按盈亏复利，仓位不随账户盈亏放大或缩小';
+export const FEE_RULE =
+  '手续费：开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取，单笔往返合计 10 USDT；反手时平旧仓与开新仓分别计费';
+export const ATR_POSITION_RULE =
+  '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价；与止损距离、当时盈亏净值无关';
+export const REVERSE_POSITION_RULE =
+  '反手口径仓位与 ATR 口径相同：每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价';
+export const PNL_RULE =
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动';
 
 /** 逐根信号：离场点位由策略自己给，没给就用 stopAtr / takeAtr 现算 */
 export interface SimSignal {
@@ -36,6 +50,12 @@ export interface SimTrade {
   side: Side;
   entryTs: number;
   entryPrice: number;
+  /** 开仓时的已实现净值（余额），用来核算开仓名义 */
+  equityAtEntry: number;
+  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 */
+  notional: number;
+  /** 开仓 BTC 数量 */
+  qty: number;
   exitTs: number;
   exitPrice: number;
   fee: number;
@@ -57,6 +77,12 @@ export interface SimFloatingPosition {
   side: Side;
   entryTs: number;
   entryPrice: number;
+  /** 开仓时的已实现净值（余额） */
+  equityAtEntry: number;
+  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 */
+  notional: number;
+  /** 开仓 BTC 数量 */
+  qty: number;
   lastPrice: number;
   bars: number;
   pnl: number;
@@ -169,6 +195,8 @@ interface OpenPosition {
   entryTs: number;
   entryIndex: number;
   entryPrice: number;
+  /** 开仓时的已实现净值（余额），开仓时记录 */
+  equityAtEntry: number;
   qty: number;
   stopLoss: number;
   takeProfit: number;
@@ -295,14 +323,15 @@ export function runSimulation(input: {
         reversals += 1;
         position = null;
       }
-      const qty = (balance * REVERSE_NOTIONAL_RATIO) / bar.close;
+      const qty = NOTIONAL_PER_TRADE / bar.close;
       if (!(qty > 0) || !Number.isFinite(qty)) continue;
       position = {
         side: signal.side,
         entryTs: bar.timestamp,
         entryIndex: i,
         entryPrice: bar.close,
-        qty: Number(qty.toFixed(6)),
+        equityAtEntry: balance,
+        qty: Number(qty.toFixed(8)),
         stopLoss: 0,
         takeProfit: 0,
         barsHeld: 0,
@@ -327,11 +356,8 @@ export function runSimulation(input: {
       continue;
     }
 
-    const distance = Math.abs(entry - stopLoss);
-    if (!(distance > 0)) continue;
-    const riskAmount = balance * RISK_PER_TRADE;
-    const maxQty = (balance * MAX_NOTIONAL_RATIO) / entry;
-    const qty = Math.min(riskAmount / distance, maxQty);
+    // 固定本金模式：仓位与止损距离 / 账户盈亏无关，每笔名义固定 10,000 USDT
+    const qty = NOTIONAL_PER_TRADE / entry;
     if (!(qty > 0) || !Number.isFinite(qty)) continue;
 
     position = {
@@ -339,7 +365,8 @@ export function runSimulation(input: {
       entryTs: bar.timestamp,
       entryIndex: i,
       entryPrice: entry,
-      qty: Number(qty.toFixed(6)),
+      equityAtEntry: balance,
+      qty: Number(qty.toFixed(8)),
       stopLoss,
       takeProfit,
       barsHeld: 0,
@@ -352,15 +379,19 @@ export function runSimulation(input: {
   let holding: SimStatusHolding | null = null;
   if (position && lastBar) {
     const direction = position.side === 'long' ? 1 : -1;
-    const gross = (lastBar.close - position.entryPrice) * position.qty * direction;
-    const notional = position.entryPrice * position.qty;
+    // 浮动盈亏按最后收盘价估值，并预估扣除开 + 平两笔固定手续费
+    const gross =
+      (direction * (lastBar.close - position.entryPrice)) / position.entryPrice * NOTIONAL_PER_TRADE;
     const bars = Math.max(0, lastIndex - position.entryIndex);
-    const pnl = Number(gross.toFixed(2));
-    const pnlPct = Number(((gross / notional) * 100).toFixed(2));
+    const pnl = Number((gross - ROUND_TRIP_FEE).toFixed(2));
+    const pnlPct = Number(((pnl / NOTIONAL_PER_TRADE) * 100).toFixed(2));
     floating = {
       side: position.side,
       entryTs: position.entryTs,
       entryPrice: position.entryPrice,
+      equityAtEntry: position.equityAtEntry,
+      notional: NOTIONAL_PER_TRADE,
+      qty: position.qty,
       lastPrice: lastBar.close,
       bars,
       pnl,
@@ -379,8 +410,7 @@ export function runSimulation(input: {
       pnlPct,
       notes: position.notes,
     };
-    // 浮动仓位按最后收盘价计入净值曲线终点，但不进入已平仓成交
-    equity.push({ ts: lastBar.timestamp, balance: Number((balance + gross).toFixed(2)) });
+    // 盈亏净值序列只累计已实现盈亏；末尾未平仓位单独记在 floating 里
   }
 
   const stats = computeStats(trades);
@@ -423,10 +453,12 @@ export function runSimulation(input: {
     barIndex: number,
   ): number {
     const direction = open.side === 'long' ? 1 : -1;
-    const gross = (exitPrice - open.entryPrice) * open.qty * direction;
-    const fee = (open.entryPrice + exitPrice) * open.qty * FEE_RATE;
+    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 10,000 − 固定双边手续费 10 USDT
+    const gross =
+      (direction * (exitPrice - open.entryPrice)) / open.entryPrice * NOTIONAL_PER_TRADE;
+    const fee = ROUND_TRIP_FEE;
     const pnl = gross - fee;
-    const notional = open.entryPrice * open.qty;
+    const notional = NOTIONAL_PER_TRADE;
     const next = Number((current + pnl).toFixed(4));
     const market = regimes[open.entryIndex] ?? null;
 
@@ -435,6 +467,9 @@ export function runSimulation(input: {
       side: open.side,
       entryTs: open.entryTs,
       entryPrice: open.entryPrice,
+      equityAtEntry: open.equityAtEntry,
+      notional,
+      qty: open.qty,
       exitTs,
       exitPrice,
       fee: Number(fee.toFixed(4)),

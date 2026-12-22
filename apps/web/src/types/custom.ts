@@ -41,8 +41,10 @@ export interface KdjResonanceResult {
   regime: 'range';
   params: {
     kdj: { n: number; k: number; d: number };
+    principal: number;
+    notionalPerTrade: number;
+    leverage: number;
     feeRate: number;
-    notionalRatio: number;
     minTrades: number;
     atrStop: number;
     atrTake: number;

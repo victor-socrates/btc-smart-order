@@ -34,6 +34,51 @@ export function dayOf(ts: number | null): string {
 }
 
 export const SIDE_LABEL = { long: '多', short: '空' } as const;
+
+/** BTC 数量展示：保留最多 8 位小数并去掉末尾多余的 0 */
+function qtyText(qty: number): string {
+  return qty.toFixed(8).replace(/\.?0+$/, '') || '0';
+}
+
+/** 成交明细固定列宽（百分比，合计 100%）：配合 table-layout: fixed，滚动条显隐不挤动列位 */
+const TRADE_COLUMNS: { label: string; width: string; title?: string }[] = [
+  { label: '开仓', width: '8.5%' },
+  { label: '平仓', width: '8.5%' },
+  { label: '方向', width: '4.5%' },
+  { label: '入场', width: '7.5%' },
+  { label: '出场', width: '7.5%' },
+  {
+    label: '名义金额',
+    width: '8.5%',
+    title:
+      '每笔开仓名义固定 10,000 USDT（1x 杠杆，不按盈亏复利）；名义金额 = BTC 数量 × 开仓价',
+  },
+  {
+    label: 'BTC 数量',
+    width: '7.5%',
+    title: '开仓 BTC 数量 = 10,000 USDT ÷ 开仓价',
+  },
+  {
+    label: '盈亏',
+    width: '7.5%',
+    title:
+      '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT（开仓、平仓各 5 USDT）',
+  },
+  {
+    label: '盈亏净值',
+    width: '8%',
+    title:
+      '这笔成交平仓后的盈亏净值 = 固定本金 100,000 + 累计已实现盈亏（已扣开 + 平两笔手续费共 10 USDT）',
+  },
+  {
+    label: '市场',
+    width: '7%',
+    title: '按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）',
+  },
+  { label: '原因', width: '5.5%' },
+  { label: '持有', width: '4.5%' },
+  { label: '开仓依据', width: '15%' },
+];
 export const REASON_LABEL = {
   tp: '止盈',
   sl: '止损',
@@ -224,7 +269,7 @@ export function StatsCards({
   from: number | null;
   to: number | null;
 }) {
-  const startBalance = 10_000;
+  const startBalance = 100_000;
   const stats = result.stats;
   const totalPct = ((result.balance - startBalance) / startBalance) * 100;
   const interval = openInterval(from, to, stats.count);
@@ -236,9 +281,9 @@ export function StatsCards({
     tone?: 'up' | 'down';
   }[] = [
     {
-      label: '回测净值',
+      label: '盈亏净值',
       value: fixed(result.balance, 2),
-      hint: `已平仓，初始 ${startBalance}`,
+      hint: `已平仓，固定本金 ${startBalance}`,
     },
     {
       label: '累计盈亏',
@@ -253,7 +298,7 @@ export function StatsCards({
     },
     { label: '盈亏比', value: fixed(stats.profitFactor, 2), hint: '总盈利 / 总亏损' },
     { label: '每笔期望', value: fixed(stats.expectancy, 2), hint: 'USDT / 笔' },
-    { label: '最大回撤', value: `${fixed(stats.maxDrawdown, 2)}%`, hint: '按净值峰谷' },
+    { label: '最大回撤', value: `${fixed(stats.maxDrawdown, 2)}%`, hint: '按盈亏净值峰谷' },
     { label: '最大连亏', value: `${stats.maxConsecutiveLosses}`, hint: '笔' },
     { label: '成交笔数', value: `${stats.count}`, hint: '已平仓' },
     { label: '平均开仓间隔', value: interval.value, hint: interval.hint },
@@ -273,7 +318,10 @@ export function StatsCards({
     hint: result.floating
       ? `${result.floating.side === 'long' ? '多' : '空'} ${
           result.floating.bars
-        } 根未平，计入后净值 ${fixed(result.equityValue, 2)}`
+        } 根未平，按最后收盘价并预估扣 10 USDT 双边手续费；含浮动盈亏净值 ${fixed(
+          result.equityValue,
+          2,
+        )}`
       : '末尾无未平仓位',
     tone: result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : undefined,
   });
@@ -345,26 +393,29 @@ export function TradeTable({
 
   return (
     <div className="trades-scroll" ref={scrollRef}>
-      <table className="trades-table">
+      <table className="trades-table trade-table">
+        <colgroup>
+          {TRADE_COLUMNS.map((column) => (
+            <col key={column.label} style={{ width: column.width }} />
+          ))}
+        </colgroup>
         <thead ref={headRef}>
           <tr>
-            <th>开仓</th>
-            <th>平仓</th>
-            <th>方向</th>
-            <th>入场</th>
-            <th>出场</th>
-            <th>盈亏</th>
-            <th title="这笔成交平仓后的净资金（从 1 万本金起算，已扣开 + 平两笔手续费）">净资金</th>
-            <th title="按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）">市场</th>
-            <th>原因</th>
-            <th>持有</th>
-            <th className="trade-basis">开仓依据</th>
+            {TRADE_COLUMNS.map((column) => (
+              <th
+                key={column.label}
+                className={column.label === '开仓依据' ? 'trade-basis' : undefined}
+                title={column.title}
+              >
+                {column.label}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {topPad > 0 ? (
             <tr aria-hidden="true">
-              <td colSpan={11} className="trade-spacer" style={{ height: topPad }} />
+              <td colSpan={TRADE_COLUMNS.length} className="trade-spacer" style={{ height: topPad }} />
             </tr>
           ) : null}
           {virtualRows.map((virtualRow) => {
@@ -378,6 +429,17 @@ export function TradeTable({
                 </td>
                 <td>{fixed(trade.entryPrice, 1)}</td>
                 <td>{fixed(trade.exitPrice, 1)}</td>
+                <td
+                  title={`每笔名义固定 10,000 USDT · 杠杆 1x · 开仓时盈亏净值 ${fixed(
+                    trade.equityAtEntry,
+                    2,
+                  )} USDT`}
+                >
+                  {fixed(trade.notional, 2)}
+                </td>
+                <td title={`${qtyText(trade.qty)} BTC × 入场价 ${fixed(trade.entryPrice, 1)}`}>
+                  {qtyText(trade.qty)}
+                </td>
                 <td className={trade.pnl >= 0 ? 'up' : 'down'}>{fixedSigned(trade.pnl, 2)}</td>
                 <td>{fixed(trade.balanceAfter, 2)}</td>
                 <td
@@ -405,7 +467,7 @@ export function TradeTable({
           })}
           {bottomPad > 0 ? (
             <tr aria-hidden="true">
-              <td colSpan={11} className="trade-spacer" style={{ height: bottomPad }} />
+              <td colSpan={TRADE_COLUMNS.length} className="trade-spacer" style={{ height: bottomPad }} />
             </tr>
           ) : null}
           {floating ? (
@@ -423,6 +485,17 @@ export function TradeTable({
               </td>
               <td>{fixed(floating.entryPrice, 1)}</td>
               <td>{fixed(floating.lastPrice, 1)}</td>
+              <td
+                title={`每笔名义固定 10,000 USDT · 杠杆 1x · 开仓时盈亏净值 ${fixed(
+                  floating.equityAtEntry,
+                  2,
+                )} USDT`}
+              >
+                {fixed(floating.notional, 2)}
+              </td>
+              <td title={`${qtyText(floating.qty)} BTC × 入场价 ${fixed(floating.entryPrice, 1)}`}>
+                {qtyText(floating.qty)}
+              </td>
               <td className={floating.pnl >= 0 ? 'up' : 'down'}>
                 {fixedSigned(floating.pnl, 2)}
               </td>

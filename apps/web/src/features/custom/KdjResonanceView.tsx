@@ -51,17 +51,26 @@ const FALLBACK_RULES = [
   '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；趋势市里该次共振直接作废（反手模式只拦开仓/反手，不强制平仓，仍保持始终在场）',
 ];
 
+const FALLBACK_SIZING_EXITS = [
+  '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价',
+  '本金与杠杆：固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT，1 倍杠杆（不加杠杆倍数）；不按盈亏复利，仓位不随账户盈亏放大或缩小',
+  '手续费：开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取，单笔往返合计 10 USDT；反手时平旧仓与开新仓分别计费',
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动',
+];
+
 const FALLBACK_ATR_EXITS = [
   '止损：多头 开仓价 − 1.5×ATR(14)，空头 开仓价 + 1.5×ATR(14)',
   '止盈：多头 开仓价 + 3×ATR(14)，空头 开仓价 − 3×ATR(14)',
   '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
   '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
+  ...FALLBACK_SIZING_EXITS,
 ];
 
 const FALLBACK_REVERSE_EXITS = [
   '只在出现反向共振信号时平仓，成交价 = 该根 15m 收盘价',
   '平仓与反向开仓同一时点完成，按「平 + 开」两笔成本各收一次手续费',
-  '数据末尾未平仓位记为浮动持仓，按最后收盘价计入净值，不计入已平仓统计',
+  ...FALLBACK_SIZING_EXITS,
+  '数据末尾未平仓位记为浮动持仓，按最后收盘价计浮动，不计入已平仓统计',
   '不因 KDJ 反向拐头、浮亏扩大或持有时间过长而离场',
 ];
 
@@ -257,15 +266,16 @@ export function KdjResonanceView({
             }
           />
           <span className="strategy-tag muted">
-            {data?.modes[mode].note ?? '切换口径后统计卡 / 净值副图 / 成交明细 / K 线标记一起切换'}
+            {data?.modes[mode].note ?? '切换口径后统计卡 / 盈亏净值副图 / 成交明细 / K 线标记一起切换'}
           </span>
         </div>
         {data ? (
           <p className="chart-hint">
-            参数：KDJ({data.params.kdj.n}, {data.params.kdj.k}, {data.params.kdj.d}) · ATR
-            口径 止损 {data.params.atrStop} ATR / 止盈 {data.params.atrTake} ATR / 超时{' '}
-            {data.params.atrMaxBars} 根 · 反手口径每次开仓 {data.params.notionalRatio}× 净值名义 ·
-            双边手续费 {(data.params.feeRate * 100).toFixed(2)}%（反手 = 平 + 开 两笔）· 全周期
+            参数：KDJ({data.params.kdj.n}, {data.params.kdj.k}, {data.params.kdj.d}) · 固定本金{' '}
+            {data.params.principal} USDT · 每笔开仓名义固定 {data.params.notionalPerTrade} USDT（
+            {data.params.leverage}x 杠杆）· ATR 口径 止损 {data.params.atrStop} ATR / 止盈{' '}
+            {data.params.atrTake} ATR / 超时 {data.params.atrMaxBars} 根 · 手续费开平各按 10,000
+            名义 × {(data.params.feeRate * 100).toFixed(2)}% = 5 USDT（反手 = 平 + 开 两笔）· 全周期
             单段统计，少于 {data.params.minTrades} 笔标注样本不足。
           </p>
         ) : null}
@@ -300,7 +310,7 @@ export function KdjResonanceView({
                   <th>胜率</th>
                   <th>盈亏比</th>
                   <th>盈亏</th>
-                  <th>净值</th>
+                  <th>盈亏净值</th>
                   {mode === 'reverse' ? <th>反手</th> : null}
                   <th>浮动持仓</th>
                   <th>备注</th>
@@ -327,7 +337,7 @@ export function KdjResonanceView({
                       <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
                         {fixedSigned(result.stats.netPnl, 2)}
                       </td>
-                      <td className={result.balance >= 10_000 ? 'up' : 'down'}>
+                      <td className={result.balance >= 100_000 ? 'up' : 'down'}>
                         {fixed(result.balance, 2)}
                       </td>
                       {mode === 'reverse' ? <td>{result.reversals} 次</td> : null}
@@ -390,7 +400,7 @@ export function KdjResonanceView({
               </section>
 
               <section className="panel-block">
-                <h3>按日净资金走势 · {activeMode.label}</h3>
+                <h3>按日盈亏净值走势 · {activeMode.label}</h3>
                 <DailyEquityChart points={activeMode.equity} />
               </section>
 
@@ -411,10 +421,12 @@ export function KdjResonanceView({
       ) : null}
 
       <p className="disclaimer">
-        全周期单段回测（{days} 天连续，不做训练/验证切分）：交易所历史 15m K 线逐根回放、1h K 线只做
-        已收盘确认，按收盘价成交，双边手续费 0.05%（反手按平仓 + 开仓两笔计），ATR 口径单笔风险
-        0.5% 账户权益、反手口径按当时净值 1 倍名义，不包含滑点与资金费率。每笔只用当时及之前已收盘的
-        数据；数据末尾未平的仓位按最后收盘价计浮动，不计入已平仓笔数与胜率。
+        全周期单段回测（{days} 天连续，不做训练/验证切分）：交易所历史 15m 与 1h 已收盘 K 线逐根回放，
+        按收盘价成交：固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT（1 倍杠杆，不加杠杆倍数，
+        不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费；开仓、平仓各按
+        10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）；
+        盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不包含滑点与资金费率。每笔只用
+        当时及之前已收盘的数据；数据末尾未平的仓位按最后收盘价计浮动，不计入已平仓笔数与胜率。
         结果仅用于评估规则，不构成任何投资建议。
         {data ? ` ${data.regimeOverfitNote}。` : ''}
       </p>
