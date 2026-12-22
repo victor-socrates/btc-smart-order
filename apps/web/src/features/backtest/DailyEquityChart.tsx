@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { ChartLine } from 'lucide-react';
 import { fixed } from '@/features/market/lib/format';
 
 interface Props {
@@ -120,7 +119,6 @@ export function DailyEquityChart({ points }: Props) {
     <div className="equity-chart">
       <div className="equity-meta">
         <span>
-          <ChartLine className="ui-icon" size={11} />
           盈亏净值 <b style={{ color }}>{fixed(last, 2)}</b> USDT
         </span>
         <span>初始 {START_BALANCE}</span>

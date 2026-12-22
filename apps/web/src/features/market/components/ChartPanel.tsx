@@ -1074,9 +1074,9 @@ export function ChartPanel({
     const paneTop = candleDom?.offsetTop ?? 0;
     const paneBottom = paneTop + (candleDom?.clientHeight ?? MAIN_PANE_HEIGHT);
 
-    const project = (timestamp: number, value: number) =>
+    const project = (dataIndex: number, value: number) =>
       chart.convertToPixel(
-        { timestamp, value },
+        { dataIndex, value },
         { paneId: 'candle_pane', absolute: true },
       ) as { x?: number; y?: number } | null;
 
@@ -1091,9 +1091,26 @@ export function ChartPanel({
     const range = chart.getVisibleRange();
     const fromIndex = Math.max(0, Math.min(range.realFrom, data.length - 1));
     const toIndex = Math.max(0, Math.min(range.realTo, data.length - 1));
-    const fromTs = data[fromIndex]?.timestamp ?? Number.NEGATIVE_INFINITY;
-    const toTs = data[toIndex]?.timestamp ?? Number.POSITIVE_INFINITY;
-    const timeVisible = (ts: number) => ts >= fromTs && ts <= toTs;
+    /**
+     * 把成交时间戳归位到当前周期的 K 线：取时间戳不晚于它的最后一根 K 线。
+     * 标记时间戳来自 15 分钟回测，切到 1h 等更大周期后不是整根 K 线的开盘时刻，
+     * 不能按「时间戳落在可视首尾之间」或让 klinecharts 就近取整，否则会被丢掉或错位。
+     * 早于已加载数据起点的成交返回 -1（不画），晚于最后一根的归到最后一根。
+     */
+    const barIndexFor = (ts: number): number => {
+      if (!data.length || ts < data[0].timestamp) return -1;
+      if (ts >= data[data.length - 1].timestamp) return data.length - 1;
+      let lo = 0;
+      let hi = data.length - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (data[mid].timestamp <= ts) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    };
+    const indexVisible = (index: number) =>
+      index >= 0 && index >= fromIndex && index <= toIndex;
 
     ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
@@ -1160,12 +1177,15 @@ export function ChartPanel({
     ctx.clip();
 
     list.forEach((marker) => {
-      const entryInTime = timeVisible(marker.entryTs);
-      const exitInTime = timeVisible(marker.exitTs);
+      const entryIndex = barIndexFor(marker.entryTs);
+      const exitIndex = barIndexFor(marker.exitTs);
+      if (entryIndex < 0 || exitIndex < 0) return;
+      const entryInTime = indexVisible(entryIndex);
+      const exitInTime = indexVisible(exitIndex);
       if (!entryInTime && !exitInTime) return;
 
-      const entry = project(marker.entryTs, marker.entryPrice);
-      const exit = project(marker.exitTs, marker.exitPrice);
+      const entry = project(entryIndex, marker.entryPrice);
+      const exit = project(exitIndex, marker.exitPrice);
       if (!entry || !exit) return;
       if (
         typeof entry.x !== 'number' ||
@@ -1808,6 +1828,9 @@ export function ChartPanel({
     .filter(([paneId]) => paneId !== 'candle_pane')
     .reduce<number | null>((min, [, top]) => (min === null || top < min ? top : min), null);
 
+  // 主图图例右侧给价格轴留出的宽度
+  const markerAxisWidth = axisTag?.axisWidth ?? 60;
+
   // hover 卡片：避开十字光标（向右下偏移），靠近边缘时翻转到另一侧
   const tipWidth = 272;
   const tipLeft = markerHover
@@ -1840,39 +1863,76 @@ export function ChartPanel({
         </div>
       ) : null}
 
-      {legendBlocks.map((block) => (
-        <div className="legend" key={block.paneId} style={{ top: block.top + 4 }}>
-          {block.ohlc ? (
-            <div className="legend-line">
-              <span className="legend-symbol">BTC/USDT 永续</span>
-              <span className="legend-time">{block.ohlc.time}</span>
-              <span className="legend-pair">
-                开<b style={{ color: block.ohlc.color }}>{block.ohlc.open}</b>
-                高<b style={{ color: block.ohlc.color }}>{block.ohlc.high}</b>
-                低<b style={{ color: block.ohlc.color }}>{block.ohlc.low}</b>
-                收<b style={{ color: block.ohlc.color }}>{block.ohlc.close}</b>
-              </span>
-              <span className="legend-pair">
-                涨幅<b style={{ color: block.ohlc.color }}>{block.ohlc.change}</b>
-                振幅<b>{block.ohlc.amplitude}</b>
-                距实时价<b style={{ color: block.ohlc.color }}>{block.ohlc.fromLast}</b>
-              </span>
-            </div>
-          ) : null}
+      {legendBlocks.map((block) => {
+        const isMain = block.paneId === 'candle_pane';
+        return (
+          <div
+            className={isMain ? 'legend legend-main' : 'legend'}
+            key={block.paneId}
+            style={
+              isMain
+                ? { top: block.top + 4, right: markerAxisWidth + 8 }
+                : { top: block.top + 4 }
+            }
+          >
+            {block.ohlc ? (
+              <>
+                <div className="legend-line">
+                  <span className="legend-symbol">BTC/USDT 永续</span>
+                  <span className="legend-time">{block.ohlc.time}</span>
+                </div>
+                <div className="legend-second-row">
+                  <div className="legend-quote">
+                    <span className="legend-pair">
+                      开<b style={{ color: block.ohlc.color }}>{block.ohlc.open}</b>
+                      高<b style={{ color: block.ohlc.color }}>{block.ohlc.high}</b>
+                      低<b style={{ color: block.ohlc.color }}>{block.ohlc.low}</b>
+                      收<b style={{ color: block.ohlc.color }}>{block.ohlc.close}</b>
+                    </span>
+                    <span className="legend-pair">
+                      涨幅<b style={{ color: block.ohlc.color }}>{block.ohlc.change}</b>
+                      振幅<b>{block.ohlc.amplitude}</b>
+                      距实时价<b style={{ color: block.ohlc.color }}>{block.ohlc.fromLast}</b>
+                    </span>
+                  </div>
+                  {markers && markers.length ? (
+                    <div className="marker-legend">
+                      <span className="marker-legend-item">
+                        <MarkerLegendIcon kind="open" side="long" />
+                        开多（买入开多）
+                      </span>
+                      <span className="marker-legend-item">
+                        <MarkerLegendIcon kind="close" side="long" />
+                        平多（卖出平多）
+                      </span>
+                      <span className="marker-legend-item">
+                        <MarkerLegendIcon kind="open" side="short" />
+                        开空（卖出开空）
+                      </span>
+                      <span className="marker-legend-item">
+                        <MarkerLegendIcon kind="close" side="short" />
+                        平空（买入平空）
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
 
-          {block.lines.map((line) => (
-            <div className="legend-line" key={line.title}>
-              <span className="legend-title">{line.title}</span>
-              {line.items.map((item) => (
-                <span className="legend-pair" key={item.label}>
-                  {item.label}
-                  <b style={{ color: item.color }}>{item.value}</b>
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      ))}
+            {block.lines.map((line) => (
+              <div className="legend-line" key={line.title}>
+                <span className="legend-title">{line.title}</span>
+                {line.items.map((item) => (
+                  <span className="legend-pair" key={item.label}>
+                    {item.label}
+                    <b style={{ color: item.color }}>{item.value}</b>
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })}
 
       {macdZero !== null ? (
         <div className="macd-zero" style={{ top: macdZero }} />
@@ -1909,31 +1969,6 @@ export function ChartPanel({
       >
         BTC
       </div>
-
-      {markers && markers.length ? (
-        <div
-          className="marker-legend"
-          style={{ top: (paneTops.candle_pane ?? 0) + MAIN_PANE_HEIGHT - 28 }}
-        >
-          <span className="marker-legend-title">成交标记</span>
-          <span className="marker-legend-item">
-            <MarkerLegendIcon kind="open" side="long" />
-            开多（买入开多）
-          </span>
-          <span className="marker-legend-item">
-            <MarkerLegendIcon kind="close" side="long" />
-            平多（卖出平多）
-          </span>
-          <span className="marker-legend-item">
-            <MarkerLegendIcon kind="open" side="short" />
-            开空（卖出开空）
-          </span>
-          <span className="marker-legend-item">
-            <MarkerLegendIcon kind="close" side="short" />
-            平空（买入平空）
-          </span>
-        </div>
-      ) : null}
 
       {markerHover ? (
         <div

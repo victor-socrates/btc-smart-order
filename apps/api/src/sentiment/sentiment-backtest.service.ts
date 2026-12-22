@@ -23,6 +23,7 @@ import {
   type RegimeApplicability,
   type RegimeEvidence,
 } from '../backtest/regime';
+import { naturalYearStart, windowDays } from '../backtest/window';
 import { analyzeLevels, type LevelAnalysis, type PriceLevel } from './levels';
 import { OkxMetricsService, type SentimentMetrics } from './okx-metrics.service';
 
@@ -104,8 +105,6 @@ export interface SentimentBacktestResult {
   degraded: string[];
 }
 
-/** 15m 一天 96 根 */
-const BARS_PER_DAY = 96;
 const BAR_MS = 15 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const CACHE_TTL = 30 * 60_000;
@@ -469,11 +468,13 @@ export class SentimentBacktestService {
     private readonly metricsService: OkxMetricsService,
   ) {}
 
-  async run(days: number): Promise<SentimentBacktestResult> {
+  async run(): Promise<SentimentBacktestResult> {
+    // 自然年窗口：当年 1 月 1 日 00:00 起算，每多一天自动追加
+    const start = naturalYearStart(Date.now());
     // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
-    const cached = this.cache.get(days);
+    const cached = this.cache.get(start);
     if (
       cached &&
       cached.barTs === latestBarTs &&
@@ -482,11 +483,11 @@ export class SentimentBacktestService {
       return cached.result;
     }
 
-    const pendingKey = `${days}:${latestBarTs}`;
+    const pendingKey = `${start}:${latestBarTs}`;
     const inflight = this.pending.get(pendingKey);
     if (inflight) return inflight;
 
-    const task = this.compute(days, latestBarTs).finally(() => {
+    const task = this.compute(start, latestBarTs).finally(() => {
       this.pending.delete(pendingKey);
     });
     this.pending.set(pendingKey, task);
@@ -494,22 +495,22 @@ export class SentimentBacktestService {
   }
 
   private async compute(
-    days: number,
+    start: number,
     latestBarTs: number,
   ): Promise<SentimentBacktestResult> {
     const started = Date.now();
     const [{ source, candles }, metrics] = await Promise.all([
-      this.marketService.getHistory('15m', days * BARS_PER_DAY),
+      this.marketService.getHistorySince('15m', start),
       this.metricsService.get(),
     ]);
     if (candles.length < MIN_INDEX + 50) {
       throw new Error(`历史 K 线不足，只拿到 ${candles.length} 根`);
     }
 
-    const result = this.simulate(days, source.label, candles, metrics);
-    this.cache.set(days, { at: Date.now(), barTs: latestBarTs, result });
+    const result = this.simulate(start, source.label, candles, metrics);
+    this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `情绪策略回测完成：${days} 天 / ${candles.length} 根 / ` +
+      `情绪策略回测完成（自然年）：${result.days} 天 / ${candles.length} 根 / ` +
         Object.values(result.strategies)
           .map(
             (strategy) =>
@@ -527,11 +528,12 @@ export class SentimentBacktestService {
   }
 
   private simulate(
-    days: number,
+    start: number,
     source: string,
     candles: Candle[],
     metrics: SentimentMetrics,
   ): SentimentBacktestResult {
+    const days = windowDays(start, candles[candles.length - 1].timestamp);
     const volumes = candles.map((candle) => candle.volume);
     const atrSeries = atr(candles, ADX_PERIOD);
     const volMa20 = sma(volumes, 20);

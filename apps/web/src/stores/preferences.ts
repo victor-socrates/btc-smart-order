@@ -10,6 +10,7 @@ import {
   isTimeframe,
 } from '@/features/market/lib/timeframes';
 import { isView, type View } from '@/features/market/lib/views';
+import type { ExitMode } from '@/types/backtest';
 import type { Timeframe } from '@/types/market';
 
 /** 视图 Tab 的记忆位置：刷新后回到上次停留的页面 */
@@ -23,6 +24,9 @@ const LEGACY_VIEWS: Record<string, View> = { D: 'C', E: 'D', F: 'E', G: 'F' };
 const INDICATORS_STORAGE_KEY = 'btc-smart-order:indicators';
 /** 周期栏的记忆位置：刷新后回到上次选的周期 */
 const TIMEFRAME_STORAGE_KEY = 'btc-smart-order:timeframe';
+/** 离场口径的记忆位置：策略页与汇总页共用，刷新或切换页面后保持上次选择 */
+const EXIT_MODE_STORAGE_KEY = 'btc-smart-order:exit-mode';
+const DEFAULT_EXIT_MODE: ExitMode = 'atr';
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
   '1s': '1m',
@@ -114,6 +118,31 @@ function saveTimeframe(timeframe: Timeframe): void {
   }
 }
 
+const isExitMode = (value: unknown): value is ExitMode =>
+  value === 'atr' || value === 'reverse';
+
+function loadExitMode(): ExitMode {
+  try {
+    const saved = window.localStorage.getItem(EXIT_MODE_STORAGE_KEY);
+    if (!saved) return DEFAULT_EXIT_MODE;
+
+    // 无法识别的残留值回到默认口径，并把脏值覆盖掉
+    const next = isExitMode(saved) ? saved : DEFAULT_EXIT_MODE;
+    if (next !== saved) window.localStorage.setItem(EXIT_MODE_STORAGE_KEY, next);
+    return next;
+  } catch {
+    return DEFAULT_EXIT_MODE;
+  }
+}
+
+function saveExitMode(mode: ExitMode): void {
+  try {
+    window.localStorage.setItem(EXIT_MODE_STORAGE_KEY, mode);
+  } catch {
+    // 同上
+  }
+}
+
 interface PreferencesState {
   /** 默认深色盘面 + 绿涨红跌，浅色与红涨绿跌为开关 */
   theme: Theme;
@@ -123,11 +152,14 @@ interface PreferencesState {
   timeframe: Timeframe;
   /** 顶部视图 Tab：盘面或某个策略页 */
   view: View;
+  /** 离场口径：默认 ATR 止盈止损，策略页与汇总页共用 */
+  exitMode: ExitMode;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
   setIndicators: (indicators: IndicatorConfig) => void;
   setTimeframe: (timeframe: Timeframe) => void;
   setView: (view: View) => void;
+  setExitMode: (mode: ExitMode) => void;
 }
 
 export const usePreferences = create<PreferencesState>((set) => ({
@@ -136,6 +168,7 @@ export const usePreferences = create<PreferencesState>((set) => ({
   indicators: loadIndicators(),
   timeframe: loadTimeframe(),
   view: loadView(),
+  exitMode: loadExitMode(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
   setIndicators: (indicators) => {
@@ -149,5 +182,9 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setView: (view) => {
     saveView(view);
     set({ view });
+  },
+  setExitMode: (mode) => {
+    saveExitMode(mode);
+    set({ exitMode: mode });
   },
 }));

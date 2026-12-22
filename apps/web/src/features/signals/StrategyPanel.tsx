@@ -1,12 +1,12 @@
 import { useState } from 'react';
+import { usePreferences } from '@/stores/preferences';
 import {
   ArrowUpDown,
-  ChartLine,
+  ChevronDown,
   Clock,
   Database,
   Gauge,
   Layers,
-  ListTree,
   LoaderCircle,
   LogIn,
   LogOut,
@@ -22,15 +22,14 @@ import { useChartHistory } from '@/features/market/hooks/useChartHistory';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import {
-  ExitModeTabs,
+  ExitModeControl,
   REGIME_LABEL,
   StatsCards,
   StatusPanel,
-  TradeCount,
+  TradeSectionTitle,
   TradeTable,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
-import type { ExitMode } from '@/types/backtest';
 import type { StrategyId } from '@/types/signals';
 import { useBacktest } from './hooks/useBacktest';
 import { useSignals } from './hooks/useSignals';
@@ -201,13 +200,15 @@ export function StrategyPanel({
   theme,
   colorMode,
 }: Props) {
-  const days = 365;
-  const backtest = useBacktest(days);
+  const backtest = useBacktest();
+  const days = backtest.data?.days ?? null;
   // 规则说明复用实时总览里的元数据，避免前后端文案漂移
   const overview = useSignals();
   const meta = overview.data?.strategies.find((item) => item.id === strategy);
   const title = FALLBACK[strategy];
-  const [mode, setMode] = useState<ExitMode>('atr');
+  const mode = usePreferences((state) => state.exitMode);
+  const setMode = usePreferences((state) => state.setExitMode);
+  const [detailsOpen, setDetailsOpen] = useState(true);
   // 技术项来自 views.ts，与后端 strategies.ts 实际计算的指标一一对应
   const tabMeta = VIEW_TABS.find((tab) => tab.id === strategy);
   const tech = tabMeta?.tech ?? [];
@@ -246,14 +247,13 @@ export function StrategyPanel({
     resetKey: `signals-${strategy}`,
     targetTs: backtest.data?.from ?? null,
   });
-  const markers =
-    active && timeframe === '15m'
-      ? buildChartMarkers(
-          active.trades,
-          active.floating,
-          active.status?.barTs ?? backtest.data?.barTs ?? null,
-        )
-      : undefined;
+  const markers = active
+    ? buildChartMarkers(
+        active.trades,
+        active.floating,
+        active.status?.barTs ?? backtest.data?.barTs ?? null,
+      )
+    : undefined;
   // 成交明细按时间正序展示（最新一行在最后），与当前状态、K 线最新标记对齐
   const trades = active ? active.trades : [];
   const regime = meta?.regime ?? 'both';
@@ -266,118 +266,131 @@ export function StrategyPanel({
             {StrategyIcon ? <StrategyIcon className="ui-icon" size={16} /> : null}
             {meta?.label ?? title.label}
           </h2>
-          <span className="strategy-tag">
-            <Clock className="ui-icon" size={11} />
-            15m · 回测 {days} 天
-          </span>
-          <span className="strategy-tag">
-            <ArrowUpDown className="ui-icon" size={11} />
-            多空双向
-          </span>
-          <span className={`strategy-tag regime-${regime}`}>
-            <Gauge className="ui-icon" size={11} />
-            适用市况：{REGIME_LABEL[regime]}
-          </span>
-          {backtest.data ? (
-            <span className="strategy-tag muted">
-              <Database className="ui-icon" size={11} />
-              {backtest.data.bars} 根 · {new Date(backtest.data.from).toISOString().slice(0, 10)} →{' '}
-              {new Date(backtest.data.to).toISOString().slice(0, 10)}
-            </span>
-          ) : null}
-        </div>
-        <p className="strategy-desc">{meta?.description ?? title.desc}</p>
-        <div className="strategy-tech">
-          <span className="strategy-tech-title">
-            <Layers className="ui-icon" size={11} />
-            技术项
-          </span>
-          {tech.map((item) => {
-            const key = item.indicator;
-            const tip = techTip(item);
-            if (!key) {
-              return (
-                <Tooltip key={item.label} focusable {...(tip ?? { title: item.label })}>
-                  <span className="tech-chip static">{item.label}</span>
-                </Tooltip>
-              );
-            }
-            const activeChip = config[key].enabled;
-            return (
-              <Tooltip key={item.label} {...(tip ?? { title: item.label })}>
-                <button
-                  type="button"
-                  className={`tech-chip ${activeChip ? 'active' : ''}`}
-                  onClick={() =>
-                    onConfigChange({
-                      ...config,
-                      [key]: { ...config[key], enabled: true },
-                    })
-                  }
-                >
-                  {item.label}
-                </button>
-              </Tooltip>
-            );
-          })}
-        </div>
-        <div className="strategy-foot">
-          <div className="rule-groups">
-            <section className="rule-group">
-              <span className="rule-group-title">
-                <LogIn className="ui-icon" size={11} />
-                开仓依据
-              </span>
-              <ul className="rule-list">
-                {(meta?.rules ?? title.rules).map((rule) => (
-                  <li key={rule}>{rule}</li>
-                ))}
-              </ul>
-            </section>
-            <section className="rule-group">
-              <span className="rule-group-title exit">
-                <LogOut className="ui-icon" size={11} />
-                平仓依据
-              </span>
-              <ul className="rule-list">
-                {(mode === 'atr'
-                  ? meta?.exits ?? title.exits
-                  : meta?.exitsReverse ?? title.exitsReverse
-                ).map((rule) => (
-                  <li key={rule}>{rule}</li>
-                ))}
-              </ul>
-            </section>
-          </div>
-          <div className="switch" role="group" aria-label="回测区间">
-            <button type="button" className="active">
-              1 年
+          <div className="strategy-actions">
+            <ExitModeControl
+              value={mode}
+              onChange={setMode}
+              modes={
+                backtest.data?.modes ?? {
+                  atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
+                  reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
+                }
+              }
+            />
+            <button
+              type="button"
+              className={`strategy-collapse-btn ${detailsOpen ? '' : 'collapsed'}`}
+              aria-label={detailsOpen ? '收起策略详情' : '展开策略详情'}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            >
+              <ChevronDown className="ui-icon" size={14} />
             </button>
           </div>
         </div>
-
-        <div className="strategy-foot">
-          <ExitModeTabs
-            value={mode}
-            onChange={setMode}
-            modes={
-              backtest.data?.modes ?? {
-                atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
-                reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
-              }
-            }
-          />
-          <span className="strategy-tag muted">
-            {backtest.data?.modes[mode].note ?? '切换口径后，统计卡 / 盈亏净值副图 / 成交明细 / K 线标记一起切换'}
-          </span>
-        </div>
+        {detailsOpen ? (
+          <div className="strategy-tags">
+            <span className="strategy-tag">
+              <Clock className="ui-icon" size={11} />
+              15m · 回测自然年{days ? ` ${days} 天` : '（1 月 1 日至今）'}
+            </span>
+            <span className="strategy-tag">
+              <ArrowUpDown className="ui-icon" size={11} />
+              多空双向
+            </span>
+            <span className={`strategy-tag regime-${regime}`}>
+              <Gauge className="ui-icon" size={11} />
+              适用市况：{REGIME_LABEL[regime]}
+            </span>
+            {backtest.data ? (
+              <span className="strategy-tag muted">
+                <Database className="ui-icon" size={11} />
+                {backtest.data.bars} 根 · {new Date(backtest.data.from).toISOString().slice(0, 10)} →{' '}
+                {new Date(backtest.data.to).toISOString().slice(0, 10)}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {detailsOpen ? (
+          <>
+            <p className="strategy-desc">{meta?.description ?? title.desc}</p>
+            <div className="strategy-tech">
+              <span className="strategy-tech-title">
+                <Layers className="ui-icon" size={11} />
+                技术项
+              </span>
+              {tech.map((item) => {
+                const key = item.indicator;
+                const tip = techTip(item);
+                if (!key) {
+                  return (
+                    <Tooltip key={item.label} focusable {...(tip ?? { title: item.label })}>
+                      <span className="tech-chip static">{item.label}</span>
+                    </Tooltip>
+                  );
+                }
+                const activeChip = config[key].enabled;
+                return (
+                  <Tooltip key={item.label} {...(tip ?? { title: item.label })}>
+                    <button
+                      type="button"
+                      className={`tech-chip ${activeChip ? 'active' : ''}`}
+                      onClick={() =>
+                        onConfigChange({
+                          ...config,
+                          [key]: { ...config[key], enabled: true },
+                        })
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            <div className="strategy-foot">
+              <div className="rule-groups">
+                <section className="rule-group">
+                  <span className="rule-group-title">
+                    <LogIn className="ui-icon" size={11} />
+                    开仓依据
+                  </span>
+                  <ul className="rule-list">
+                    {(meta?.rules ?? title.rules).map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+                <section className="rule-group">
+                  <span className="rule-group-title exit">
+                    <LogOut className="ui-icon" size={11} />
+                    平仓依据
+                  </span>
+                  <ul className="rule-list">
+                    {(mode === 'atr'
+                      ? meta?.exits ?? title.exits
+                      : meta?.exitsReverse ?? title.exitsReverse
+                    ).map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+              </div>
+              <div className="switch" role="group" aria-label="回测区间">
+                <button type="button" className="active">
+                  自然年
+                </button>
+              </div>
+            </div>
+          </>
+        ) : null}
       </header>
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在拉取 {days} 天 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
+            正在拉取今年 1 月 1 日至今的 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
             线收盘自动重算…
           </span>
         </div>
@@ -399,50 +412,49 @@ export function StrategyPanel({
           />
 
           <StatsCards result={active} from={backtest.data?.from ?? null} to={backtest.data?.to ?? null} />
+        </>
+      ) : null}
 
-          <section className="strategy-chart-wrap">
-            <div className="strategy-chart">
-              <ChartPanel
-                candles={history.candles}
-                config={config}
-                theme={theme}
-                colorMode={colorMode}
-                timeframe={timeframe}
-                dataVersion={history.dataVersion}
-                markers={markers}
-                markerColor={MARKER_COLOR[strategy]}
-                equity={active.equity}
-                onLoadOlder={history.loadOlder}
-                loadingOlder={history.loadingOlder}
-                hasOlder={history.hasOlder}
-              />
-            </div>
-            <p className="chart-hint">
-              {timeframe === '15m'
-                ? '多空双向：实心三角 = 开仓（绿=开多 / 红=开空），空心方块 = 平仓，虚线连接同一笔的持有区间；悬停标记可看开仓依据与平仓原因。'
-                : '成交标记对应 15 分钟回测，切回 15分 周期即可看到开平仓标记。'}
-            </p>
-            <IndicatorBar config={config} onChange={onConfigChange} />
-          </section>
+      {/* K 线首屏不依赖回测：行情第一批到达就渲染，回测结果回来后再补标记与净值副图 */}
+      <section className="strategy-chart-wrap">
+        <div className="strategy-chart">
+          <ChartPanel
+            candles={history.candles}
+            config={config}
+            theme={theme}
+            colorMode={colorMode}
+            timeframe={timeframe}
+            dataVersion={history.dataVersion}
+            markers={markers}
+            markerColor={MARKER_COLOR[strategy]}
+            equity={active?.equity}
+            onLoadOlder={history.loadOlder}
+            loadingOlder={history.loadingOlder}
+            hasOlder={history.hasOlder}
+          />
+        </div>
+        <IndicatorBar config={config} onChange={onConfigChange} />
+      </section>
 
+      {active ? (
+        <>
           <section className="panel-block">
-            <h3>
-              <ChartLine className="ui-icon" size={14} />
-              按日盈亏净值走势 · {active.label}
-            </h3>
+            <h3>按日盈亏净值走势 · {active.label}</h3>
             <DailyEquityChart points={active.equity} />
           </section>
 
           <section className="panel-block">
-            <h3>
-              <ListTree className="ui-icon" size={14} />
-              成交明细 · {active.label}（<TradeCount count={trades.length} />）
-            </h3>
-            {backtest.data ? (
-              <p className="chart-hint muted">{backtest.data.regimeNote}</p>
-            ) : null}
+            <TradeSectionTitle
+              label={active.label}
+              count={trades.length}
+              note={backtest.data?.regimeNote}
+            />
             {trades.length || active.floating ? (
-              <TradeTable trades={trades} floating={active.floating} />
+              <TradeTable
+                trades={trades}
+                floating={active.floating}
+                lastBarTs={active.status?.barTs ?? backtest.data?.barTs ?? null}
+              />
             ) : (
               <p className="empty-hint">该区间没有成交。</p>
             )}
@@ -450,14 +462,22 @@ export function StrategyPanel({
         </>
       ) : null}
 
-      <p className="disclaimer">
-        回测使用交易所历史 15m 已收盘 K 线逐根回放，按收盘价成交：固定本金 100,000 USDT，每笔开仓名义固定
-        10,000 USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷
-        开仓价 × 10,000 − 手续费；开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10
-        USDT，反手按平仓 + 开仓两笔分别计费）；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，
-        不包含滑点与资金费率；结果仅用于评估规则，不构成任何投资建议。
-        {backtest.data ? ` ${backtest.data.regimeOverfitNote}。` : ''}
-      </p>
+      <ul className="disclaimer disclaimer-list">
+        <li>
+          回测使用交易所历史 15m 已收盘 K 线逐根回放，按收盘价成交
+        </li>
+        <li>
+          固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费
+        </li>
+        <li>
+          开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）
+        </li>
+        <li>
+          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不包含滑点与资金费率
+        </li>
+        {backtest.data ? <li>{backtest.data.regimeOverfitNote}。</li> : null}
+        <li>结果仅用于评估规则，不构成任何投资建议。</li>
+      </ul>
     </div>
   );
 }

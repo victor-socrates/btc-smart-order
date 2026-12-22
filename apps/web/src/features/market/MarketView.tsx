@@ -1,8 +1,9 @@
-import { BookOpen, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react';
+import { BookOpen, LayoutGrid, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react';
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
+import { StrategySummaryPage } from '@/features/strategy-summary/StrategySummaryPage';
 import { buildStrategyGuide } from '@/features/strategy-guide/strategyGuides';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Tooltip } from '@/components/Tooltip';
@@ -40,6 +41,7 @@ export function MarketView() {
   const [sentimentStrategy, setSentimentStrategy] =
     useState<SentimentStrategyTab>('S1');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -99,8 +101,7 @@ export function MarketView() {
 
       <nav className="view-tabs" role="tablist" aria-label="视图分类">
         {VIEW_GROUPS.map((group) => {
-          const active = group.id === activeGroup.id;
-          const GroupIcon = group.icon;
+          const active = !summaryOpen && group.id === activeGroup.id;
           return (
             <button
               key={group.id}
@@ -109,13 +110,17 @@ export function MarketView() {
               aria-selected={active}
               className={`view-group ${active ? 'active' : ''}`}
               onClick={() => {
-                // 切分类时进入该分类的第一个视图；已在该分类内则保持不变
-                if (active) return;
+                // 汇总页里点分类先退出汇总；切分类时进入该分类的第一个视图
+                if (summaryOpen) {
+                  setSummaryOpen(false);
+                  if (group.id === activeGroup.id) return;
+                } else if (active) {
+                  return;
+                }
                 setStrategyOverlay(null);
                 setView(group.views[0]);
               }}
             >
-              <GroupIcon className="ui-icon" size={13} />
               {group.label}
             </button>
           );
@@ -128,6 +133,18 @@ export function MarketView() {
         >
           <BookOpen className="ui-icon" size={13} />
           指标说明
+        </button>
+        <button
+          type="button"
+          className={`guide-btn summary-btn ${summaryOpen ? 'active' : ''}`}
+          aria-pressed={summaryOpen}
+          onClick={() => {
+            setGuideOpen(false);
+            setSummaryOpen(true);
+          }}
+        >
+          <LayoutGrid className="ui-icon" size={13} />
+          策略汇总
         </button>
       </nav>
 
@@ -159,10 +176,11 @@ export function MarketView() {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={view === tab.id}
-                  className={`view-tab ${view === tab.id ? 'active' : ''}`}
+                  aria-selected={!summaryOpen && view === tab.id}
+                  className={`view-tab ${!summaryOpen && view === tab.id ? 'active' : ''}`}
                   onClick={() => {
                     // 重新进入任何视图都按该策略的预设重建，不让上一次的手动调整带过去
+                    setSummaryOpen(false);
                     setStrategyOverlay(null);
                     setView(tab.id);
                   }}
@@ -176,8 +194,14 @@ export function MarketView() {
         </nav>
       ) : null}
 
-      <main className={`chart-area ${view === 'chart' ? 'fit' : 'scroll'}`}>
-        {view === 'chart' ? (
+      <main
+        className={`chart-area ${!summaryOpen && view === 'chart' ? 'fit' : 'scroll'}`}
+      >
+        {summaryOpen ? (
+          <ErrorBoundary resetKey="summary" title="策略汇总页渲染失败">
+            <StrategySummaryPage />
+          </ErrorBoundary>
+        ) : view === 'chart' ? (
           <ErrorBoundary
             resetKey={`chart-${market.timeframe}`}
             title="K 线视图渲染失败"

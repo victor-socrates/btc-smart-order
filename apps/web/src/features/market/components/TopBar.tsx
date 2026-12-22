@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDownRight,
-  ArrowUpRight,
-  BarChart3,
-  CircleDollarSign,
   Gauge,
   LoaderCircle,
   Minus,
@@ -178,31 +174,19 @@ export function TopBar({
 
       <div className="stats">
         <div className="stat">
-          <span className="stat-label">
-            <ArrowUpRight className="ui-icon" size={11} />
-            24h 最高
-          </span>
+          <span className="stat-label">24h 最高</span>
           <span className="stat-value up">{formatPrice(ticker?.high24h)}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">
-            <ArrowDownRight className="ui-icon" size={11} />
-            24h 最低
-          </span>
+          <span className="stat-label">24h 最低</span>
           <span className="stat-value down">{formatPrice(ticker?.low24h)}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">
-            <BarChart3 className="ui-icon" size={11} />
-            24h 成交量
-          </span>
+          <span className="stat-label">24h 成交量</span>
           <span className="stat-value">{formatCompact(ticker?.volume24h, 'BTC')}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">
-            <CircleDollarSign className="ui-icon" size={11} />
-            24h 成交额
-          </span>
+          <span className="stat-label">24h 成交额</span>
           <span className="stat-value">
             {formatCompact(ticker?.quoteVolume24h, 'USDT')}
           </span>

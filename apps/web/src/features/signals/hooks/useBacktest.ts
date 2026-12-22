@@ -11,11 +11,11 @@ const KEY = ['signals', 'backtest'];
  * 回测结果服务端按「最新已收盘 K 线」缓存，前端同样只在 barTs 推进时失效重算，
  * 不再按固定 30 分钟复用旧结果。
  */
-export function useBacktest(days: number) {
+export function useBacktest() {
   const latest = useLatestClosedBar('15m');
   const query = useQuery({
-    queryKey: [...KEY, days],
-    queryFn: () => fetchBacktest(days),
+    queryKey: KEY,
+    queryFn: fetchBacktest,
     staleTime: 30_000,
     retry: 0,
   });

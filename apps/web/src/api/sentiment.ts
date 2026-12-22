@@ -13,13 +13,11 @@ export async function fetchLevels(
   return data;
 }
 
-/** 首次回测要翻页取 1.7 万根 15m K 线，给足超时时间 */
-export async function fetchSentimentBacktest(
-  days: number,
-): Promise<SentimentBacktestResult> {
+/** 首次回测要翻页取几万根 15m K 线，给足超时时间 */
+export async function fetchSentimentBacktest(): Promise<SentimentBacktestResult> {
   const { data } = await api.get<SentimentBacktestResult>(
     '/sentiment/backtest',
-    { params: { days }, timeout: 300_000 },
+    { timeout: 300_000 },
   );
   return data;
 }

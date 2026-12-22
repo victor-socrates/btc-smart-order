@@ -11,11 +11,11 @@ const KEY = ['custom', 'kdj-resonance'];
  * KDJ 共振回测：服务端按最新已收盘 15m K 线缓存，
  * 前端在最新收盘 K 线推进时立即失效并重新拉取。
  */
-export function useKdjResonance(days: number) {
+export function useKdjResonance() {
   const latest = useLatestClosedBar('15m');
   const query = useQuery({
-    queryKey: [...KEY, days],
-    queryFn: () => fetchKdjResonance(days),
+    queryKey: KEY,
+    queryFn: fetchKdjResonance,
     staleTime: 30_000,
     retry: 0,
   });

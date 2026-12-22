@@ -23,11 +23,11 @@ export function useLevels(timeframe: Timeframe, limit: number) {
  * 情绪策略回测：服务端按最新已收盘 K 线缓存，
  * 前端在最新收盘 K 线推进时立即失效并重新拉取。
  */
-export function useSentimentBacktest(days: number) {
+export function useSentimentBacktest() {
   const latest = useLatestClosedBar('15m');
   const query = useQuery({
-    queryKey: [...BACKTEST_KEY, days],
-    queryFn: () => fetchSentimentBacktest(days),
+    queryKey: BACKTEST_KEY,
+    queryFn: fetchSentimentBacktest,
     staleTime: 30_000,
     retry: 0,
   });

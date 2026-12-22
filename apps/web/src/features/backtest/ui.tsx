@@ -1,21 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  CircleDollarSign,
-  Clock,
-  Coins,
-  Hash,
-  LoaderCircle,
-  Repeat,
-  Scale,
-  ShieldCheck,
-  Target,
-  Timer,
-  TrendingDown,
-  Wallet,
-  type LucideIcon,
-} from 'lucide-react';
+import { Activity, Info, LoaderCircle, Repeat, ShieldCheck } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type {
@@ -44,6 +29,15 @@ export function formatTime(ts: number): string {
   )}:${pad(date.getMinutes())}`;
 }
 
+/** 成交明细跨年展示：开仓 / 平仓列统一带年份 */
+export function formatDateTime(ts: number): string {
+  const date = new Date(ts);
+  if (!Number.isFinite(date.getTime())) return '--';
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function dayOf(ts: number | null): string {
   if (ts === null) return '--';
   const date = new Date(ts);
@@ -60,27 +54,27 @@ function qtyText(qty: number): string {
 
 /** 成交明细固定列宽（百分比，合计 100%）：配合 table-layout: fixed，滚动条显隐不挤动列位 */
 const TRADE_COLUMNS: { label: string; width: string; title?: string }[] = [
-  { label: '开仓', width: '8.5%' },
-  { label: '平仓', width: '8.5%' },
-  { label: '方向', width: '4.5%' },
-  { label: '入场', width: '7.5%' },
-  { label: '出场', width: '7.5%' },
-  {
-    label: '名义金额',
-    width: '8.5%',
-    title:
-      '每笔开仓名义固定 10,000 USDT（1x 杠杆，不按盈亏复利）；名义金额 = BTC 数量 × 开仓价',
-  },
+  { label: '开仓', width: '10.5%' },
+  { label: '平仓', width: '8%' },
+  { label: '方向', width: '4%' },
+  { label: '入场价', width: '7%' },
+  { label: '出场价', width: '7%' },
   {
     label: 'BTC 数量',
-    width: '7.5%',
+    width: '7%',
     title: '开仓 BTC 数量 = 10,000 USDT ÷ 开仓价',
   },
   {
     label: '盈亏',
-    width: '7.5%',
+    width: '7%',
     title:
       '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT（开仓、平仓各 5 USDT）',
+  },
+  {
+    label: '成交前净值',
+    width: '8%',
+    title:
+      '成交前盈亏净值 = 固定本金 100,000 + 截至上一笔的累计已实现盈亏；第一笔为初始本金 100,000',
   },
   {
     label: '盈亏净值',
@@ -90,12 +84,17 @@ const TRADE_COLUMNS: { label: string; width: string; title?: string }[] = [
   },
   {
     label: '市场',
-    width: '7%',
+    width: '6.5%',
     title: '按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）',
   },
-  { label: '原因', width: '5.5%' },
-  { label: '持有', width: '4.5%' },
-  { label: '开仓依据', width: '15%' },
+  { label: '原因', width: '5%' },
+  {
+    label: '持仓时长',
+    width: '9%',
+    title:
+      '持仓时长 = 平仓时间 − 开仓时间；未平仓位按开仓时间到最新已收盘 K 线计算',
+  },
+  { label: '开仓依据', width: '13%' },
 ];
 export const REASON_LABEL = {
   tp: '止盈',
@@ -110,20 +109,15 @@ export const REGIME_LABEL = {
   both: '不限市况',
 } as const;
 
-/** 成交明细单元格的 Tooltip 内容：统一按「标题行 + 分段」组织 */
-function notionalTip(equityAtEntry: number) {
-  return {
-    title: '名义金额',
-    meta: '固定 10,000 USDT',
-    sections: [
-      {
-        label: '计算方法',
-        content:
-          '每笔开仓名义固定 10,000 USDT（1x 杠杆，不按盈亏复利）；名义金额 = BTC 数量 × 开仓价',
-      },
-      { label: '开仓时盈亏净值', content: `${fixed(equityAtEntry, 2)} USDT` },
-    ],
-  };
+/** 持仓时长：按开仓到平仓的实际时间间隔展示，例如「2 天 3 小时」「15 分钟」 */
+function formatDuration(entryTs: number, exitTs: number): string {
+  const minutes = Math.max(0, Math.round((exitTs - entryTs) / 60_000));
+  const days = Math.floor(minutes / 1_440);
+  const hours = Math.floor((minutes % 1_440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  if (hours > 0) return mins > 0 ? `${hours} 小时 ${mins} 分钟` : `${hours} 小时`;
+  return `${mins} 分钟`;
 }
 
 function qtyTip(qty: number, entryPrice: number) {
@@ -376,6 +370,33 @@ export function ExitModeTabs({
   );
 }
 
+/** 策略页顶部离场口径切换：两种口径的说明收进悬停 Tooltip，不占正文篇幅 */
+export function ExitModeControl({
+  value,
+  onChange,
+  modes,
+}: {
+  value: ExitMode;
+  onChange: (mode: ExitMode) => void;
+  modes: ModeMeta;
+}) {
+  return (
+    <Tooltip
+      className="strategy-exit-mode"
+      title="离场口径"
+      meta={modes[value].label}
+      sections={[
+        { label: modes.atr.label, content: modes.atr.note },
+        { label: modes.reverse.label, content: modes.reverse.note },
+      ]}
+      footer="切换后统计卡 / 盈亏净值副图 / 成交明细 / K 线标记一起切换"
+      width={320}
+    >
+      <ExitModeTabs value={value} onChange={onChange} modes={modes} />
+    </Tooltip>
+  );
+}
+
 /** 统计卡：两种口径同一套顺序与字段 */
 export function StatsCards({
   result,
@@ -393,63 +414,54 @@ export function StatsCards({
 
   const cards: {
     label: string;
-    icon: LucideIcon;
     value: string;
-    hint: string;
+    hint?: string;
+    tip?: string;
     tone?: 'up' | 'down';
   }[] = [
     {
       label: '盈亏净值',
-      icon: Wallet,
       value: fixed(result.balance, 2),
       hint: `已平仓，固定本金 ${startBalance}`,
     },
     {
       label: '累计盈亏',
-      icon: CircleDollarSign,
       value: fixedSigned(stats.netPnl, 2),
       hint: `${fixedSigned(totalPct, 2)}%`,
       tone: stats.netPnl >= 0 ? 'up' : 'down',
     },
     {
       label: '胜率',
-      icon: Target,
       value: `${fixed(stats.winRate, 1)}%`,
       hint: `${stats.wins} 胜 / ${stats.losses} 负`,
     },
     {
       label: '盈亏比',
-      icon: Scale,
       value: fixed(stats.profitFactor, 2),
       hint: '总盈利 / 总亏损',
     },
     {
       label: '每笔期望',
-      icon: Coins,
       value: fixed(stats.expectancy, 2),
       hint: 'USDT / 笔',
     },
     {
       label: '最大回撤',
-      icon: TrendingDown,
       value: `${fixed(stats.maxDrawdown, 2)}%`,
       hint: '按盈亏净值峰谷',
     },
     {
       label: '最大连亏',
-      icon: TrendingDown,
       value: `${stats.maxConsecutiveLosses}`,
       hint: '笔',
     },
     {
       label: '成交笔数',
-      icon: Hash,
       value: `${stats.count}`,
       hint: '已平仓',
     },
     {
       label: '平均开仓间隔',
-      icon: Timer,
       value: interval.value,
       hint: interval.hint,
     },
@@ -458,7 +470,6 @@ export function StatsCards({
   if (result.mode === 'reverse') {
     cards.push({
       label: '反手次数',
-      icon: Repeat,
       value: `${result.reversals}`,
       hint: '平旧仓 + 反向开仓',
     });
@@ -466,9 +477,8 @@ export function StatsCards({
 
   cards.push({
     label: '浮动持仓',
-    icon: Clock,
     value: result.floating ? fixedSigned(result.floating.pnl, 2) : '无',
-    hint: result.floating
+    tip: result.floating
       ? `${result.floating.side === 'long' ? '多' : '空'} ${
           result.floating.bars
         } 根未平，按最后收盘价并预估扣 10 USDT 双边手续费；含浮动盈亏净值 ${fixed(
@@ -481,19 +491,20 @@ export function StatsCards({
 
   return (
     <section className="stats-grid">
-      {cards.map((card) => {
-        const CardIcon = card.icon;
-        return (
-          <div className="stat-card" key={card.label}>
-            <span className="stat-card-label">
-              <CardIcon className="ui-icon" size={12} />
-              {card.label}
-            </span>
-            <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
-            <span className="stat-card-hint">{card.hint}</span>
-          </div>
-        );
-      })}
+      {cards.map((card) => (
+        <div className="stat-card" key={card.label}>
+          <span className="stat-card-label">
+            {card.label}
+            {card.tip ? (
+              <Tooltip title={card.label} meta="说明" content={card.tip} focusable>
+                <Info className="ui-icon stat-card-tip" size={12} aria-label="浮动持仓说明" />
+              </Tooltip>
+            ) : null}
+          </span>
+          <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
+          {card.hint ? <span className="stat-card-hint">{card.hint}</span> : null}
+        </div>
+      ))}
     </section>
   );
 }
@@ -509,9 +520,12 @@ const OVERSCAN = 8;
 export function TradeTable({
   trades,
   floating,
+  lastBarTs,
 }: {
   trades: SimTrade[];
   floating?: SimFloatingPosition | null;
+  /** 最新已收盘 15m K 线时间，用于计算未平仓位的持仓时长 */
+  lastBarTs?: number | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLTableSectionElement>(null);
@@ -591,7 +605,7 @@ export function TradeTable({
             const trade = trades[virtualRow.index];
             return (
               <tr key={virtualRow.key} className="trade-row" data-index={virtualRow.index}>
-                <td>{formatTime(trade.entryTs)}</td>
+                <td>{formatDateTime(trade.entryTs)}</td>
                 <td>{formatTime(trade.exitTs)}</td>
                 <td>
                   <span className={`side-badge ${trade.side}`}>{SIDE_LABEL[trade.side]}</span>
@@ -599,16 +613,12 @@ export function TradeTable({
                 <td>{fixed(trade.entryPrice, 1)}</td>
                 <td>{fixed(trade.exitPrice, 1)}</td>
                 <td>
-                  <Tooltip {...notionalTip(trade.equityAtEntry)} focusable>
-                    {fixed(trade.notional, 2)}
-                  </Tooltip>
-                </td>
-                <td>
                   <Tooltip {...qtyTip(trade.qty, trade.entryPrice)} focusable>
                     {qtyText(trade.qty)}
                   </Tooltip>
                 </td>
                 <td className={trade.pnl >= 0 ? 'up' : 'down'}>{fixedSigned(trade.pnl, 2)}</td>
+                <td>{fixed(trade.equityAtEntry, 2)}</td>
                 <td>{fixed(trade.balanceAfter, 2)}</td>
                 <td className={trade.regime === 'trend' ? 'regime-trend' : 'regime-range'}>
                   <Tooltip {...marketTip(trade.market)} focusable>
@@ -625,7 +635,7 @@ export function TradeTable({
                   </Tooltip>
                 </td>
                 <td>{REASON_LABEL[trade.reason]}</td>
-                <td>{trade.barsHeld}</td>
+                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td className="trade-basis">
                   <Tooltip {...notesTip(trade.entryNotes)} focusable className="block">
                     <div className="trade-basis-text">{trade.entryNotes.join('；')}</div>
@@ -641,7 +651,7 @@ export function TradeTable({
           ) : null}
           {floating ? (
             <tr className="trade-row floating-row" data-floating="true">
-              <td>{formatTime(floating.entryTs)}</td>
+              <td>{formatDateTime(floating.entryTs)}</td>
               <td>
                 <Tooltip
                   title="浮动持仓"
@@ -660,11 +670,6 @@ export function TradeTable({
               <td>{fixed(floating.entryPrice, 1)}</td>
               <td>{fixed(floating.lastPrice, 1)}</td>
               <td>
-                <Tooltip {...notionalTip(floating.equityAtEntry)} focusable>
-                  {fixed(floating.notional, 2)}
-                </Tooltip>
-              </td>
-              <td>
                 <Tooltip {...qtyTip(floating.qty, floating.entryPrice)} focusable>
                   {qtyText(floating.qty)}
                 </Tooltip>
@@ -672,10 +677,13 @@ export function TradeTable({
               <td className={floating.pnl >= 0 ? 'up' : 'down'}>
                 {fixedSigned(floating.pnl, 2)}
               </td>
+              <td>{fixed(floating.equityAtEntry, 2)}</td>
               <td>—</td>
               <td>—</td>
               <td>未平仓</td>
-              <td>{floating.bars}</td>
+              <td>
+                {lastBarTs != null ? formatDuration(floating.entryTs, lastBarTs) : '—'}
+              </td>
               <td className="trade-basis">
                 <Tooltip {...notesTip(floating.entryNotes)} focusable className="block">
                   <div className="trade-basis-text">{floating.entryNotes.join('；')}</div>
@@ -689,7 +697,37 @@ export function TradeTable({
   );
 }
 
-/** 成交明细标题：全量条数 */
-export function TradeCount({ count }: { count: number }) {
-  return <>共 {count} 笔（全部列出）</>;
+const TRADE_SECTION_HINT =
+  '初始本金 100,000 USDT：首笔「成交前净值」= 100,000.00，之后每笔按 10,000 USDT 名义、1x 杠杆加双边手续费 10 USDT 逐笔累计。';
+
+/** 成交明细区块标题：全量条数 + 右侧口径说明 Tooltip（三处策略页共用） */
+export function TradeSectionTitle({
+  label,
+  count,
+  note,
+}: {
+  label: string;
+  count: number;
+  note?: string;
+}) {
+  return (
+    <h3 className="trade-section-title">
+      成交明细 · {label}（共 {count} 笔（全部列出））
+      <Tooltip
+        title="成交明细说明"
+        meta="口径"
+        sections={[
+          { label: '净值与手续费', content: TRADE_SECTION_HINT },
+          ...(note ? [{ label: '市场判定', content: note }] : []),
+        ]}
+        focusable
+      >
+        <Info
+          className="ui-icon trade-section-tip"
+          size={13}
+          aria-label="成交明细说明"
+        />
+      </Tooltip>
+    </h3>
+  );
 }

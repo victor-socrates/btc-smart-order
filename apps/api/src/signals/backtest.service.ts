@@ -13,6 +13,7 @@ import {
   MARKET_REGIME_OVERFIT_NOTE,
   MARKET_REGIME_RULE,
 } from '../backtest/regime';
+import { naturalYearStart, windowDays } from '../backtest/window';
 import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type { StrategyId } from './types';
 
@@ -41,8 +42,6 @@ export interface BacktestResult {
   strategies: Record<StrategyId, BacktestStrategyResult>;
 }
 
-/** 15m 一天 96 根 */
-const BARS_PER_DAY = 96;
 const CACHE_TTL = 30 * 60_000;
 const MIN_INDEX = 60;
 
@@ -59,11 +58,13 @@ export class BacktestService {
 
   constructor(private readonly marketService: MarketService) {}
 
-  async run(days: number): Promise<BacktestResult> {
+  async run(): Promise<BacktestResult> {
+    // 自然年窗口：当年 1 月 1 日 00:00 起算，每多一天自动追加
+    const start = naturalYearStart(Date.now());
     // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
-    const cached = this.cache.get(days);
+    const cached = this.cache.get(start);
     if (
       cached &&
       cached.barTs === latestBarTs &&
@@ -72,32 +73,32 @@ export class BacktestService {
       return cached.result;
     }
 
-    const pendingKey = `${days}:${latestBarTs}`;
+    const pendingKey = `${start}:${latestBarTs}`;
     const inflight = this.pending.get(pendingKey);
     if (inflight) return inflight;
 
-    const task = this.compute(days, latestBarTs).finally(() => {
+    const task = this.compute(start, latestBarTs).finally(() => {
       this.pending.delete(pendingKey);
     });
     this.pending.set(pendingKey, task);
     return task;
   }
 
-  private async compute(days: number, latestBarTs: number): Promise<BacktestResult> {
+  private async compute(start: number, latestBarTs: number): Promise<BacktestResult> {
     const started = Date.now();
-    const { source, candles } = await this.marketService.getHistory(
+    const { source, candles } = await this.marketService.getHistorySince(
       '15m',
-      days * BARS_PER_DAY,
+      start,
     );
 
     if (candles.length < MIN_INDEX + 10) {
       throw new Error(`历史 K 线不足，只拿到 ${candles.length} 根`);
     }
 
-    const result = this.simulate(days, source.label, candles);
-    this.cache.set(days, { at: Date.now(), barTs: latestBarTs, result });
+    const result = this.simulate(start, source.label, candles);
+    this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `回测完成（多空双向 · 两口径）：${days} 天 / ${candles.length} 根 / ` +
+      `回测完成（自然年 · 多空双向 · 两口径）：${result.days} 天 / ${candles.length} 根 / ` +
         STRATEGIES.map(
           (id) =>
             `${id} ATR ${result.strategies[id].modes.atr.trades.length} 笔 / 反手 ${
@@ -110,10 +111,11 @@ export class BacktestService {
   }
 
   private simulate(
-    days: number,
+    start: number,
     source: string,
     candles: Candle[],
   ): BacktestResult {
+    const days = windowDays(start, candles[candles.length - 1].timestamp);
     const series = buildSeries(candles);
     const regimes = buildRegimes(candles, series.adx, series.atr);
     const strategies = {} as Record<StrategyId, BacktestStrategyResult>;

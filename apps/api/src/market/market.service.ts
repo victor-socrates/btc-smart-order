@@ -22,6 +22,8 @@ interface Selection {
 
 /** 数据源探测结果缓存 5 分钟，避免每次请求都去试不可达的域名 */
 const SELECTION_TTL = 5 * 60_000;
+/** 低优先级源先返回时，短暂等待更高优先级源，避免慢/不可达源长时间阻塞首屏 */
+const PRIORITY_GRACE_MS = 300;
 /** 历史 K 线缓存 5 秒：SSE 会负责最后一根 K 线的实时更新 */
 const CANDLE_CACHE_TTL = 5_000;
 const TICKER_CACHE_TTL = 1_500;
@@ -34,6 +36,8 @@ const MAX_HISTORY_PAGES = 600;
 export class MarketService {
   private readonly logger = new Logger(MarketService.name);
   private selection: Selection | null = null;
+  /** 并发请求共用同一次探测，避免首屏多个接口同时重复探测不可达源 */
+  private resolving: Promise<Selection> | null = null;
   private readonly candleCache = new Map<
     string,
     { at: number; candles: Candle[] }
@@ -54,28 +58,110 @@ export class MarketService {
     ) {
       return this.selection;
     }
+    if (!force && this.resolving) return this.resolving;
 
-    const degraded: string[] = [];
-    for (const provider of MARKET_PROVIDERS) {
-      try {
-        await provider.fetchTicker();
-        this.selection = { provider, degraded, at: Date.now() };
-        if (degraded.length) {
-          this.logger.warn(`${degraded.join('、')} 不可用，已降级到 ${provider.label}`);
-        }
-        return this.selection;
-      } catch (error) {
-        degraded.push(provider.label);
-        this.logger.warn(
-          `${provider.label} 探测失败：${(error as Error).message}`,
-        );
+    const task = this.probeProviders().finally(() => {
+      if (this.resolving === task) this.resolving = null;
+    });
+    this.resolving = task;
+    return task;
+  }
+
+  /**
+   * 并发探测所有源：先按优先级保留语义，但不再被不可达源的 6 秒超时串行阻塞。
+   * 低优先级源先成功时只等更高优先级源一小段时间，之后直接采用已成功的源。
+   */
+  private async probeProviders(): Promise<Selection> {
+    type Probe =
+      | { index: number; ok: true }
+      | { index: number; ok: false; message: string };
+
+    const results = new Map<number, Probe>();
+    const probes = MARKET_PROVIDERS.map((provider, index) =>
+      provider.fetchTicker().then(
+        (): Probe => {
+          const outcome: Probe = { index, ok: true };
+          results.set(index, outcome);
+          return outcome;
+        },
+        (error: unknown): Probe => {
+          const outcome: Probe = {
+            index,
+            ok: false,
+            message: (error as Error).message,
+          };
+          results.set(index, outcome);
+          return outcome;
+        },
+      ),
+    );
+
+    const remaining = new Set(probes.map((_, index) => index));
+    let firstSuccess = -1;
+    while (remaining.size) {
+      const outcome = await Promise.race(
+        [...remaining].map((index) => probes[index]),
+      );
+      remaining.delete(outcome.index);
+      if (outcome.ok) {
+        firstSuccess = outcome.index;
+        break;
       }
     }
 
-    this.selection = null;
-    throw new ServiceUnavailableException(
-      `当前网络下没有可用的行情源（${degraded.join(' / ')}）`,
+    if (firstSuccess < 0) {
+      const degraded = MARKET_PROVIDERS.map((provider) => provider.label);
+      MARKET_PROVIDERS.forEach((provider, index) => {
+        const outcome = results.get(index);
+        if (outcome && !outcome.ok) {
+          this.logger.warn(`${provider.label} 探测失败：${outcome.message}`);
+        }
+      });
+      this.selection = null;
+      throw new ServiceUnavailableException(
+        `当前网络下没有可用的行情源（${degraded.join(' / ')}）`,
+      );
+    }
+
+    const higherPending = [...remaining].filter(
+      (index) => index < firstSuccess,
     );
+    if (higherPending.length) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.all(higherPending.map((index) => probes[index])),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, PRIORITY_GRACE_MS);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+    }
+
+    const chosenIndex = [...results.values()]
+      .filter((outcome) => outcome.ok)
+      .map((outcome) => outcome.index)
+      .sort((a, b) => a - b)[0];
+    const degraded: string[] = [];
+    MARKET_PROVIDERS.forEach((provider, index) => {
+      if (index >= chosenIndex) return;
+      degraded.push(provider.label);
+      const outcome = results.get(index);
+      if (outcome && !outcome.ok) {
+        this.logger.warn(`${provider.label} 探测失败：${outcome.message}`);
+      }
+    });
+
+    this.selection = {
+      provider: MARKET_PROVIDERS[chosenIndex],
+      degraded,
+      at: Date.now(),
+    };
+    if (degraded.length) {
+      this.logger.warn(
+        `${degraded.join('、')} 不可用，已降级到 ${this.selection.provider.label}`,
+      );
+    }
+    return this.selection;
   }
 
   async getSource(): Promise<SourceInfo> {
@@ -178,6 +264,64 @@ export class MarketService {
       source: this.toSourceInfo(selection.provider, selection.degraded),
       candles: value,
     };
+  }
+
+  /**
+   * 取 from（毫秒时间戳）之后直到最新已收盘的全部 K 线，用于自然年 / 两年这类固定起点窗口。
+   * 缓存按起点锚定（同一起点跨天复用），新 K 线收盘后只补最近一页再向前拼接。
+   */
+  async getHistorySince(
+    timeframe: Timeframe,
+    from: number,
+  ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const span = timeframeMs(timeframe);
+    const target = Math.max(
+      1,
+      Math.ceil((Date.now() - from) / span) + 2,
+    );
+    const key = `${timeframe}:since:${from}`;
+    const { value, selection } = await this.withFallback((provider) =>
+      this.loadHistorySince(provider, timeframe, target, from, key),
+    );
+    this.rememberHistory(key, value);
+
+    return {
+      source: this.toSourceInfo(selection.provider, selection.degraded),
+      candles: value,
+    };
+  }
+
+  private async loadHistorySince(
+    provider: MarketProvider,
+    timeframe: Timeframe,
+    target: number,
+    from: number,
+    key: string,
+  ): Promise<Candle[]> {
+    const span = timeframeMs(timeframe);
+    const recent = closedCandles(
+      await provider.fetchCandles(timeframe, HISTORY_PAGE),
+      timeframe,
+    ).filter((candle) => candle.timestamp >= from);
+
+    if (recent.length >= target) return recent.slice(-target);
+    // 最近一页已从窗口起点覆盖到最新一根：窗口不足一页
+    if (recent.length && recent[0].timestamp < from + span) return recent;
+
+    const cached = this.historyCache.get(key);
+    if (cached?.length && recent.length) {
+      const overlapStart = recent[0].timestamp;
+      const older = cached.filter((candle) => candle.timestamp < overlapStart);
+      const joined =
+        older.length > 0 &&
+        older[older.length - 1].timestamp + span === overlapStart;
+      if (joined) return [...older, ...recent];
+    }
+
+    const raw = await this.backfill(provider, timeframe, target + 1);
+    return closedCandles(raw, timeframe).filter(
+      (candle) => candle.timestamp >= from,
+    );
   }
 
   /**

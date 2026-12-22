@@ -167,7 +167,6 @@ export type ViewGroupId =
 export interface ViewGroup {
   id: ViewGroupId;
   label: string;
-  icon: LucideIcon;
   /** 该分类下的视图；盘面只有自己，不显示第二行 */
   views: View[];
 }
@@ -178,13 +177,13 @@ export interface ViewGroup {
  * 与「趋势回调」，这里只按归属并入趋势分类，不改策略自身名称。
  */
 export const VIEW_GROUPS: ViewGroup[] = [
-  { id: 'chart', label: '盘面', icon: ChartCandlestick, views: ['chart'] },
-  { id: 'trend', label: '一、趋势分类', icon: TrendingUp, views: ['A', 'B', 'C'] },
-  { id: 'channel', label: '二、通道', icon: Layers, views: ['E'] },
-  { id: 'shape', label: '三、形态', icon: Shapes, views: ['D'] },
-  { id: 'volume', label: '四、量价', icon: BarChart3, views: ['F'] },
-  { id: 'sentiment', label: '五、情绪', icon: Gauge, views: ['sentiment'] },
-  { id: 'custom', label: '六、自定义策略', icon: Sparkles, views: ['K1'] },
+  { id: 'chart', label: '盘面', views: ['chart'] },
+  { id: 'trend', label: '一、趋势分类', views: ['A', 'B', 'C'] },
+  { id: 'channel', label: '二、通道', views: ['E'] },
+  { id: 'shape', label: '三、形态', views: ['D'] },
+  { id: 'volume', label: '四、量价', views: ['F'] },
+  { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
+  { id: 'custom', label: '六、自定义策略', views: ['K1'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

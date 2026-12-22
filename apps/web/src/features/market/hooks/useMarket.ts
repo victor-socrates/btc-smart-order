@@ -1,11 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchCandles, fetchMarketSource, fetchTicker } from '@/api/market';
+import {
+  fetchCandles,
+  fetchCandlesBefore,
+  fetchMarketSource,
+  fetchTicker,
+} from '@/api/market';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 import { usePreferences } from '@/stores/preferences';
 import type { Candle, ConnState, Timeframe, Ticker } from '@/types/market';
 
 export const BAR_COUNT = 1000;
+/**
+ * 首屏先只请求一页（交易所单页上限 300 根），数据一到就先渲染；
+ * 剩余根数由后台按时间锚点向前分页补齐，再拼接进图表。
+ */
+const FIRST_BATCH = Math.min(300, BAR_COUNT);
 
 interface StreamTrade {
   price: number;
@@ -36,6 +46,7 @@ export function useMarket() {
 
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
+  const loadTokenRef = useRef(0);
 
   const sourceQuery = useQuery({
     queryKey: ['market', 'source'],
@@ -45,7 +56,7 @@ export function useMarket() {
 
   const candlesQuery = useQuery({
     queryKey: ['market', 'candles', timeframe],
-    queryFn: () => fetchCandles(timeframe, BAR_COUNT),
+    queryFn: () => fetchCandles(timeframe, FIRST_BATCH),
     staleTime: 15_000,
   });
 
@@ -55,12 +66,60 @@ export function useMarket() {
     refetchInterval: 20_000,
   });
 
-  // 历史 K 线落到本地状态：SSE 只增量改最后一根，避免整屏重绘
+  // 历史 K 线落到本地状态：SSE 只增量改最后一根，避免整屏重绘。
+  // 首屏只等第一页；更早的 K 线在后台逐页补齐，每来一页就前插合并并推进版本号。
   useEffect(() => {
-    if (!candlesQuery.data) return;
-    setCandles(candlesQuery.data.candles);
+    const data = candlesQuery.data;
+    if (!data) return;
+
+    const firstBatch = data.candles;
+    setCandles(firstBatch);
     setDataVersion((version) => version + 1);
-  }, [candlesQuery.data]);
+
+    if (!firstBatch.length || firstBatch.length >= BAR_COUNT) return;
+    const token = ++loadTokenRef.current;
+    let cancelled = false;
+    let oldest = firstBatch[0].timestamp;
+    let loaded = firstBatch.length;
+
+    void (async () => {
+      while (!cancelled && loaded < BAR_COUNT) {
+        const limit = Math.min(FIRST_BATCH, BAR_COUNT - loaded);
+        let response: Awaited<ReturnType<typeof fetchCandlesBefore>>;
+        try {
+          response = await fetchCandlesBefore(timeframe, limit, oldest);
+        } catch {
+          // 补齐失败保留已渲染的 K 线，下次刷新再取
+          break;
+        }
+        if (cancelled || token !== loadTokenRef.current) return;
+
+        const older = response.candles
+          .filter((candle) => Number.isFinite(candle.timestamp) && candle.timestamp < oldest)
+          .sort((a, b) => a.timestamp - b.timestamp);
+        if (!older.length) break;
+
+        oldest = older[0].timestamp;
+        loaded += older.length;
+        setCandles((prev) => {
+          if (!prev.length) return older;
+          const prevFirst = prev[0].timestamp;
+          const uniqueOlder = older.filter((candle) => candle.timestamp < prevFirst);
+          if (!uniqueOlder.length) return prev;
+          const merged = [...uniqueOlder, ...prev];
+          return merged.length > BAR_COUNT
+            ? merged.slice(merged.length - BAR_COUNT)
+            : merged;
+        });
+        setDataVersion((version) => version + 1);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      loadTokenRef.current += 1;
+    };
+  }, [candlesQuery.data, timeframe]);
 
   // 实时推送：服务端 SSE 转发交易所逐笔成交与 24h 行情
   useEffect(() => {
@@ -172,6 +231,7 @@ export function useMarket() {
     (next: Timeframe) => {
       if (timeframeRef.current === next) return;
       timeframeRef.current = next;
+      loadTokenRef.current += 1;
       setCandles([]);
       setStoredTimeframe(next);
     },

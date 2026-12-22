@@ -11,10 +11,6 @@ const levelsQuerySchema = z.object({
   limit: z.coerce.number().int().min(50).max(1000).default(1000),
 });
 
-const backtestQuerySchema = z.object({
-  days: z.coerce.number().int().min(30).max(365).default(180),
-});
-
 @Controller('sentiment')
 export class SentimentController {
   constructor(
@@ -40,12 +36,9 @@ export class SentimentController {
     };
   }
 
-  /** 情绪策略回测：撑压回归 / 撑压突破 / 资金费率 / 多空比，复用 15m 历史 K 线 */
+  /** 情绪策略回测：自然年窗口（当年 1 月 1 日至今），复用 15m 历史 K 线 */
   @Get('backtest')
-  backtest(
-    @Query(new ZodValidationPipe(backtestQuerySchema))
-    query: { days: number },
-  ) {
-    return this.backtestService.run(query.days);
+  backtest() {
+    return this.backtestService.run();
   }
 }

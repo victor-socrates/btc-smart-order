@@ -3,7 +3,6 @@ import {
   Get,
   Param,
   Post,
-  Query,
   Sse,
   type MessageEvent,
 } from '@nestjs/common';
@@ -16,10 +15,6 @@ import type { StrategyId } from './types';
 
 const strategyParamSchema = z.object({
   strategy: z.enum(['A', 'B', 'C', 'D', 'E', 'F']),
-});
-
-const backtestQuerySchema = z.object({
-  days: z.coerce.number().int().min(30).max(365).default(365),
 });
 
 @Controller('signals')
@@ -35,13 +30,10 @@ export class SignalsController {
     return this.signalsService.overview();
   }
 
-  /** 历史回测：默认 1 年 15m，结果缓存 30 分钟 */
+  /** 历史回测：自然年窗口（当年 1 月 1 日至今）15m，结果缓存 30 分钟 */
   @Get('backtest')
-  backtest(
-    @Query(new ZodValidationPipe(backtestQuerySchema))
-    query: { days: number },
-  ) {
-    return this.backtestService.run(query.days);
+  backtest() {
+    return this.backtestService.run();
   }
 
   /** 重置某个策略的纸面账户 */

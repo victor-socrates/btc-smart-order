@@ -24,9 +24,8 @@ import {
   MARKET_REGIME_RULE,
   type RegimeEvidence,
 } from '../backtest/regime';
+import { naturalYearStart, windowDays } from '../backtest/window';
 
-/** 15m 一天 96 根 */
-const BARS_PER_DAY = 96;
 const HOUR_MS = 60 * 60_000;
 const CACHE_TTL = 30 * 60_000;
 /** KDJ 预热 + 至少几百根才有统计意义 */
@@ -157,20 +156,20 @@ function pivotSeries(candles: Candle[]): PivotSeries {
 const ALIGNMENT_META: Record<Alignment, { label: string; note: string }> = {
   strict: {
     label: 'A 严格同小时',
-    note: '15m 拐点必须落在产生拐点的那根 1h 内，等该 1h 收盘后动手',
+    note: '15m 拐点收盘时间与 1h 拐点收盘时间相同（差 0 根 15m）',
   },
   loose: {
     label: 'B 放宽一根',
-    note: '两端拐点的收盘时间相差 ≤ 1 根 15m（15 分钟）即成立',
+    note: '15m 拐点收盘时间比 1h 拐点晚 0~1 根 15m（15 分钟），1h 拐点晚于 15m 拐点不匹配',
   },
   wide: {
     label: 'C 放宽两根',
-    note: '两端拐点的收盘时间相差 ≤ 2 根 15m（30 分钟）即成立',
+    note: '15m 拐点收盘时间比 1h 拐点晚 0~2 根 15m（30 分钟），1h 拐点晚于 15m 拐点不匹配',
   },
 };
 
 const ALIGNMENTS: Alignment[] = ['strict', 'loose', 'wide'];
-/** B/C 容忍的 15m 收盘时间差（根数） */
+/** 15m 拐点收盘时间可以比 1h 拐点收盘时间晚的 15m 根数（单向，不能更早） */
 const ALIGNMENT_TOLERANCE_BARS: Record<Alignment, number> = {
   strict: 0,
   loose: 1,
@@ -190,11 +189,13 @@ export class KdjResonanceService {
 
   constructor(private readonly marketService: MarketService) {}
 
-  async run(days: number): Promise<KdjResonanceResult> {
+  async run(): Promise<KdjResonanceResult> {
+    // 自定义策略成交笔数少，单独取两年：去年 1 月 1 日（当前即 2025-01-01）→ 今天
+    const start = naturalYearStart(Date.now(), 1);
     // 缓存只在「同一根最新已收盘 15m K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
-    const cached = this.cache.get(days);
+    const cached = this.cache.get(start);
     if (
       cached &&
       cached.barTs === latestBarTs &&
@@ -203,11 +204,11 @@ export class KdjResonanceService {
       return cached.result;
     }
 
-    const pendingKey = `${days}:${latestBarTs}`;
+    const pendingKey = `${start}:${latestBarTs}`;
     const inflight = this.pending.get(pendingKey);
     if (inflight) return inflight;
 
-    const task = this.compute(days, latestBarTs).finally(() => {
+    const task = this.compute(start, latestBarTs).finally(() => {
       this.pending.delete(pendingKey);
     });
     this.pending.set(pendingKey, task);
@@ -215,14 +216,14 @@ export class KdjResonanceService {
   }
 
   private async compute(
-    days: number,
+    start: number,
     latestBarTs: number,
   ): Promise<KdjResonanceResult> {
     const started = Date.now();
-    // 交易周期 15m，1h 只做确认；getHistory 只返回已收盘的 K 线
+    // 交易周期 15m，1h 只做确认；getHistorySince 只返回已收盘的 K 线
     const [fifteen, hourly] = await Promise.all([
-      this.marketService.getHistory('15m', days * BARS_PER_DAY),
-      this.marketService.getHistory('1h', days * 24),
+      this.marketService.getHistorySince('15m', start),
+      this.marketService.getHistorySince('1h', start),
     ]);
 
     if (fifteen.candles.length < MIN_BARS) {
@@ -233,14 +234,14 @@ export class KdjResonanceService {
     }
 
     const result = this.simulate(
-      days,
+      start,
       fifteen.source.label,
       fifteen.candles,
       hourly.candles,
     );
-    this.cache.set(days, { at: Date.now(), barTs: latestBarTs, result });
+    this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `KDJ 双周期回测（全周期单段 · 两口径）完成：${days} 天 / 15m ${
+      `KDJ 双周期回测（全周期单段 · 两年）完成：${result.days} 天 / 15m ${
         fifteen.candles.length
       } 根 / 1h ${hourly.candles.length} 根 / ` +
         result.variants
@@ -256,14 +257,15 @@ export class KdjResonanceService {
   }
 
   private simulate(
-    days: number,
+    start: number,
     source: string,
     candles: Candle[],
     hourly: Candle[],
   ): KdjResonanceResult {
-    // getHistory 已经剔除盘中 K 线，这里拿到的全部是已收盘的 15m 与 1h
+    // getHistorySince 已经剔除盘中 K 线，这里拿到的全部是已收盘的 15m 与 1h
     const closed15 = candles;
     const closed1h = hourly;
+    const days = windowDays(start, closed15[closed15.length - 1].timestamp);
 
     const five15 = pivotSeries(closed15);
     const oneHour = pivotSeries(closed1h);
@@ -374,9 +376,9 @@ export class KdjResonanceService {
         '全周期单段回测：不做训练/验证切分，每笔开仓只用当时及之前已收盘的数据（15m 当根收盘 + 收盘时间不晚于开仓时刻的 1h K 线），不使用未来数据',
         '15m KDJ(9,3,3)：K 上穿 D 为金叉（做多方向），K 下穿 D 为死叉（做空方向）',
         '1h KDJ(9,3,3)：同一方向也要出现拐点，且只用已收盘的 1h K 线',
-        '口径 A 严格同小时：15m 拐点必须落在产生拐点的那根 1h 内，等该 1h 收盘后动手',
-        '口径 B 放宽一根：两端拐点的收盘时间相差 ≤ 1 根 15m（15 分钟）即成立',
-        '口径 C 放宽两根：两端拐点的收盘时间相差 ≤ 2 根 15m（30 分钟）即成立',
+        '口径 A 严格同小时：15m 拐点收盘时间与 1h 拐点收盘时间相同（差 0 根 15m）',
+        '口径 B 放宽一根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~1 根 15m（15 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
+        '口径 C 放宽两根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~2 根 15m（30 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
         '口径 A / B / C 是同一段历史里比较挑出来的口径，存在过拟合风险；C 样本量是否足够按 30 笔门槛标注',
         'J 同向拐头是硬性条件：15m 的 J 由降转升配多、由升转降配空，方向不一致就放弃该次共振',
         '做多：15m 金叉 + 1h 金叉 + J 由降转升 三项同向；做空：15m 死叉 + 1h 死叉 + J 由升转降 三项同向',
@@ -473,10 +475,10 @@ export class KdjResonanceService {
           )}（K ${side === 'long' ? '上穿' : '下穿'} D 拐点）`,
           `1h KDJ ${pivot1 === 'up' ? '金叉' : '死叉'} ${timeLabel(hourTs)}（该 1h 已收盘）`,
           alignment === 'strict'
-            ? '口径 A：两端拐点在同一小时'
+            ? '口径 A：15m 与 1h 拐点收盘时间相同'
             : alignment === 'loose'
-              ? '口径 B：两端拐点收盘时间相差 ≤ 15 分钟'
-              : '口径 C：两端拐点收盘时间相差 ≤ 30 分钟',
+              ? '口径 B：15m 拐点收盘比 1h 晚 0~15 分钟'
+              : '口径 C：15m 拐点收盘比 1h 晚 0~30 分钟',
           `J ${pivot1 === 'up' ? '由降转升' : '由升转降'}，方向一致`,
         ],
       };
@@ -487,9 +489,10 @@ export class KdjResonanceService {
 
   /**
    * 找最近一根满足口径的 15m 拐点。
-   * strict：拐点必须落在产生确认的那根 1h 里；
-   * loose：拐点收盘时间与 1h 收盘时间相差 ≤ 1 根 15m；
-   * wide：拐点收盘时间与 1h 收盘时间相差 ≤ 2 根 15m。
+   * KDJ 是滞后指标，放宽只能往历史一侧放：1h 拐点收盘时间必须不晚于 15m 拐点收盘时间，
+   * 即 diff = 15m 收盘时间 − 1h 收盘时间 ∈ [0, 容忍根数 × 15 分钟]；
+   * 1h 拐点收盘晚于 15m 拐点（diff < 0）一律不匹配，同时也挡住未来数据。
+   * strict：diff = 0；loose：diff ∈ [0, 1 根 15m]；wide：diff ∈ [0, 2 根 15m]。
    */
   private findPivot15(
     index: number,
@@ -500,17 +503,13 @@ export class KdjResonanceService {
     alignment: Alignment,
   ): number {
     const from = Math.max(0, index - 4);
+    const hourClose = hourTs + HOUR_MS;
+    const tolerance = ALIGNMENT_TOLERANCE_BARS[alignment] * 15 * 60_000;
     for (let p = index; p >= from; p -= 1) {
       if (pivots[p] !== direction) continue;
-      const ts = candles[p].timestamp;
-      if (alignment === 'strict') {
-        if (ts >= hourTs && ts < hourTs + HOUR_MS) return p;
-      } else {
-        const close = ts + 15 * 60_000;
-        const hourClose = hourTs + HOUR_MS;
-        const tolerance = ALIGNMENT_TOLERANCE_BARS[alignment] * 15 * 60_000;
-        if (Math.abs(close - hourClose) <= tolerance) return p;
-      }
+      const close = candles[p].timestamp + 15 * 60_000;
+      const diff = close - hourClose;
+      if (diff >= 0 && diff <= tolerance) return p;
     }
     return -1;
   }

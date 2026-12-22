@@ -1,0 +1,328 @@
+import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
+import type { ExitMode } from '@/types/backtest';
+
+/** 策略总流程的阶段：数据 → 过滤 → 开仓 → 平仓 → 执行口径 */
+export type FlowStage = '数据' | '过滤' | '开仓' | '平仓' | '执行';
+
+export interface FlowStep {
+  stage: FlowStage;
+  items: string[];
+}
+
+export interface StrategyBase {
+  key: string;
+  label: string;
+  regime: GuideRegime;
+  description: string;
+  /** 数据输入：15m 已收盘 K 线之外还要用到的数据 */
+  data: string[];
+}
+
+export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
+  { id: 'trend', label: '一、趋势分类', keys: ['A', 'B', 'C'] },
+  { id: 'channel', label: '二、通道', keys: ['E'] },
+  { id: 'shape', label: '三、形态', keys: ['D'] },
+  { id: 'volume', label: '四、量价', keys: ['F'] },
+  { id: 'sentiment', label: '五、情绪', keys: ['S1', 'S2', 'S3', 'S4', 'COMBO'] },
+  { id: 'custom', label: '六、自定义策略', keys: ['K1'] },
+];
+
+const KLINE_DATA = '15m 已收盘 K 线（OHLCV），只用已收盘数据、盘中不触发';
+
+/**
+ * 各策略的基础信息与数据来源，规则 / 离场 / 回测结果以接口返回为准；
+ * 文案对齐 apps/api/src/signals/strategies.ts、sentiment-backtest.service.ts、
+ * kdj-resonance.service.ts，接口未返回时也能先看到流程骨架。
+ */
+export const STRATEGY_BASES: Record<string, StrategyBase> = {
+  A: {
+    key: 'A',
+    label: '策略 A · 反转共振',
+    regime: 'range',
+    description:
+      '震荡市里做超买超卖回归：BOLL / RSI / KDJ / MACD / CCI / 量能六项各投一票，同方向 ≥3 票且覆盖 ≥2 个指标家族，同时通过 ADX<25 与震荡市闸门才进场；超卖侧做多、超买侧做空。',
+    data: [KLINE_DATA],
+  },
+  B: {
+    key: 'B',
+    label: '策略 B · 趋势回调',
+    regime: 'trend',
+    description:
+      '顺着趋势等回调：EMA20/60 定方向，回踩均线不破 + MACD 零轴上二次金叉 + 量能放大时顺势进场；空头排列做空镜像条件。',
+    data: [KLINE_DATA],
+  },
+  C: {
+    key: 'C',
+    label: '策略 C · 均线同向突破',
+    regime: 'trend',
+    description:
+      'MA(5,20)、EMA(12,26)、BBI(3,6,12,24) 三个趋势系统同向多头且出现上穿做多；同向空头且出现下穿做空；ADX ≥ 18 且趋势市才进场。',
+    data: [KLINE_DATA],
+  },
+  D: {
+    key: 'D',
+    label: '策略 D · 形态',
+    regime: 'trend',
+    description:
+      '一目均衡表、鳄鱼线、TD 序列三项投票，同向命中 ≥2 且本根有新变化才进场。',
+    data: [KLINE_DATA],
+  },
+  E: {
+    key: 'E',
+    label: '策略 E · 通道',
+    regime: 'trend',
+    description:
+      'BOLL / 唐奇安 / 肯特纳 / ENE / SAR 五个通道系统一起盯突破，≥2 项成立且本根有新突破才顺势进场。',
+    data: [KLINE_DATA],
+  },
+  F: {
+    key: 'F',
+    label: '策略 F · 量价',
+    regime: 'both',
+    description:
+      'VPVR、筹码、大额成交、主力大单、承接深度五项投票，做多看多侧、做空看空侧，≥3 项且有新变化才进场。',
+    data: [KLINE_DATA],
+  },
+  S1: {
+    key: 'S1',
+    label: 'S1 · 撑压回归',
+    regime: 'range',
+    description:
+      '价格下探到强支撑并收回、或上冲强压力后回落，同时成交量放大到 20 根均量 1.5 倍时反向进场，博取区间内的回归。',
+    data: [
+      '15m 已收盘 K 线',
+      '智能撑压线：回看 480 根 / 72 桶，只用当根之前的数据，最多 8 根或放量时重算',
+    ],
+  },
+  S2: {
+    key: 'S2',
+    label: 'S2 · 撑压突破',
+    regime: 'trend',
+    description:
+      '收盘放量突破强压力（或跌破强支撑）且成交量达到 20 根均量 1.8 倍时顺势进场，跟随突破方向。',
+    data: [
+      '15m 已收盘 K 线',
+      '智能撑压线：回看 480 根 / 72 桶，只用当根之前的数据，最多 8 根或放量时重算',
+    ],
+  },
+  S3: {
+    key: 'S3',
+    label: 'S3 · 资金费率极值',
+    regime: 'range',
+    description:
+      '资金费率进入近 30 天极高分位说明多头付费拥挤，且持仓量仍在上升时反向做空；极低分位且持仓量下降时反向做多。',
+    data: [
+      '15m 已收盘 K 线',
+      'OKX 资金费率（8 小时结算，接口约 97 天） + 日线持仓量（约 180 天）',
+    ],
+  },
+  S4: {
+    key: 'S4',
+    label: 'S4 · 多空账户比极值',
+    regime: 'range',
+    description:
+      '多空账户比冲到近 30 日极值说明散户账户一边倒，次日反向进场，博取情绪修复。',
+    data: ['15m 已收盘 K 线', 'OKX 多空账户比日线（接口约 180 天）'],
+  },
+  COMBO: {
+    key: 'COMBO',
+    label: '情绪 · 综合（S1–S4 投票）',
+    regime: 'both',
+    description:
+      '把 S1–S4 在同一根 15m K 线上各压成 −1 / 0 / +1 三态投票，按 17 种候选规则组合，全周期单段回测后按净盈亏排名；综合本身不再额外加市况闸门。',
+    data: ['15m 已收盘 K 线', 'S1–S4 逐根方向票（S3 有效 32 根 / S4 有效 96 根）'],
+  },
+  K1: {
+    key: 'K1',
+    label: '自定义 1 · KDJ 双周期共振',
+    regime: 'range',
+    description:
+      '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；只在震荡市开仓，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）与 ATR / 反手两套离场口径回测。',
+    data: [
+      '15m 已收盘 K 线（交易） + 1h 已收盘 K 线（确认）',
+      'KDJ(9,3,3)：两端只用收盘时间不晚于开仓时刻的 K 线',
+    ],
+  },
+};
+
+export const EXECUTION_ITEMS = [
+  '固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT（1 倍杠杆，不按盈亏复利）',
+  '开仓、平仓各按 10,000 名义 × 0.05% = 5 USDT 收取，往返共 10 USDT；反手按平 + 开两笔计费',
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费；盈亏净值 = 100,000 + 累计已实现盈亏',
+  '15m 已收盘 K 线逐根回放，按收盘价成交；末尾未平仓位单列浮动',
+];
+
+/** 归入「过滤」阶段的规则关键字（策略内阈值 + 市况闸门 + 市场状态口径） */
+const FILTER_RULE = /市况闸门|市场状态口径|ADX\(14\)|加过滤后|前提/;
+/** 归入「数据」阶段的规则前缀 */
+const DATA_RULE = /^(数据：|只用已收盘|只用已结算|全周期单段回测)/;
+/** 仓位 / 手续费 / 盈亏口径等通用执行规则，统一放进「执行」阶段 */
+const NOISE_EXIT =
+  /^(每笔开仓名义固定|本金与杠杆|手续费：|单笔盈亏 =|反手口径仓位与 ATR 口径相同|数据末尾未平仓位)/;
+
+function splitRules(rules: string[]) {
+  const dataRules: string[] = [];
+  const filter: string[] = [];
+  const open: string[] = [];
+  for (const rule of rules) {
+    if (DATA_RULE.test(rule)) dataRules.push(rule);
+    else if (FILTER_RULE.test(rule)) filter.push(rule);
+    else open.push(rule);
+  }
+  return { dataRules, filter, open };
+}
+
+/** A–F 与 S1–S4：直接按接口返回的 rules / exits 分阶段，避免前后端文案漂移 */
+export function buildSteps(input: {
+  data: string[];
+  rules: string[];
+  exits: string[];
+  loading?: boolean;
+}): FlowStep[] {
+  const { data, rules, exits, loading } = input;
+  const { dataRules, filter, open } = splitRules(rules);
+  const close = exits.filter((rule) => !NOISE_EXIT.test(rule));
+  const placeholder = loading ? '正在加载规则…' : '暂无规则说明';
+
+  const dataItems = [...new Set([...data, ...dataRules])];
+
+  return [
+    {
+      stage: '数据',
+      items: dataItems.length ? dataItems : [placeholder],
+    },
+    {
+      stage: '过滤',
+      items: filter.length ? filter : rules.length ? ['按适用市况闸门过滤'] : [placeholder],
+    },
+    {
+      stage: '开仓',
+      items: open.length ? open : [placeholder],
+    },
+    {
+      stage: '平仓',
+      items: close.length ? close : [placeholder],
+    },
+    {
+      stage: '执行',
+      items: EXECUTION_ITEMS,
+    },
+  ];
+}
+
+/** 情绪综合：把 17 种候选规则与当前口径排名第一的候选写进流程 */
+export function buildComboSteps(input: {
+  mode: ExitMode;
+  voteShare?: Record<'s1' | 's2' | 's3' | 's4', number>;
+  bestLabel?: string | null;
+  bestRule?: string | null;
+  minTrades: number;
+  params?: { stopAtr: number; takeAtr: number; maxBars: number };
+  loading?: boolean;
+}): FlowStep[] {
+  const { mode, voteShare, bestLabel, bestRule, minTrades, params, loading } = input;
+  const stopAtr = params?.stopAtr ?? 1.5;
+  const takeAtr = params?.takeAtr ?? 3;
+  const maxBars = params?.maxBars ?? 24;
+  const placeholder = loading ? '正在加载候选规则…' : '暂无规则说明';
+
+  return [
+    {
+      stage: '数据',
+      items: [
+        ...STRATEGY_BASES.COMBO.data,
+        voteShare
+          ? `子信号发声占比：S1 ${(voteShare.s1 * 100).toFixed(1)}% · S2 ${(
+              voteShare.s2 * 100
+            ).toFixed(1)}% · S3 ${(voteShare.s3 * 100).toFixed(1)}% · S4 ${(
+              voteShare.s4 * 100
+            ).toFixed(1)}%`
+          : loading
+            ? '正在加载投票数据…'
+            : '子信号发声占比：--',
+      ],
+    },
+    {
+      stage: '过滤',
+      items: [
+        '综合本身不再额外加市况闸门：S1 / S3 / S4 只在震荡市发声，S2 只在趋势市发声',
+        '市场状态：ADX(14) ≥ 25、布林带宽近 96 根分位 ≥ 60%、偏离度分位 ≥ 60%，≥2 票为趋势市，否则震荡市',
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        '17 种候选规则：2/3/4-of-4 多数票、带权 S1×2 / S3&S4×2、6 组 AND、6 组 OR',
+        bestLabel
+          ? `当前口径排名第一：${bestLabel}${bestRule ? ` — ${bestRule}` : ''}`
+          : loading
+            ? '正在加载候选规则…'
+            : `当前口径没有达到 ${minTrades} 笔的合格候选`,
+      ],
+    },
+    {
+      stage: '平仓',
+      items:
+        mode === 'atr'
+          ? [
+              `止损：入场收盘价 ∓ ${stopAtr}×ATR(14)`,
+              `止盈：入场收盘价 ± ${takeAtr}×ATR(14)`,
+              `超时：持有满 ${maxBars} 根 15m（${(maxBars / 4).toFixed(0)} 小时）按当根收盘价平仓`,
+              '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
+            ]
+          : [
+              '没有止损、没有止盈、没有超时',
+              '反向信号即当根收盘价平旧仓并立刻反向开仓，手续费按「平 + 开」两笔计费',
+            ],
+    },
+    {
+      stage: '执行',
+      items: EXECUTION_ITEMS,
+    },
+  ];
+}
+
+/** 自定义 KDJ：开仓流程固定为 15m 方向 + 1h 确认 + J 拐头，离场取接口文案 */
+export function buildKdjSteps(input: {
+  mode: ExitMode;
+  exits: string[];
+  exitsReverse: string[];
+  loading?: boolean;
+}): FlowStep[] {
+  const { mode, exits, exitsReverse, loading } = input;
+  const close = (mode === 'atr' ? exits : exitsReverse).filter(
+    (rule) => !NOISE_EXIT.test(rule) && !DATA_RULE.test(rule),
+  );
+  const placeholder = loading ? '正在加载规则…' : '暂无规则说明';
+
+  return [
+    {
+      stage: '数据',
+      items: STRATEGY_BASES.K1.data,
+    },
+    {
+      stage: '过滤',
+      items: [
+        '市况闸门：只在震荡市开仓 / 反手，趋势市该次共振作废（反手模式只拦开仓 / 反手，不强制平仓，保持始终在场）',
+        '市场状态：ADX(14) ≥ 25、布林带宽近 96 根分位 ≥ 60%、偏离度分位 ≥ 60%，≥2 票为趋势市，否则震荡市',
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        '15m KDJ 金叉 / 死叉定方向，1h KDJ 同方向拐点确认',
+        'J 同向拐头（硬性）：15m 的 J 由降转升配多、由升转降配空',
+        '共振口径（单向）：A 差 0 根 · B 15m 收盘晚 0~1 根（≤15 分钟）· C 晚 0~2 根（≤30 分钟）；1h 拐点收盘晚于 15m 拐点不匹配',
+        '同一时刻只持一个方向，不加仓也不减仓',
+      ],
+    },
+    {
+      stage: '平仓',
+      items: close.length ? close : [placeholder],
+    },
+    {
+      stage: '执行',
+      items: EXECUTION_ITEMS,
+    },
+  ];
+}

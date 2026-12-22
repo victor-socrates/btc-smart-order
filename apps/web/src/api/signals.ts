@@ -17,9 +17,8 @@ export async function resetPaper(strategy: StrategyId): Promise<PaperState> {
 }
 
 /** 首次回测要翻页几百次，给足超时时间 */
-export async function fetchBacktest(days: number): Promise<BacktestResult> {
+export async function fetchBacktest(): Promise<BacktestResult> {
   const { data } = await api.get<BacktestResult>('/signals/backtest', {
-    params: { days },
     timeout: 300_000,
   });
   return data;

@@ -1,0 +1,558 @@
+import { useMemo } from 'react';
+import { usePreferences } from '@/stores/preferences';
+import { LayoutGrid, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { ExitModeTabs } from '@/features/backtest/ui';
+import { useKdjResonance } from '@/features/custom/hooks/useKdjResonance';
+import { fixed, fixedSigned } from '@/features/market/lib/format';
+import { useSentimentBacktest } from '@/features/sentiment/hooks/useSentiment';
+import { useBacktest } from '@/features/signals/hooks/useBacktest';
+import { useSignals } from '@/features/signals/hooks/useSignals';
+import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
+import type { SimResult } from '@/types/backtest';
+import type { StrategyId } from '@/types/signals';
+import {
+  STRATEGY_BASES,
+  SUMMARY_GROUPS,
+  buildComboSteps,
+  buildKdjSteps,
+  buildSteps,
+  type FlowStage,
+  type FlowStep,
+} from './summaryFlows';
+
+
+
+const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
+const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
+
+const REGIME_TEXT: Record<GuideRegime, string> = {
+  range: '震荡市',
+  trend: '趋势市',
+  both: '不限市况',
+};
+
+const POSITION_TEXT = {
+  long: '持多',
+  short: '持空',
+  flat: '空仓',
+} as const;
+
+const STAGE_CLASS: Record<FlowStage, string> = {
+  数据: 'data',
+  过滤: 'filter',
+  开仓: 'open',
+  平仓: 'close',
+  执行: 'exec',
+};
+
+/** 所有策略共用的总流程：数据 → 指标 → 市况 → 过滤 → 开仓 → 离场 → 统计 */
+const PIPELINE: { title: string; text: string }[] = [
+  {
+    title: '数据输入',
+    text: '15m 已收盘 K 线；情绪 S1–S4 另用撑压线 / OKX 资金费率、持仓量、多空比；自定义 KDJ 另用 1h K 线',
+  },
+  {
+    title: '指标计算',
+    text: '各策略按需计算 BOLL、EMA、KDJ、ADX、ATR、VPVR 等指标，只用当时及之前已收盘数据',
+  },
+  {
+    title: '市况判定',
+    text: 'ADX(14) ≥ 25、布林带宽近 96 根分位 ≥ 60%、偏离 MA20 的 ATR 倍数分位 ≥ 60%，三项 ≥ 2 票为趋势市，否则震荡市',
+  },
+  {
+    title: '策略过滤',
+    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F 不限市况；各策略内部阈值同时生效',
+  },
+  {
+    title: '开仓投票',
+    text: '各策略按自身规则投票 / 阈值判定方向，多空冲突或未达门槛则不开仓',
+  },
+  {
+    title: '统一离场',
+    text: 'ATR 口径：ATR 止损 + ATR 止盈 + 持有超时；反手口径：无止损止盈，反向信号即平旧仓并反向开仓',
+  },
+  {
+    title: '结果统计',
+    text: '固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆、双边手续费；输出笔数 / 胜率 / 盈亏比 / 盈亏净值 / 最大回撤 / 当前持仓',
+  },
+];
+
+interface StatRow {
+  key: string;
+  label: string;
+  result: SimResult | null;
+  note?: string;
+}
+
+interface SummaryCard {
+  key: string;
+  label: string;
+  regime: GuideRegime;
+  description: string;
+  steps: FlowStep[];
+  stats: StatRow[];
+  loading: boolean;
+}
+
+interface GroupedCard extends SummaryCard {
+  /** 所属一级分类，取顶部导航 VIEW_GROUPS 的名称 */
+  category: string;
+}
+
+interface SummaryGroupData {
+  id: string;
+  label: string;
+  cards: GroupedCard[];
+}
+
+function SummaryCardView({ card }: { card: GroupedCard }) {
+  return (
+    <article className="summary-card">
+      <header className="summary-card-head">
+        <h4>{card.label}</h4>
+        <span className="summary-category-tag">{card.category}</span>
+        <span className={`strategy-tag regime-${card.regime}`}>
+          适用市况：{REGIME_TEXT[card.regime]}
+        </span>
+        {card.loading ? (
+          <span className="strategy-tag muted">
+            <LoaderCircle className="ui-icon animate-spin" size={11} />
+            回测加载中
+          </span>
+        ) : null}
+      </header>
+      <p className="summary-card-desc">{card.description}</p>
+      <div className="summary-flow">
+        {card.steps.map((step) => (
+          <section className="summary-flow-step" key={step.stage}>
+            <span className={`summary-flow-stage stage-${STAGE_CLASS[step.stage]}`}>
+              {step.stage}
+            </span>
+            <ul>
+              {step.items.map((item, index) => (
+                <li key={`${index}-${item}`}>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <div className="summary-stats">
+        {card.stats.map((stat) => {
+          const result = stat.result;
+          const stats = result?.stats;
+          return (
+            <div className="summary-stat-row" key={stat.key}>
+              {stat.label ? <span className="summary-stat-label">{stat.label}</span> : null}
+              <span className="summary-metric">
+                <em>笔数</em>
+                <b>{stats ? stats.count : '--'}</b>
+              </span>
+              <span className="summary-metric">
+                <em>胜率</em>
+                <b>{stats ? `${fixed(stats.winRate, 1)}%` : '--'}</b>
+              </span>
+              <span className="summary-metric">
+                <em>盈亏比</em>
+                <b>{stats ? fixed(stats.profitFactor, 2) : '--'}</b>
+              </span>
+              <span className="summary-metric">
+                <em>累计盈亏</em>
+                <b className={stats ? (stats.netPnl >= 0 ? 'up' : 'down') : ''}>
+                  {stats ? fixedSigned(stats.netPnl, 2) : '--'}
+                </b>
+              </span>
+              <span className="summary-metric">
+                <em>盈亏净值</em>
+                <b className={result ? (result.balance >= 100_000 ? 'up' : 'down') : ''}>
+                  {result ? fixed(result.balance, 2) : '--'}
+                </b>
+              </span>
+              <span className="summary-metric">
+                <em>最大回撤</em>
+                <b>{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</b>
+              </span>
+              <span className="summary-metric">
+                <em>当前持仓</em>
+                <b
+                  className={
+                    result?.status && result.status.position !== 'flat'
+                      ? result.status.position
+                      : ''
+                  }
+                >
+                  {result?.status ? POSITION_TEXT[result.status.position] : '--'}
+                </b>
+              </span>
+              {stat.note ? <span className="summary-stat-note">{stat.note}</span> : null}
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * 策略汇总页：顶部导航「策略汇总」进入的独立整页，按分类列出全部策略的总流程与回测结果。
+ * 复用各策略页同一套回测 hooks（React Query 缓存共享），切换离场口径时全页一起切换。
+ */
+export function StrategySummaryPage() {
+  const mode = usePreferences((state) => state.exitMode);
+  const setMode = usePreferences((state) => state.setExitMode);
+
+  const overview = useSignals();
+  const signalsBacktest = useBacktest();
+  const sentimentBacktest = useSentimentBacktest();
+  const kdjBacktest = useKdjResonance();
+
+  const grouped = useMemo<SummaryGroupData[]>(() => {
+    const metaById = new Map(
+      (overview.data?.strategies ?? []).map((meta) => [meta.id, meta]),
+    );
+    const cardMap: Record<string, SummaryCard> = {};
+
+    STRATEGY_IDS.forEach((id) => {
+      const base = STRATEGY_BASES[id];
+      const meta = metaById.get(id);
+      const rules = meta?.rules ?? [];
+      const exits = (mode === 'atr' ? meta?.exits : meta?.exitsReverse) ?? [];
+      cardMap[id] = {
+        key: id,
+        label: meta?.label ?? base.label,
+        regime: meta?.regime ?? base.regime,
+        description: meta?.description ?? base.description,
+        steps: buildSteps({
+          data: base.data,
+          rules,
+          exits,
+          loading: overview.isLoading,
+        }),
+        stats: [
+          {
+            key: id,
+            label: '',
+            result: signalsBacktest.data?.strategies[id]?.modes[mode] ?? null,
+          },
+        ],
+        loading: signalsBacktest.isLoading,
+      };
+    });
+
+    const sentimentData = sentimentBacktest.data;
+    SENTIMENT_IDS.forEach((id) => {
+      const base = STRATEGY_BASES[id];
+      const res = sentimentData?.strategies[id];
+      const variantKey = id === 'S1' || id === 'S2' ? 'filtered' : 'single';
+      const variant =
+        res?.variants.find((item) => item.key === variantKey) ??
+        res?.variants[res.variants.length - 1];
+      const rules = res?.rules ?? [];
+      const exits = (mode === 'atr' ? res?.exits : res?.exitsReverse) ?? [];
+      cardMap[id] = {
+        key: id,
+        label: res?.label ?? base.label,
+        regime: res?.regime ?? base.regime,
+        description: res?.description ?? base.description,
+        steps: buildSteps({
+          data: base.data,
+          rules,
+          exits,
+          loading: sentimentBacktest.isLoading,
+        }),
+        stats: [
+          {
+            key: id,
+            label: variant?.label ?? '',
+            result: variant?.modes[mode] ?? null,
+            note: variant?.note,
+          },
+        ],
+        loading: sentimentBacktest.isLoading,
+      };
+    });
+
+    const combo = sentimentData?.combo;
+    const bestCandidate =
+      combo?.candidates.find((candidate) => candidate.id === combo.best[mode]) ?? null;
+    cardMap.COMBO = {
+      key: 'COMBO',
+      label: STRATEGY_BASES.COMBO.label,
+      regime: 'both',
+      description: STRATEGY_BASES.COMBO.description,
+      steps: buildComboSteps({
+        mode,
+        voteShare: combo?.voteShare,
+        bestLabel: bestCandidate?.label,
+        bestRule: bestCandidate?.rule,
+        minTrades: combo?.params.minTrades ?? 30,
+        params: combo?.params,
+        loading: sentimentBacktest.isLoading,
+      }),
+      stats: [
+        {
+          key: 'COMBO',
+          label: bestCandidate?.label ?? '',
+          result: bestCandidate?.modes[mode] ?? null,
+          note: combo?.note[mode],
+        },
+      ],
+      loading: sentimentBacktest.isLoading,
+    };
+
+    const kdj = kdjBacktest.data;
+    const kdjVariants = kdj
+      ? kdj.variants.filter((variant) => variant.mode === mode)
+      : [];
+    cardMap.K1 = {
+      key: 'K1',
+      label: STRATEGY_BASES.K1.label,
+      regime: 'range',
+      description: STRATEGY_BASES.K1.description,
+      steps: buildKdjSteps({
+        mode,
+        exits: kdj?.exits ?? [],
+        exitsReverse: kdj?.exitsReverse ?? [],
+        loading: kdjBacktest.isLoading,
+      }),
+      stats: kdjVariants.length
+        ? kdjVariants.map((variant) => ({
+            key: variant.id,
+            label: variant.alignmentLabel,
+            result: variant.result,
+            note: variant.enough
+              ? undefined
+              : `样本不足 ${kdj?.params.minTrades ?? 30} 笔，仅作参考`,
+          }))
+        : [{ key: 'K1', label: '三档共振口径', result: null }],
+      loading: kdjBacktest.isLoading,
+    };
+
+    return SUMMARY_GROUPS.map((group) => ({
+      id: group.id,
+      label: group.label,
+      cards: group.keys
+        .map((key) => cardMap[key])
+        .filter(Boolean)
+        .map((card) => ({ ...card, category: group.label })),
+    }));
+  }, [
+    mode,
+    overview.data,
+    overview.isLoading,
+    signalsBacktest.data,
+    signalsBacktest.isLoading,
+    sentimentBacktest.data,
+    sentimentBacktest.isLoading,
+    kdjBacktest.data,
+    kdjBacktest.isLoading,
+  ]);
+
+  const overviewRowCount = grouped.reduce(
+    (total, group) =>
+      total +
+      group.cards.reduce((count, card) => count + card.stats.length, 0),
+    0,
+  );
+
+  const errors = [
+    overview.error
+      ? `策略规则加载失败：${(overview.error as Error).message}`
+      : null,
+    signalsBacktest.error
+      ? `A–F 回测加载失败：${(signalsBacktest.error as Error).message}`
+      : null,
+    sentimentBacktest.error
+      ? `情绪回测加载失败：${(sentimentBacktest.error as Error).message}`
+      : null,
+    kdjBacktest.error
+      ? `自定义 KDJ 回测加载失败：${(kdjBacktest.error as Error).message}`
+      : null,
+  ].filter(Boolean) as string[];
+  const degraded = sentimentBacktest.data?.degraded ?? [];
+  const anyLoading =
+    overview.isLoading ||
+    signalsBacktest.isLoading ||
+    sentimentBacktest.isLoading ||
+    kdjBacktest.isLoading;
+
+  return (
+    <div className="strategy-page summary-page">
+      <header className="strategy-head">
+        <div className="strategy-title">
+          <h2>
+            <LayoutGrid className="ui-icon" size={16} />
+            策略汇总 · 总流程总览
+          </h2>
+          <span className="strategy-tag">
+            A–F / 情绪 回测自然年（1 月 1 日至今）· 自定义 KDJ 两年（2025-01-01 起）
+          </span>
+        </div>
+        <p className="strategy-desc">
+          列出全部策略的数据输入 → 过滤 → 开仓 → 平仓 → 执行口径，并汇总所选离场口径下的回测结果与当前持仓；内容较长可直接整页滚动查看。
+        </p>
+        <div className="strategy-foot">
+          <div className="summary-toolbar">
+            <ExitModeTabs
+              value={mode}
+              onChange={setMode}
+              modes={{
+                atr: { label: 'ATR 止损止盈', note: '' },
+                reverse: { label: '反手模式', note: '' },
+              }}
+            />
+            <span className="strategy-tag muted">
+              {mode === 'atr'
+                ? 'ATR 止损止盈：ATR 止损 + ATR 止盈 + 超时'
+                : '反手模式：无止损止盈，反向信号即反手'}
+              {anyLoading ? ' · 正在加载回测…' : ''}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="summary-content">
+        {anyLoading ? (
+            <div className="summary-notice">
+              <LoaderCircle className="ui-icon animate-spin" size={13} />
+              正在加载全部策略的回测结果，首次计算可能需要几十秒；完成后各策略卡片自动更新。
+            </div>
+          ) : null}
+
+          {errors.map((message) => (
+            <div className="summary-notice error" key={message}>
+              <TriangleAlert className="ui-icon" size={13} />
+              {message}
+            </div>
+          ))}
+
+          {degraded.length ? (
+            <div className="summary-notice error">
+              <TriangleAlert className="ui-icon" size={13} />
+              以下情绪数据接口本次抓取失败，对应策略结果为空：{degraded.join('、')}
+            </div>
+          ) : null}
+
+          <section className="summary-section">
+            <h3 className="summary-section-title">全局总流程</h3>
+            <ol className="summary-pipeline">
+              {PIPELINE.map((item, index) => (
+                <li key={item.title}>
+                  <span className="summary-pipeline-index">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <b>{item.title}</b>
+                  <span className="summary-pipeline-text">{item.text}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <section className="summary-section">
+            <h3 className="summary-section-title">
+              全部策略回测总览（{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）
+            </h3>
+            <div className="summary-table-wrap">
+              <table className="summary-table">
+                <thead>
+                  <tr>
+                    <th>大分类</th>
+                    <th>策略 / 口径</th>
+                    <th>适用市况</th>
+                    <th>笔数</th>
+                    <th>胜率</th>
+                    <th>盈亏比</th>
+                    <th>累计盈亏</th>
+                    <th>盈亏净值</th>
+                    <th>最大回撤</th>
+                    <th>当前持仓</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {grouped.map((group) => {
+                    const groupRows = group.cards.flatMap((card) =>
+                      card.stats.map((stat) => ({ card, stat })),
+                    );
+                    return groupRows.map(({ card, stat }, rowIndex) => {
+                      const result = stat.result;
+                      const stats = result?.stats;
+                      return (
+                        <tr
+                          key={`${card.key}-${stat.key}`}
+                          className={rowIndex === 0 ? 'summary-group-start' : ''}
+                        >
+                          {rowIndex === 0 ? (
+                            <th
+                              scope="rowgroup"
+                              rowSpan={groupRows.length}
+                              className="summary-category-cell"
+                            >
+                              {group.label}
+                            </th>
+                          ) : null}
+                          <th scope="row">
+                            <span>{card.label}</span>
+                            {stat.label ? (
+                              <span className="summary-row-variant">{stat.label}</span>
+                            ) : null}
+                            {card.loading ? (
+                              <span className="summary-row-loading">
+                                <LoaderCircle className="ui-icon animate-spin" size={10} />
+                                加载中
+                              </span>
+                            ) : null}
+                          </th>
+                          <td>
+                            <span className={`summary-regime regime-${card.regime}`}>
+                              {REGIME_TEXT[card.regime]}
+                            </span>
+                          </td>
+                          <td>{stats ? stats.count : '--'}</td>
+                          <td>{stats ? `${fixed(stats.winRate, 1)}%` : '--'}</td>
+                          <td>{stats ? fixed(stats.profitFactor, 2) : '--'}</td>
+                          <td className={stats ? (stats.netPnl >= 0 ? 'up' : 'down') : ''}>
+                            {stats ? fixedSigned(stats.netPnl, 2) : '--'}
+                          </td>
+                          <td
+                            className={
+                              result ? (result.balance >= 100_000 ? 'up' : 'down') : ''
+                            }
+                          >
+                            {result ? fixed(result.balance, 2) : '--'}
+                          </td>
+                          <td>{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</td>
+                          <td
+                            className={
+                              result?.status && result.status.position !== 'flat'
+                                ? result.status.position
+                                : ''
+                            }
+                          >
+                            {result?.status ? POSITION_TEXT[result.status.position] : '--'}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {grouped.map((group) => (
+            <section className="summary-section" key={group.id}>
+              <h3 className="summary-section-title">{group.label}</h3>
+              <div className="summary-group">
+                {group.cards.map((card) => (
+                  <SummaryCardView key={card.key} card={card} />
+                ))}
+              </div>
+            </section>
+          ))}
+      </div>
+
+      <p className="disclaimer">
+        共 {overviewRowCount} 条策略 / 口径 · 数据来自各策略页同一套回测接口，仅用于评估规则，不构成任何投资建议。
+      </p>
+    </div>
+  );
+}

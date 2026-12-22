@@ -1,16 +1,14 @@
 import { useMemo, useState } from 'react';
+import { usePreferences } from '@/stores/preferences';
 import {
   ArrowUpDown,
-  ChartLine,
+  ChevronDown,
   Clock,
-  Crosshair,
   Database,
   Gauge,
-  ListTree,
   LoaderCircle,
   LogIn,
   LogOut,
-  Scale,
   SlidersHorizontal,
   Target,
   TriangleAlert,
@@ -29,11 +27,11 @@ import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import {
-  ExitModeTabs,
+  ExitModeControl,
   REGIME_LABEL,
   StatsCards,
   StatusPanel,
-  TradeCount,
+  TradeSectionTitle,
   TradeTable,
   dayOf,
 } from '@/features/backtest/ui';
@@ -60,7 +58,6 @@ interface Props {
   onStrategyChange: (strategy: SentimentStrategyTab) => void;
 }
 
-const BACKTEST_DAYS = 180;
 const BAR_COUNT = 1000;
 /** 主图最多画 6 条最强撑压线，完整清单在下方列表里 */
 const MAX_CHART_LEVELS = 6;
@@ -405,10 +402,13 @@ export function SentimentView({
   onStrategyChange,
 }: Props) {
   const levels = useLevels(timeframe, BAR_COUNT);
-  const backtest = useSentimentBacktest(BACKTEST_DAYS);
+  const backtest = useSentimentBacktest();
+  const days = backtest.data?.days ?? null;
   const [variantKey, setVariantKey] = useState<string>('filtered');
   const [comboId, setComboId] = useState<string | null>(null);
-  const [mode, setMode] = useState<ExitMode>('atr');
+  const mode = usePreferences((state) => state.exitMode);
+  const setMode = usePreferences((state) => state.setExitMode);
+  const [detailsOpen, setDetailsOpen] = useState(true);
 
   const isCombo = strategy === 'COMBO';
   const analysis = levels.data?.analysis ?? null;
@@ -453,13 +453,13 @@ export function SentimentView({
   );
 
   const markers = useMemo<ChartMarker[] | undefined>(() => {
-    if (!activeMode || timeframe !== '15m') return undefined;
+    if (!activeMode) return undefined;
     return buildChartMarkers(
       activeMode.trades,
       activeMode.floating,
       activeMode.status?.barTs ?? backtest.data?.barTs ?? null,
     );
-  }, [activeMode, timeframe, backtest.data?.barTs]);
+  }, [activeMode, backtest.data?.barTs]);
 
   // 成交明细按时间正序展示（最新一行在最后），与当前状态、K 线最新标记对齐
   const trades = activeMode ? activeMode.trades : [];
@@ -480,116 +480,130 @@ export function SentimentView({
             <Gauge className="ui-icon" size={16} />
             情绪 · {STRATEGY_SHORT[strategy]}
           </h2>
-          <span className="strategy-tag">
-            <Clock className="ui-icon" size={11} />
-            15m · 回测 {BACKTEST_DAYS} 天
-          </span>
-          <span className="strategy-tag">
-            <ArrowUpDown className="ui-icon" size={11} />
-            多空双向
-          </span>
-          <span className={`strategy-tag regime-${regime}`}>
-            <Gauge className="ui-icon" size={11} />
-            适用市况：{REGIME_LABEL[regime]}
-            {isCombo ? '（子信号各自设闸门）' : ''}
-          </span>
-          {backtest.data ? (
-            <span className="strategy-tag muted">
-              <Database className="ui-icon" size={11} />
-              {backtest.data.bars} 根 · {dayOf(backtest.data.from)} →{' '}
-              {dayOf(backtest.data.to)} · {backtest.data.source}
-            </span>
-          ) : null}
-        </div>
-        <p className="strategy-desc">
-          撑压线由当前周期 K 线的分价位成交量与摆动高低点实时计算；策略信号来自 15m
-          历史 K 线、OKX 资金费率历史（约 97 天）、持仓量日线与多空账户比日线（各 180
-          天）。爆仓量没有历史数据，不参与任何信号。
-        </p>
-        <div className="strategy-foot">
-          <div className="rule-groups">
-            <section className="rule-group">
-              <span className="rule-group-title">
-                <LogIn className="ui-icon" size={11} />
-                开仓依据
-              </span>
-              <ul className="rule-list">
-                {(isCombo ? COMBO_RULES : strategyResult?.rules ?? []).map((rule) => (
-                  <li key={rule}>{rule}</li>
-                ))}
-              </ul>
-            </section>
-            <section className="rule-group">
-              <span className="rule-group-title exit">
-                <LogOut className="ui-icon" size={11} />
-                平仓依据
-              </span>
-              <ul className="rule-list">
-                {exits.map((rule) => (
-                  <li key={rule}>{rule}</li>
-                ))}
-              </ul>
-            </section>
-          </div>
-          <div className="switch" role="group" aria-label="情绪策略">
-            {STRATEGY_ORDER.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={strategy === id ? 'active' : ''}
-                onClick={() => {
-                  onStrategyChange(id);
-                  if (id !== 'COMBO') {
-                    setVariantKey(id === 'S1' || id === 'S2' ? 'filtered' : 'single');
-                  }
-                }}
-              >
-                {STRATEGY_SHORT[id]}
-              </button>
-            ))}
+          <div className="strategy-actions">
+            <ExitModeControl
+              value={mode}
+              onChange={setMode}
+              modes={
+                backtest.data?.modes ?? {
+                  atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
+                  reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
+                }
+              }
+            />
+            <button
+              type="button"
+              className={`strategy-collapse-btn ${detailsOpen ? '' : 'collapsed'}`}
+              aria-label={detailsOpen ? '收起策略详情' : '展开策略详情'}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            >
+              <ChevronDown className="ui-icon" size={14} />
+            </button>
           </div>
         </div>
-        {!isCombo && variants.length > 1 ? (
-          <div className="strategy-foot">
-            <div className="switch" role="group" aria-label="口径">
-              {variants.map((variant) => (
-                <button
-                  key={variant.key}
-                  type="button"
-                  className={activeVariant?.key === variant.key ? 'active' : ''}
-                  onClick={() => setVariantKey(variant.key)}
-                >
-                  {variant.label}
-                </button>
-              ))}
-            </div>
-            <span className="strategy-tag muted">
-              对比表同时列出两套口径，统计卡 / 盈亏净值曲线 / 成交明细 / 图标记跟随所选口径
+        {detailsOpen ? (
+          <div className="strategy-tags">
+            <span className="strategy-tag">
+              <Clock className="ui-icon" size={11} />
+              15m · 回测自然年{days ? ` ${days} 天` : '（1 月 1 日至今）'}
             </span>
+            <span className="strategy-tag">
+              <ArrowUpDown className="ui-icon" size={11} />
+              多空双向
+            </span>
+            <span className={`strategy-tag regime-${regime}`}>
+              <Gauge className="ui-icon" size={11} />
+              适用市况：{REGIME_LABEL[regime]}
+              {isCombo ? '（子信号各自设闸门）' : ''}
+            </span>
+            {backtest.data ? (
+              <span className="strategy-tag muted">
+                <Database className="ui-icon" size={11} />
+                {backtest.data.bars} 根 · {dayOf(backtest.data.from)} →{' '}
+                {dayOf(backtest.data.to)} · {backtest.data.source}
+              </span>
+            ) : null}
           </div>
         ) : null}
-        <div className="strategy-foot">
-          <ExitModeTabs
-            value={mode}
-            onChange={setMode}
-            modes={
-              backtest.data?.modes ?? {
-                atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
-                reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
-              }
-            }
-          />
-          <span className="strategy-tag muted">
-            {backtest.data?.modes[mode].note ?? '切换口径后所有区块一起切换，不保留旧口径数据'}
-          </span>
-        </div>
+        {detailsOpen ? (
+          <>
+            <p className="strategy-desc">
+              撑压线由当前周期 K 线的分价位成交量与摆动高低点实时计算；策略信号来自 15m
+              历史 K 线、OKX 资金费率历史（约 97 天）、持仓量日线与多空账户比日线（各 180
+              天）。爆仓量没有历史数据，不参与任何信号。
+            </p>
+            <div className="strategy-foot">
+              <div className="rule-groups">
+                <section className="rule-group">
+                  <span className="rule-group-title">
+                    <LogIn className="ui-icon" size={11} />
+                    开仓依据
+                  </span>
+                  <ul className="rule-list">
+                    {(isCombo ? COMBO_RULES : strategyResult?.rules ?? []).map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+                <section className="rule-group">
+                  <span className="rule-group-title exit">
+                    <LogOut className="ui-icon" size={11} />
+                    平仓依据
+                  </span>
+                  <ul className="rule-list">
+                    {exits.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+              </div>
+              <div className="switch" role="group" aria-label="情绪策略">
+                {STRATEGY_ORDER.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={strategy === id ? 'active' : ''}
+                    onClick={() => {
+                      onStrategyChange(id);
+                      if (id !== 'COMBO') {
+                        setVariantKey(id === 'S1' || id === 'S2' ? 'filtered' : 'single');
+                      }
+                    }}
+                  >
+                    {STRATEGY_SHORT[id]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!isCombo && variants.length > 1 ? (
+              <div className="strategy-foot">
+                <div className="switch" role="group" aria-label="口径">
+                  {variants.map((variant) => (
+                    <button
+                      key={variant.key}
+                      type="button"
+                      className={activeVariant?.key === variant.key ? 'active' : ''}
+                      onClick={() => setVariantKey(variant.key)}
+                    >
+                      {variant.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="strategy-tag muted">
+                  对比表同时列出两套口径，统计卡 / 盈亏净值曲线 / 成交明细 / 图标记跟随所选口径
+                </span>
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </header>
 
       {backtest.isLoading ? (
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在拉取 {BACKTEST_DAYS} 天 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
+            正在拉取今年 1 月 1 日至今的 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
             15–40 秒；之后每根新 K 线收盘自动重算…
           </span>
         </div>
@@ -626,14 +640,13 @@ export function SentimentView({
               数据覆盖：{dayOf(strategyResult.coverage.from)} →{' '}
               {dayOf(strategyResult.coverage.to)} · {strategyResult.coverage.points} 个
               {strategyResult.coverage.interval} 样本 · {strategyResult.coverage.note}
-              ；覆盖不足 {BACKTEST_DAYS} 天的部分不参与该策略判断。
+              ；覆盖不足 {days ?? '整个回测窗口'} 天的部分不参与该策略判断。
             </p>
           ) : null}
 
           {variants.length > 1 ? (
             <section className="panel-block">
               <h3>
-                <Scale className="ui-icon" size={14} />
                 口径对比（当前离场口径：{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）
               </h3>
               <VariantCompare
@@ -680,18 +693,13 @@ export function SentimentView({
               />
             </div>
             <p className="chart-hint">
-              虚线 = 智能撑压线（绿=支撑 / 红=压力），线越粗越强，右端标注强度分；实心三角 =
-              开仓（绿=开多 / 红=开空），空心方块 = 平仓（绿=平多 / 红=平空），鼠标移到标记上可看开仓依据与平仓原因。
-              {timeframe === '15m'
-                ? ''
-                : ' 成交标记对应 15 分钟回测，切回 15分 周期即可看到。'}
+              虚线 = 智能撑压线（绿=支撑 / 红=压力），线越粗越强，右端标注强度分。
             </p>
             <IndicatorBar config={config} onChange={onConfigChange} />
           </section>
 
           <section className="panel-block">
             <h3>
-              <Crosshair className="ui-icon" size={14} />
               智能撑压线
             </h3>
             <div className="strategy-title">
@@ -738,23 +746,22 @@ export function SentimentView({
           </section>
 
           <section className="panel-block">
-            <h3>
-              <ChartLine className="ui-icon" size={14} />
-              按日盈亏净值走势 · {activeMode.label}
-            </h3>
+            <h3>按日盈亏净值走势 · {activeMode.label}</h3>
             <DailyEquityChart points={activeMode.equity} />
           </section>
 
           <section className="panel-block">
-            <h3>
-              <ListTree className="ui-icon" size={14} />
-              成交明细 · {activeMode.label}（<TradeCount count={trades.length} />）
-            </h3>
-            {backtest.data ? (
-              <p className="chart-hint muted">{backtest.data.regimeNote}</p>
-            ) : null}
+            <TradeSectionTitle
+              label={activeMode.label}
+              count={trades.length}
+              note={backtest.data?.regimeNote}
+            />
             {trades.length || activeMode.floating ? (
-              <TradeTable trades={trades} floating={activeMode.floating} />
+              <TradeTable
+                trades={trades}
+                floating={activeMode.floating}
+                lastBarTs={activeMode.status?.barTs ?? backtest.data?.barTs ?? null}
+              />
             ) : (
               <p className="empty-hint">该区间没有成交。</p>
             )}
@@ -762,17 +769,26 @@ export function SentimentView({
         </>
       ) : null}
 
-      <p className="disclaimer">
-        回测使用交易所历史 15m 已收盘 K 线逐根回放，撑压线只使用当根之前的数据计算（刷新间隔
-        2 小时、放量时立即重算），按收盘价成交：固定本金 100,000 USDT，每笔开仓名义固定 10,000
-        USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价
-        × 10,000 − 手续费；开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10
-        USDT，反手按平仓 + 开仓两笔分别计费）；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，
-        不含滑点与资金费率。S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的
-        资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据。
-        爆仓量没有历史数据，因此不参与任何信号。结果仅用于评估规则，不构成任何投资建议。
-        {backtest.data ? ` ${backtest.data.regimeOverfitNote}。` : ''}
-      </p>
+      <ul className="disclaimer disclaimer-list">
+        <li>
+          回测使用交易所历史 15m 已收盘 K 线逐根回放，撑压线只使用当根之前的数据计算（刷新间隔 2 小时、放量时立即重算），按收盘价成交
+        </li>
+        <li>
+          固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费
+        </li>
+        <li>
+          开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）
+        </li>
+        <li>
+          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点与资金费率
+        </li>
+        <li>
+          S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据
+        </li>
+        <li>爆仓量没有历史数据，因此不参与任何信号。</li>
+        {backtest.data ? <li>{backtest.data.regimeOverfitNote}。</li> : null}
+        <li>结果仅用于评估规则，不构成任何投资建议。</li>
+      </ul>
     </div>
   );
 }
