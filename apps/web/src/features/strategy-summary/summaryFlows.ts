@@ -24,7 +24,8 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
   { id: 'shape', label: '三、形态', keys: ['D'] },
   { id: 'volume', label: '四、量价', keys: ['F'] },
   { id: 'sentiment', label: '五、情绪', keys: ['S1', 'S2', 'S3', 'S4', 'COMBO'] },
-  { id: 'custom', label: '六、自定义策略', keys: ['K1'] },
+  { id: 'kdj', label: '六、KDJ 双周期拐点共振', keys: ['K1'] },
+  { id: 'fearGreed', label: '七、恐惧指数极值确认', keys: ['K2'] },
 ];
 
 const KLINE_DATA = '15m 已收盘 K 线（OHLCV），只用已收盘数据、盘中不触发';
@@ -113,7 +114,7 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
       '资金费率进入近 30 天极高分位说明多头付费拥挤，且持仓量仍在上升时反向做空；极低分位且持仓量下降时反向做多。',
     data: [
       '15m 已收盘 K 线',
-      'OKX 资金费率（8 小时结算，接口约 97 天） + 日线持仓量（约 180 天）',
+      '资金费率历史（8 小时结算，2025-01-01 起：Binance 补齐早期 + OKX 近期） + 日线持仓量（约 180 天）',
     ],
   },
   S4: {
@@ -134,7 +135,7 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
   },
   K1: {
     key: 'K1',
-    label: '自定义 1 · KDJ 双周期共振',
+    label: 'KDJ 双周期拐点共振',
     regime: 'range',
     description:
       '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；只在震荡市开仓，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）与 ATR / 反手两套离场口径回测。',
@@ -142,6 +143,14 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
       '15m 已收盘 K 线（交易） + 1h 已收盘 K 线（确认）',
       'KDJ(9,3,3)：两端只用收盘时间不晚于开仓时刻的 K 线',
     ],
+  },
+  K2: {
+    key: 'K2',
+    label: '恐惧指数极值确认',
+    regime: 'both',
+    description:
+      '纯粹按 alternative.me 每日恐惧贪婪指数的阈值开单（极度恐惧只做多、极度贪婪只做空），不加任何 K 线确认、冷却期或其他过滤条件；每根已收盘 15m K 线都按当天指数检查，极端区间内空仓即按收盘价成交，不设每日限流。六档阈值（10/90、15/85、20/80、25/75、30/70、35/65）在同一段历史上回测对比，按胜率最高（优先 30 笔以上）落地，并标注样本量与过拟合风险。',
+    data: ['15m 已收盘 K 线（按收盘价成交与逐根回放）', 'alternative.me 每日恐惧贪婪指数（0–100，UTC 00:00 生效，2025-01-01 起全部日度点）'],
   },
 };
 
@@ -282,7 +291,7 @@ export function buildComboSteps(input: {
   ];
 }
 
-/** 自定义 KDJ：开仓流程固定为 15m 方向 + 1h 确认 + J 拐头，离场取接口文案 */
+/** KDJ 双周期拐点共振：开仓流程固定为 15m 方向 + 1h 确认 + J 拐头，离场取接口文案 */
 export function buildKdjSteps(input: {
   mode: ExitMode;
   exits: string[];
@@ -314,6 +323,55 @@ export function buildKdjSteps(input: {
         'J 同向拐头（硬性）：15m 的 J 由降转升配多、由升转降配空',
         '共振口径（单向）：A 差 0 根 · B 15m 收盘晚 0~1 根（≤15 分钟）· C 晚 0~2 根（≤30 分钟）；1h 拐点收盘晚于 15m 拐点不匹配',
         '同一时刻只持一个方向，不加仓也不减仓',
+      ],
+    },
+    {
+      stage: '平仓',
+      items: close.length ? close : [placeholder],
+    },
+    {
+      stage: '执行',
+      items: EXECUTION_ITEMS,
+    },
+  ];
+}
+
+/** 恐惧指数极值确认：开仓为纯极端情绪阈值，离场取接口文案 */
+export function buildFearGreedSteps(input: {
+  mode: ExitMode;
+  exits: string[];
+  exitsReverse: string[];
+  bestLabel?: string | null;
+  selectionNote?: string | null;
+  loading?: boolean;
+}): FlowStep[] {
+  const { mode, exits, exitsReverse, bestLabel, selectionNote, loading } = input;
+  const close = (mode === 'atr' ? exits : exitsReverse).filter(
+    (rule) => !NOISE_EXIT.test(rule) && !DATA_RULE.test(rule),
+  );
+  const placeholder = loading ? '正在加载规则…' : '暂无规则说明';
+
+  return [
+    {
+      stage: '数据',
+      items: STRATEGY_BASES.K2.data,
+    },
+    {
+      stage: '过滤',
+      items: [
+        '极度恐惧（指数 ≤ 阈值下限）只找做多，极度贪婪（指数 ≥ 阈值上限）只找做空；六档阈值 10/90、15/85、20/80、25/75、30/70、35/65',
+        '开仓只按恐惧指数阈值判定，不加任何 K 线确认、冷却期或其他过滤条件，也不设每日限流',
+        'K2 不限市况，不设震荡 / 趋势市况闸门',
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        bestLabel
+          ? `当前口径胜率最高候选：${bestLabel}${selectionNote ? ` — ${selectionNote}` : ''}`
+          : loading
+            ? '正在加载 6 档阈值候选…'
+            : '暂无可用候选',
       ],
     },
     {

@@ -15,7 +15,7 @@ import type {
 } from '@/types/backtest';
 
 /**
- * 三处策略页（A–F / 情绪 / 自定义 KDJ）共用的展示组件：
+ * 策略页（A–F / 情绪 / KDJ 双周期拐点共振 / 恐惧指数极值确认）共用的展示组件：
  * 两个离场口径的 Tab、统计卡、全量成交明细。保证每页区块顺序与统计口径完全一致。
  */
 
@@ -54,47 +54,53 @@ function qtyText(qty: number): string {
 
 /** 成交明细固定列宽（百分比，合计 100%）：配合 table-layout: fixed，滚动条显隐不挤动列位 */
 const TRADE_COLUMNS: { label: string; width: string; title?: string }[] = [
-  { label: '开仓', width: '10.5%' },
-  { label: '平仓', width: '8%' },
-  { label: '方向', width: '4%' },
-  { label: '入场价', width: '7%' },
-  { label: '出场价', width: '7%' },
+  { label: '开仓', width: '10%' },
+  { label: '平仓', width: '7.5%' },
+  { label: '方向', width: '3.5%' },
+  { label: '入场价', width: '6.5%' },
+  { label: '出场价', width: '6.5%' },
   {
     label: 'BTC 数量',
-    width: '7%',
+    width: '6.5%',
     title: '开仓 BTC 数量 = 10,000 USDT ÷ 开仓价',
   },
   {
     label: '盈亏',
     width: '7%',
     title:
-      '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT（开仓、平仓各 5 USDT）',
+      '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT（开仓、平仓各 5 USDT）− 资金费（仅反手模式）',
+  },
+  {
+    label: '资金费',
+    width: '7%',
+    title:
+      '仅反手模式按 8 小时结算点逐期扣费：每期 = 10,000 USDT 名义 × 当期资金费率，多头付正费率、空头收正费率；正数 = 净支付，负数 = 净收取。费率历史从 2025-01-01 起（近期 OKX BTC-USDT-SWAP，更早区间由 Binance U 本位 BTCUSDT 永续补齐），仍覆盖不到的结算点不编造费率、按 0 未计并标注',
   },
   {
     label: '成交前净值',
-    width: '8%',
+    width: '7.5%',
     title:
       '成交前盈亏净值 = 固定本金 100,000 + 截至上一笔的累计已实现盈亏；第一笔为初始本金 100,000',
   },
   {
     label: '盈亏净值',
-    width: '8%',
+    width: '7.5%',
     title:
-      '这笔成交平仓后的盈亏净值 = 固定本金 100,000 + 累计已实现盈亏（已扣开 + 平两笔手续费共 10 USDT）',
+      '这笔成交平仓后的盈亏净值 = 固定本金 100,000 + 累计已实现盈亏（已扣开 + 平两笔手续费共 10 USDT，反手模式另扣资金费）',
   },
   {
     label: '市场',
-    width: '6.5%',
+    width: '6%',
     title: '按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）',
   },
-  { label: '原因', width: '5%' },
+  { label: '原因', width: '4.5%' },
   {
     label: '持仓时长',
-    width: '9%',
+    width: '8.5%',
     title:
       '持仓时长 = 平仓时间 − 开仓时间；未平仓位按开仓时间到最新已收盘 K 线计算',
   },
-  { label: '开仓依据', width: '13%' },
+  { label: '开仓依据', width: '11.5%' },
 ];
 export const REASON_LABEL = {
   tp: '止盈',
@@ -174,6 +180,26 @@ function marketTip(market: RegimeEvidence | null) {
         label: '判定规则',
         content:
           '三项中 ≥ 2 项成立记为趋势市，否则记为震荡市；只用开仓那根及之前已收盘的数据',
+      },
+    ],
+  };
+}
+
+function fundingTip(cost: number, periods: number, missing: number) {
+  return {
+    title: '资金费',
+    meta: `${fixedSigned(cost, 2)} USDT（${cost >= 0 ? '净支付' : '净收取'}）`,
+    sections: [
+      {
+        label: '计费方式',
+        content:
+          '按 OKX 8 小时结算点逐期扣减：每期 = 10,000 USDT 名义 × 当期资金费率；多头付正费率、空头收正费率',
+      },
+      {
+        label: '本期成交',
+        content: `已计费 ${periods} 期${
+          missing > 0 ? `；缺资金费率数据未计 ${missing} 期（按 0，不编造费率）` : ''
+        }`,
       },
     ],
   };
@@ -397,6 +423,12 @@ export function ExitModeControl({
   );
 }
 
+/** 胜率 / 盈亏比的口径说明：全站所有展示这两项指标的位置共用 */
+export const WIN_RATE_TIP =
+  '胜率 ＝ 盈利笔数 ÷ 总平仓笔数。末尾未平仓位不计入总平仓笔数，也不计入胜率。';
+export const PAYOFF_RATIO_TIP =
+  '盈亏比 ＝ 平均每笔盈利 ÷ 平均每笔亏损（总盈利 ÷ 总亏损）。';
+
 /** 统计卡：两种口径同一套顺序与字段 */
 export function StatsCards({
   result,
@@ -434,11 +466,13 @@ export function StatsCards({
       label: '胜率',
       value: `${fixed(stats.winRate, 1)}%`,
       hint: `${stats.wins} 胜 / ${stats.losses} 负`,
+      tip: WIN_RATE_TIP,
     },
     {
       label: '盈亏比',
       value: fixed(stats.profitFactor, 2),
       hint: '总盈利 / 总亏损',
+      tip: PAYOFF_RATIO_TIP,
     },
     {
       label: '每笔期望',
@@ -473,6 +507,22 @@ export function StatsCards({
       value: `${result.reversals}`,
       hint: '平旧仓 + 反向开仓',
     });
+    const funding = result.funding;
+    if (funding) {
+      cards.push({
+        label: '累计资金费',
+        value: fixedSigned(funding.totalCost, 2),
+        hint: `已计 ${funding.chargedPeriods} 期${
+          funding.missingPeriods ? ` · 缺 ${funding.missingPeriods} 期未计` : ''
+        } · 正付负收`,
+        tip: `${funding.note}\n累计支付 ${fixed(funding.totalPaid, 2)} USDT，累计收取 ${fixed(
+          funding.totalReceived,
+          2,
+        )} USDT（仅统计已平仓成交，末尾未平仓位见浮动持仓；正数 = 净支付，负数 = 净收取）。`,
+        tone:
+          funding.totalCost > 0 ? 'down' : funding.totalCost < 0 ? 'up' : undefined,
+      });
+    }
   }
 
   cards.push({
@@ -490,22 +540,31 @@ export function StatsCards({
   });
 
   return (
-    <section className="stats-grid">
-      {cards.map((card) => (
-        <div className="stat-card" key={card.label}>
-          <span className="stat-card-label">
-            {card.label}
-            {card.tip ? (
-              <Tooltip title={card.label} meta="说明" content={card.tip} focusable>
-                <Info className="ui-icon stat-card-tip" size={12} aria-label="浮动持仓说明" />
-              </Tooltip>
-            ) : null}
-          </span>
-          <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
-          {card.hint ? <span className="stat-card-hint">{card.hint}</span> : null}
-        </div>
-      ))}
-    </section>
+    <>
+      <section className="stats-grid">
+        {cards.map((card) => (
+          <div className="stat-card" key={card.label}>
+            <span className="stat-card-label">
+              {card.label}
+              {card.tip ? (
+                <Tooltip title={card.label} meta="说明" content={card.tip} focusable>
+                  <Info
+                    className="ui-icon stat-card-tip"
+                    size={12}
+                    aria-label={`${card.label}说明`}
+                  />
+                </Tooltip>
+              ) : null}
+            </span>
+            <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
+            {card.hint ? <span className="stat-card-hint">{card.hint}</span> : null}
+          </div>
+        ))}
+      </section>
+      {result.funding?.applied ? (
+        <p className="chart-hint">{result.funding.note}</p>
+      ) : null}
+    </>
   );
 }
 
@@ -521,11 +580,14 @@ export function TradeTable({
   trades,
   floating,
   lastBarTs,
+  fundingApplied = false,
 }: {
   trades: SimTrade[];
   floating?: SimFloatingPosition | null;
   /** 最新已收盘 15m K 线时间，用于计算未平仓位的持仓时长 */
   lastBarTs?: number | null;
+  /** 当前口径是否逐期计资金费（仅反手模式为 true） */
+  fundingApplied?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLTableSectionElement>(null);
@@ -618,6 +680,32 @@ export function TradeTable({
                   </Tooltip>
                 </td>
                 <td className={trade.pnl >= 0 ? 'up' : 'down'}>{fixedSigned(trade.pnl, 2)}</td>
+                <td
+                  className={
+                    fundingApplied
+                      ? trade.fundingCost > 0
+                        ? 'down'
+                        : trade.fundingCost < 0
+                          ? 'up'
+                          : ''
+                      : ''
+                  }
+                >
+                  {fundingApplied ? (
+                    <Tooltip
+                      {...fundingTip(
+                        trade.fundingCost,
+                        trade.fundingPeriods,
+                        trade.fundingMissingPeriods,
+                      )}
+                      focusable
+                    >
+                      <span>{fixedSigned(trade.fundingCost, 2)}</span>
+                    </Tooltip>
+                  ) : (
+                    '—'
+                  )}
+                </td>
                 <td>{fixed(trade.equityAtEntry, 2)}</td>
                 <td>{fixed(trade.balanceAfter, 2)}</td>
                 <td className={trade.regime === 'trend' ? 'regime-trend' : 'regime-range'}>
@@ -677,6 +765,32 @@ export function TradeTable({
               <td className={floating.pnl >= 0 ? 'up' : 'down'}>
                 {fixedSigned(floating.pnl, 2)}
               </td>
+              <td
+                className={
+                  fundingApplied
+                    ? floating.fundingCost > 0
+                      ? 'down'
+                      : floating.fundingCost < 0
+                        ? 'up'
+                        : ''
+                    : ''
+                }
+              >
+                {fundingApplied ? (
+                  <Tooltip
+                    {...fundingTip(
+                      floating.fundingCost,
+                      floating.fundingPeriods,
+                      floating.fundingMissingPeriods,
+                    )}
+                    focusable
+                  >
+                    <span>{fixedSigned(floating.fundingCost, 2)}</span>
+                  </Tooltip>
+                ) : (
+                  '—'
+                )}
+              </td>
               <td>{fixed(floating.equityAtEntry, 2)}</td>
               <td>—</td>
               <td>—</td>
@@ -698,7 +812,7 @@ export function TradeTable({
 }
 
 const TRADE_SECTION_HINT =
-  '初始本金 100,000 USDT：首笔「成交前净值」= 100,000.00，之后每笔按 10,000 USDT 名义、1x 杠杆加双边手续费 10 USDT 逐笔累计。';
+  '初始本金 100,000 USDT：首笔「成交前净值」= 100,000.00，之后每笔按 10,000 USDT 名义、1x 杠杆加双边手续费 10 USDT 逐笔累计。反手模式另按 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率，正数 = 净支付、负数 = 净收取）；ATR 口径不计资金费。费率历史从 2025-01-01 起（近期 OKX + 早期 Binance U 本位补齐），仍覆盖不到的结算点按 0 未计并在资金费列标注。';
 
 /** 成交明细区块标题：全量条数 + 右侧口径说明 Tooltip（三处策略页共用） */
 export function TradeSectionTitle({

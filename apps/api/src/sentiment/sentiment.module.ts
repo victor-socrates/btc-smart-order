@@ -8,5 +8,6 @@ import { SentimentController } from './sentiment.controller';
   imports: [MarketModule],
   controllers: [SentimentController],
   providers: [OkxMetricsService, SentimentBacktestService],
+  exports: [OkxMetricsService],
 })
 export class SentimentModule {}

@@ -85,6 +85,7 @@ const FALLBACK_ATR_EXITS = [
 const FALLBACK_REVERSE_EXITS = [
   '只在出现反向共振信号时平仓，成交价 = 该根 15m 收盘价',
   '平仓与反向开仓同一时点完成，按「平 + 开」两笔成本各收一次手续费',
+  '资金费：仅反手模式按 OKX 8 小时结算点逐期扣减（多头付正费率、空头收正费率），每期 = 10,000 USDT 名义 × 当期费率；覆盖不到的结算点按 0 未计并标注',
   ...FALLBACK_SIZING_EXITS,
   '数据末尾未平仓位记为浮动持仓，按最后收盘价计浮动，不计入已平仓统计',
   '不因 KDJ 反向拐头、浮亏扩大或持有时间过长而离场',
@@ -167,7 +168,7 @@ export function KdjResonanceView({
         <div className="strategy-title">
           <h2>
             <Sparkles className="ui-icon" size={16} />
-            自定义 1 · KDJ 双周期拐点共振
+            KDJ 双周期拐点共振
           </h2>
           <div className="strategy-actions">
             <ExitModeControl
@@ -375,6 +376,7 @@ export function KdjResonanceView({
                   </th>
                   <th>净盈亏</th>
                   <th>盈亏净值</th>
+                  <th>累计资金费</th>
                   <th>最大回撤</th>
                   <th>反手次数</th>
                   <th>浮动持仓</th>
@@ -401,6 +403,21 @@ export function KdjResonanceView({
                       </td>
                       <td className={result.balance >= 100_000 ? 'up' : 'down'}>
                         {fixed(result.balance, 2)}
+                      </td>
+                      <td
+                        className={
+                          result.funding?.applied
+                            ? result.funding.totalCost > 0
+                              ? 'down'
+                              : result.funding.totalCost < 0
+                                ? 'up'
+                                : ''
+                            : ''
+                        }
+                      >
+                        {result.funding?.applied
+                          ? fixedSigned(result.funding.totalCost, 2)
+                          : '—'}
                       </td>
                       <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
                       <td>{mode === 'reverse' ? `${result.reversals} 次` : '—'}</td>
@@ -489,6 +506,7 @@ export function KdjResonanceView({
                     trades={trades}
                     floating={activeMode.floating}
                     lastBarTs={activeMode.status?.barTs ?? data.barTs ?? null}
+                    fundingApplied={activeMode.funding?.applied ?? false}
                   />
                 ) : (
                   <p className="empty-hint">该变体在全周期没有成交。</p>
@@ -510,7 +528,7 @@ export function KdjResonanceView({
           开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）
         </li>
         <li>
-          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不包含滑点与资金费率
+          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点；反手模式按 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率），费率历史从 2025-01-01 起（OKX 近期 + Binance U 本位 BTCUSDT 永续补齐早期），仍覆盖不到的结算点没有编造费率、按 0 未计并逐笔标注；ATR 口径不计资金费
         </li>
         <li>
           每笔只用当时及之前已收盘的数据；数据末尾未平的仓位按最后收盘价计浮动，不计入已平仓笔数与胜率

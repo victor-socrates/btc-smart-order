@@ -2,8 +2,10 @@ import type { Candle } from '../market/types';
 import {
   ATR_POSITION_RULE,
   FEE_RULE,
+  FUNDING_RULE,
   LEVERAGE_RULE,
   PNL_RULE,
+  REVERSE_PNL_RULE,
   REVERSE_POSITION_RULE,
 } from '../backtest/engine';
 import { MARKET_REGIME_RULE, type RegimeApplicability } from '../backtest/regime';
@@ -22,7 +24,8 @@ const REVERSE_EXITS = [
   REVERSE_POSITION_RULE,
   LEVERAGE_RULE,
   FEE_RULE,
-  PNL_RULE,
+  FUNDING_RULE,
+  REVERSE_PNL_RULE,
   '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
 ];
 

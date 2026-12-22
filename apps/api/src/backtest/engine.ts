@@ -2,7 +2,7 @@ import type { Candle } from '../market/types';
 import type { MarketRegime, RegimeEvidence } from './regime';
 
 /**
- * 三处策略页（A–F、情绪 S1–S4/综合、自定义 KDJ）共用的回测引擎。
+ * 策略页（A–F、情绪 S1–S4/综合、KDJ 双周期拐点共振、恐惧指数极值确认）共用的回测引擎。
  * 同一份逐根信号分别按两种离场口径回放，保证统计口径完全一致：
  * - atr：ATR 止损 + ATR 止盈 + 持有上限超时
  * - reverse：无止损无止盈无超时，反向信号即平旧仓并立刻反手开仓
@@ -22,7 +22,15 @@ export const LEVERAGE = 1;
 export const FEE_RATE = 0.0005;
 export const FEE_PER_SIDE = NOTIONAL_PER_TRADE * FEE_RATE;
 export const ROUND_TRIP_FEE = FEE_PER_SIDE * 2;
+/** 永续合约资金费结算周期：每 8 小时一次（UTC 00:00 / 08:00 / 16:00） */
+export const FUNDING_INTERVAL_MS = 8 * 60 * 60_000;
 const BAR_MS = 15 * 60_000;
+
+/** 资金费率结算点：ts 为结算时间（毫秒），rate 为当期实际资金费率（OKX + Binance 补齐） */
+export interface FundingRatePoint {
+  ts: number;
+  rate: number;
+}
 
 /** 仓位与费用口径说明：三处策略页的规则区直接复用同一段文字 */
 export const LEVERAGE_RULE =
@@ -35,6 +43,10 @@ export const REVERSE_POSITION_RULE =
   '反手口径仓位与 ATR 口径相同：每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价';
 export const PNL_RULE =
   '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动';
+export const FUNDING_RULE =
+  '资金费（仅反手模式）：按 8 小时结算点逐期扣减，每期 = 10,000 USDT 名义 × 当期资金费率；多头付正费率（费率为正扣费、为负收费），空头收正费率（费率为正收费、为负扣费），计入单笔盈亏。费率历史从 2025-01-01 起：近期来自 OKX BTC-USDT-SWAP，更早区间由 Binance U 本位 BTCUSDT 永续补齐（两段均 8 小时结算）；仍覆盖不到的结算点不编造费率、按 0 计（未扣费），并在结果与成交明细里逐笔标注缺口';
+export const REVERSE_PNL_RULE =
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT − 资金费；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动';
 
 /** 逐根信号：离场点位由策略自己给，没给就用 stopAtr / takeAtr 现算 */
 export interface SimSignal {
@@ -59,6 +71,12 @@ export interface SimTrade {
   exitTs: number;
   exitPrice: number;
   fee: number;
+  /** 持有期间累计资金费（正 = 净支付，负 = 净收取）；仅反手模式计费，ATR 口径恒为 0 */
+  fundingCost: number;
+  /** 已按 OKX 8 小时结算点计费的期数 */
+  fundingPeriods: number;
+  /** 持有期间落在资金费率历史覆盖之外、缺数据未计费的结算点数 */
+  fundingMissingPeriods: number;
   pnl: number;
   /** 这笔成交平仓后的净资金（含开仓 + 平仓两笔手续费） */
   balanceAfter: number;
@@ -85,6 +103,10 @@ export interface SimFloatingPosition {
   qty: number;
   lastPrice: number;
   bars: number;
+  /** 截至最后一根已收盘 K 线累计资金费（正 = 净支付，负 = 净收取） */
+  fundingCost: number;
+  fundingPeriods: number;
+  fundingMissingPeriods: number;
   pnl: number;
   pnlPct: number;
   entryNotes: string[];
@@ -172,11 +194,36 @@ export interface SimStats {
   netPnl: number;
 }
 
+/** 资金费汇总与数据覆盖说明（仅反手模式计费） */
+export interface FundingSummary {
+  /** 是否逐期扣资金费：仅反手模式为 true */
+  applied: boolean;
+  /** 已平仓成交累计资金费净支出（正 = 支付，负 = 收取），已计入净盈亏 */
+  totalCost: number;
+  /** 累计支付的资金费（仅支出部分） */
+  totalPaid: number;
+  /** 累计收取的资金费（仅收入部分） */
+  totalReceived: number;
+  /** 已平仓成交已计费结算点数 */
+  chargedPeriods: number;
+  /** 已平仓成交持有期间缺数据、按 0 未计的结算点数 */
+  missingPeriods: number;
+  /** 资金费率历史覆盖区间（OKX 近期 + Binance 补齐 2025-01-01 起） */
+  coverageFrom: number | null;
+  coverageTo: number | null;
+  /** 资金费率历史结算点数量 */
+  points: number;
+  /** 口径与覆盖缺口说明 */
+  note: string;
+}
+
 export interface SimResult {
   mode: ExitMode;
   label: string;
   note: string;
   stats: SimStats;
+  /** 资金费汇总与覆盖缺口说明 */
+  funding: FundingSummary;
   /** 已平仓净值（不含浮动持仓） */
   balance: number;
   /** 已平仓净值 + 浮动盈亏 */
@@ -211,7 +258,7 @@ export const MODE_META: Record<ExitMode, { label: string; note: string }> = {
   },
   reverse: {
     label: '反手模式',
-    note: '无止损无止盈无超时，反向信号即平旧仓并同时反向开仓，手续费按「平 + 开」两笔计',
+    note: '无止损无止盈无超时，反向信号即平旧仓并同时反向开仓，手续费按「平 + 开」两笔计；按 OKX 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率）',
   },
 };
 
@@ -233,6 +280,8 @@ export function runSimulation(input: {
   /** 信号没给离场价时，按这两个 ATR 倍数现算 */
   stopAtr?: number;
   takeAtr?: number;
+  /** 补齐后的资金费率历史结算点（仅反手模式用于逐期扣费；缺失的时间段按 0 未计并标注） */
+  funding?: FundingRatePoint[];
   signalAt: (index: number) => SimSignal | null;
 }): SimResult {
   const {
@@ -245,6 +294,7 @@ export function runSimulation(input: {
     maxBars = 24,
     stopAtr = 1.5,
     takeAtr = 3,
+    funding = [],
     signalAt,
   } = input;
 
@@ -257,6 +307,57 @@ export function runSimulation(input: {
   let balance = START_BALANCE;
   let position: OpenPosition | null = null;
   let reversals = 0;
+
+  // 资金费只在反手模式逐期扣减：结算点按 UTC 每 8 小时对齐（00:00 / 08:00 / 16:00）
+  const fundingApplied = mode === 'reverse';
+  const fundingByBucket = new Map<number, number>();
+  let coverageFrom: number | null = null;
+  let coverageTo: number | null = null;
+  if (fundingApplied) {
+    funding.forEach((point) => {
+      if (!Number.isFinite(point.ts) || !Number.isFinite(point.rate)) return;
+      fundingByBucket.set(Math.floor(point.ts / FUNDING_INTERVAL_MS), point.rate);
+      if (coverageFrom === null || point.ts < coverageFrom) coverageFrom = point.ts;
+      if (coverageTo === null || point.ts > coverageTo) coverageTo = point.ts;
+    });
+  }
+  let totalFundingCost = 0;
+  let totalFundingPaid = 0;
+  let totalFundingReceived = 0;
+  let totalChargedPeriods = 0;
+  let totalMissingPeriods = 0;
+
+  /**
+   * 统计 (fromTs, toTs] 区间内的资金费结算点：
+   * - 有费率数据：计入成本（多头 × 正费率 = 支付，空头 × 正费率 = 收取）
+   * - 缺数据：计数但不扣费（不编造费率）
+   */
+  const accrueFunding = (side: Side, fromTs: number, toTs: number) => {
+    if (!fundingApplied || !(toTs > fromTs)) {
+      return { cost: 0, paid: 0, received: 0, periods: 0, missing: 0 };
+    }
+    const firstBucket = Math.floor(fromTs / FUNDING_INTERVAL_MS) + 1;
+    const lastBucket = Math.floor(toTs / FUNDING_INTERVAL_MS);
+    const direction = side === 'long' ? 1 : -1;
+    let cost = 0;
+    let paid = 0;
+    let received = 0;
+    let periods = 0;
+    let missing = 0;
+    for (let bucket = firstBucket; bucket <= lastBucket; bucket += 1) {
+      const rate = fundingByBucket.get(bucket);
+      if (rate === undefined) {
+        missing += 1;
+        continue;
+      }
+      const amount = direction * NOTIONAL_PER_TRADE * rate;
+      cost += amount;
+      if (amount >= 0) paid += amount;
+      else received += -amount;
+      periods += 1;
+    }
+    return { cost, paid, received, periods, missing };
+  };
   const lastIndex = candles.length - 1;
   const lastBar = candles.length ? candles[lastIndex] : null;
   const lastBarActions: SimStatusAction[] = [];
@@ -379,11 +480,12 @@ export function runSimulation(input: {
   let holding: SimStatusHolding | null = null;
   if (position && lastBar) {
     const direction = position.side === 'long' ? 1 : -1;
-    // 浮动盈亏按最后收盘价估值，并预估扣除开 + 平两笔固定手续费
+    // 浮动盈亏按最后收盘价估值，并预估扣除开 + 平两笔固定手续费与已发生的资金费
     const gross =
       (direction * (lastBar.close - position.entryPrice)) / position.entryPrice * NOTIONAL_PER_TRADE;
     const bars = Math.max(0, lastIndex - position.entryIndex);
-    const pnl = Number((gross - ROUND_TRIP_FEE).toFixed(2));
+    const floatingFunding = accrueFunding(position.side, position.entryTs, lastBar.timestamp);
+    const pnl = Number((gross - ROUND_TRIP_FEE - floatingFunding.cost).toFixed(2));
     const pnlPct = Number(((pnl / NOTIONAL_PER_TRADE) * 100).toFixed(2));
     floating = {
       side: position.side,
@@ -394,6 +496,9 @@ export function runSimulation(input: {
       qty: position.qty,
       lastPrice: lastBar.close,
       bars,
+      fundingCost: Number(floatingFunding.cost.toFixed(4)),
+      fundingPeriods: floatingFunding.periods,
+      fundingMissingPeriods: floatingFunding.missing,
       pnl,
       pnlPct,
       entryNotes: position.notes,
@@ -428,11 +533,47 @@ export function runSimulation(input: {
       }
     : null;
 
+  const coveragePoints = fundingByBucket.size;
+  let fundingNote: string;
+  if (!fundingApplied) {
+    fundingNote = '仅反手模式按 8 小时结算点逐期扣资金费；ATR 止损止盈口径不计资金费。';
+  } else if (!coveragePoints) {
+    fundingNote =
+      `未获取到资金费率历史（OKX + Binance 补齐）：反手模式资金费无法逐期计算，全部按 0 计（未扣费，不代表真实免资金费）；` +
+      `已平仓持仓期间共 ${totalMissingPeriods} 个结算点缺数据未计。`;
+  } else {
+    const windowFrom = candles[start]?.timestamp ?? null;
+    const windowTo = lastBar?.timestamp ?? null;
+    const coverageDays =
+      Math.round(((coverageTo! - coverageFrom!) / (24 * 60 * 60_000)) * 10) / 10;
+    fundingNote =
+      `资金费：反手模式按 8 小时结算点逐期扣减（多头付正费率、空头收正费率），` +
+      `每期 = 10,000 USDT 名义 × 当期费率，已计入单笔盈亏。资金费率历史（OKX 近约 3 个月 + Binance 补齐 2025-01-01 起）覆盖 ` +
+      `${formatFundingTime(coverageFrom!)} → ${formatFundingTime(coverageTo!)}（${coveragePoints} 个结算点，约 ${coverageDays} 天）；` +
+      `本次回测区间 ${windowFrom !== null ? formatFundingTime(windowFrom) : '--'} → ${
+        windowTo !== null ? formatFundingTime(windowTo) : '--'
+      } 中覆盖不到的结算点没有编造费率、按 0 计（未扣费），已平仓持仓期间共缺 ${totalMissingPeriods} 期未计${
+        totalMissingPeriods ? '，成交明细逐笔标注' : ''
+      }。`;
+  }
+
   return {
     mode,
     label: MODE_META[mode].label,
     note: MODE_META[mode].note,
     stats,
+    funding: {
+      applied: fundingApplied,
+      totalCost: Number(totalFundingCost.toFixed(4)),
+      totalPaid: Number(totalFundingPaid.toFixed(4)),
+      totalReceived: Number(totalFundingReceived.toFixed(4)),
+      chargedPeriods: totalChargedPeriods,
+      missingPeriods: totalMissingPeriods,
+      coverageFrom,
+      coverageTo,
+      points: coveragePoints,
+      note: fundingNote,
+    },
     balance: Number((START_BALANCE + total).toFixed(2)),
     equityValue: Number((START_BALANCE + total + (floating?.pnl ?? 0)).toFixed(2)),
     reversals,
@@ -453,11 +594,17 @@ export function runSimulation(input: {
     barIndex: number,
   ): number {
     const direction = open.side === 'long' ? 1 : -1;
-    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 10,000 − 固定双边手续费 10 USDT
+    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 10,000 − 固定双边手续费 10 USDT − 持仓期间资金费
     const gross =
       (direction * (exitPrice - open.entryPrice)) / open.entryPrice * NOTIONAL_PER_TRADE;
     const fee = ROUND_TRIP_FEE;
-    const pnl = gross - fee;
+    const accrued = accrueFunding(open.side, open.entryTs, exitTs);
+    totalFundingCost += accrued.cost;
+    totalFundingPaid += accrued.paid;
+    totalFundingReceived += accrued.received;
+    totalChargedPeriods += accrued.periods;
+    totalMissingPeriods += accrued.missing;
+    const pnl = gross - fee - accrued.cost;
     const notional = NOTIONAL_PER_TRADE;
     const next = Number((current + pnl).toFixed(4));
     const market = regimes[open.entryIndex] ?? null;
@@ -473,6 +620,9 @@ export function runSimulation(input: {
       exitTs,
       exitPrice,
       fee: Number(fee.toFixed(4)),
+      fundingCost: Number(accrued.cost.toFixed(4)),
+      fundingPeriods: accrued.periods,
+      fundingMissingPeriods: accrued.missing,
       pnl: Number(pnl.toFixed(4)),
       balanceAfter: next,
       pnlPct: Number(((pnl / notional) * 100).toFixed(3)),
@@ -496,6 +646,16 @@ export function runSimulation(input: {
     }
     return next;
   }
+}
+
+/** 资金费覆盖说明里的时间标签（本地时区，精确到分钟） */
+function formatFundingTime(ts: number): string {
+  const date = new Date(ts);
+  if (!Number.isFinite(date.getTime())) return '--';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
 }
 
 function computeStats(trades: SimTrade[]): SimStats {

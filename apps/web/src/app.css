@@ -251,43 +251,64 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* 顶栏情绪指标：恐惧贪婪 / 多空账户比 上下两行，每行「标签 + 数值 + 备注」横排 */
+/* 顶栏情绪指标：一行三列并排三个可点击指标，纵向样式与左侧 24h 数据一致（标题在上、数值在下） */
 .pulse-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  column-gap: 20px;
+  align-items: center;
   padding-left: 18px;
   border-left: 1px solid var(--border);
 }
 
 .pulse-stats .stat {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 3px;
 }
 
-.pulse-stats .stat-label {
-  min-width: 88px;
+/* 每个指标都是可点击按钮：点开对应指标的历史走势弹窗 */
+.pulse-item {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.pulse-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.pulse-item:hover .stat-label {
+  color: var(--text);
+}
+
+.pulse-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pulse-info {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  cursor: help;
+  opacity: 0.85;
+}
+
+.pulse-info:hover {
+  color: var(--accent);
+  opacity: 1;
 }
 
 .pulse-stats .stat-label,
 .pulse-stats .stat-value {
   white-space: nowrap;
-}
-
-.stat-sub {
-  font-size: 10px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  max-width: 132px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 情绪指标改成横排后空间更宽，备注不再截断 */
-.pulse-stats .stat-sub {
-  max-width: none;
 }
 
 @media (max-width: 1320px) {
@@ -310,20 +331,8 @@ button {
   }
 
   .pulse-stats {
-    gap: 6px;
+    column-gap: 12px;
     padding-left: 12px;
-  }
-}
-
-@media (max-width: 1100px) {
-  /* 空间不够时收起副标题，日期/时间保留在鼠标悬停提示里 */
-  .stat-sub {
-    display: none;
-  }
-
-  /* 分类文字也收起，只留数值，避免顶栏换行 */
-  .stat-note {
-    display: none;
   }
 }
 
@@ -1443,6 +1452,303 @@ button {
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 顶栏情绪指标走势弹窗 ---------- */
+.guide-panel.pulse-panel {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.guide-body.pulse-dialog-body {
+  gap: 12px;
+}
+
+.pulse-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pulse-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.pulse-summary-cell span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.pulse-summary-cell b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-summary-cell small {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulse-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pulse-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.pulse-legend-item em {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.pulse-legend-swatch {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.pulse-legend-swatch.segment-binance {
+  background: #4f8ff7;
+}
+
+.pulse-legend-swatch.segment-okx {
+  background: var(--accent);
+}
+
+.pulse-chart-plot {
+  display: flex;
+  gap: 8px;
+}
+
+.pulse-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: none;
+  width: 62px;
+  padding: 4px 0 8px;
+  font-size: 10px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.pulse-plot svg {
+  display: block;
+  width: 100%;
+  height: 210px;
+}
+
+.pulse-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.pulse-ref-line {
+  stroke: color-mix(in srgb, var(--muted) 65%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.pulse-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.7;
+  vector-effect: non-scaling-stroke;
+}
+
+.pulse-line.segment-binance {
+  stroke: #4f8ff7;
+}
+
+.pulse-line.segment-okx {
+  stroke: var(--accent);
+}
+
+.pulse-area {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.pulse-area.segment-binance {
+  fill: #4f8ff7;
+}
+
+.pulse-area.segment-okx {
+  fill: var(--accent);
+}
+
+.pulse-switch-line {
+  stroke: color-mix(in srgb, var(--text) 46%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.pulse-switch-label {
+  position: absolute;
+  top: 2px;
+  z-index: 2;
+  padding: 1px 5px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.pulse-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 26%, transparent);
+  pointer-events: none;
+}
+
+.pulse-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--panel);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pulse-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--panel) 94%, #000000);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.pulse-tip b {
+  font-size: 11.5px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-tip-source {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.pulse-xticks {
+  position: relative;
+  height: 15px;
+  margin-left: 70px;
+}
+
+.pulse-xtick {
+  position: absolute;
+  top: 0;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-chart-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 220px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pulse-chart-state.error {
+  flex-direction: column;
+  color: var(--down);
+}
+
+.pulse-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 4px;
+}
+
+.pulse-retry-btn:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.pulse-source-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pulse-source-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--muted);
 }
 
 .panel-block {

@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { MarketModule } from '../market/market.module';
+import { PulseModule } from '../pulse/pulse.module';
+import { SentimentModule } from '../sentiment/sentiment.module';
 import { CustomController } from './custom.controller';
 import { KdjResonanceService } from './kdj-resonance.service';
+import { FearGreedStrategyService } from './fear-greed-strategy.service';
 
 @Module({
-  imports: [MarketModule],
+  imports: [MarketModule, SentimentModule, PulseModule],
   controllers: [CustomController],
-  providers: [KdjResonanceService],
+  providers: [KdjResonanceService, FearGreedStrategyService],
 })
 export class CustomModule {}

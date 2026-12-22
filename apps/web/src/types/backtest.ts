@@ -33,6 +33,12 @@ export interface SimTrade {
   exitTs: number;
   exitPrice: number;
   fee: number;
+  /** 持有期间累计资金费（正 = 净支付，负 = 净收取）；仅反手模式计费 */
+  fundingCost: number;
+  /** 已按 OKX 8 小时结算点计费的期数 */
+  fundingPeriods: number;
+  /** 持有期间落在资金费率历史覆盖之外、缺数据未计费的结算点数 */
+  fundingMissingPeriods: number;
   pnl: number;
   /** 这笔成交平仓后的盈亏净值（固定本金 100,000 + 累计已实现盈亏，已扣开 + 平两笔手续费） */
   balanceAfter: number;
@@ -56,6 +62,10 @@ export interface SimFloatingPosition {
   qty: number;
   lastPrice: number;
   bars: number;
+  /** 截至最后一根已收盘 K 线累计资金费（正 = 净支付，负 = 净收取） */
+  fundingCost: number;
+  fundingPeriods: number;
+  fundingMissingPeriods: number;
   pnl: number;
   pnlPct: number;
   entryNotes: string[];
@@ -128,11 +138,28 @@ export interface SimStatus {
   lastClose: SimStatusClose | null;
 }
 
+/** 资金费汇总与数据覆盖说明（仅反手模式计费） */
+export interface FundingSummary {
+  applied: boolean;
+  /** 已平仓成交累计资金费净支出（正 = 支付，负 = 收取），已计入净盈亏 */
+  totalCost: number;
+  totalPaid: number;
+  totalReceived: number;
+  chargedPeriods: number;
+  missingPeriods: number;
+  coverageFrom: number | null;
+  coverageTo: number | null;
+  points: number;
+  note: string;
+}
+
 export interface SimResult {
   mode: ExitMode;
   label: string;
   note: string;
   stats: SimStats;
+  /** 资金费汇总与覆盖缺口说明 */
+  funding: FundingSummary;
   balance: number;
   equityValue: number;
   reversals: number;

@@ -1,8 +1,8 @@
 import type { StrategyId } from '@/types/signals';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 
-/** 技术项用法查表：A–F 之外的策略页（如自定义策略 K1）也在这里登记 */
-export type TechUsageKey = StrategyId | 'K1';
+/** 技术项用法查表：A–F 之外的策略页（如 KDJ 双周期拐点共振 K1 / 恐惧指数极值确认 K2）也在这里登记 */
+export type TechUsageKey = StrategyId | 'K1' | 'K2';
 
 /** 技术项的唯一标识，供 hover 解释卡片查表 */
 export type TechId =
@@ -29,7 +29,8 @@ export type TechId =
   | 'chips'
   | 'bigTrade'
   | 'mainMoney'
-  | 'depth';
+  | 'depth'
+  | 'fearGreed';
 
 export interface TechDoc {
   /** 指标全称 */
@@ -57,6 +58,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     params: () => '15m · 1000 根',
     usage: {
       K1: '拐点只在已收盘的 15m K 线上判定；1h 确认同样只用收盘时间不晚于开仓那根 15m 的 1h，盘中数据一律不参与。',
+      K2: '策略只用恐惧指数阈值判断方向与是否开仓，不再叠加任何 K 线确认条件；每根已收盘 15m K 线都按当天生效的指数检查，处于极端区间且空仓就按该根收盘价入场，不设每日限流、冷却期或其他过滤条件。',
     },
   },
   ma: {
@@ -297,6 +299,16 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     params: () => '12 根窗口',
     usage: {
       F: '承接占比 > 60% 且高于上一根记一项，代表买盘吃单转强。',
+    },
+  },
+  fearGreed: {
+    name: '恐惧贪婪指数（FNG）',
+    role: '衡量市场参与者情绪，0–100；数值越低越恐惧、越高越贪婪，用来定义极端情绪区间。',
+    formula:
+      '来自 alternative.me 的每日恐惧贪婪指数（按日更新，UTC 00:00 生效）。策略按逆向使用：指数 ≤ 阈值下限视为极度恐惧只找做多，指数 ≥ 阈值上限视为极度贪婪只找做空；六档阈值组合为 10/90、15/85、20/80、25/75、30/70、35/65，不加 K 线确认。',
+    params: () => 'alternative.me 日线 0–100',
+    usage: {
+      K2: '唯一开仓依据：指数 ≤ 阈值下限做多、≥ 阈值上限做空，不叠加任何 K 线确认；每根已收盘 15m K 线都检查一次阈值，极端区间内空仓即按该根收盘价开仓，不设每日限流。',
     },
   },
 };

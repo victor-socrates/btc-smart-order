@@ -23,7 +23,8 @@ export type View =
   | 'E'
   | 'F'
   | 'sentiment'
-  | 'K1';
+  | 'K1'
+  | 'K2';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -143,10 +144,19 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'K1',
-    label: '自定义 1 · KDJ 双周期共振',
+    label: 'KDJ 双周期拐点共振',
     icon: Sparkles,
     tech: [
       { label: 'KDJ(9,3,3) · 15m + 1h', id: 'kdj', indicator: 'kdj' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'K2',
+    label: '恐惧指数极值确认',
+    icon: Gauge,
+    tech: [
+      { label: '恐惧指数(日线 0–100)', id: 'fearGreed' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -154,7 +164,7 @@ export const VIEW_TABS: ViewTab[] = [
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
 
-/** 一级分类：盘面 + 五个分类，第二行展示该分类下的策略页 */
+/** 一级分类：盘面 + 七个分类，第二行展示该分类下的策略页 */
 export type ViewGroupId =
   | 'chart'
   | 'trend'
@@ -162,7 +172,8 @@ export type ViewGroupId =
   | 'shape'
   | 'volume'
   | 'sentiment'
-  | 'custom';
+  | 'kdj'
+  | 'fearGreed';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -173,7 +184,8 @@ export interface ViewGroup {
 
 /**
  * 分类归属按策略 meta：趋势分类 = A/B/C、通道 = E、形态 = D、量价 = F，
- * 情绪单独一页。meta 里没有「分类」字段，A、B 的名称分别是「反转共振」
+ * 情绪单独一页，KDJ 双周期拐点共振与恐惧指数极值确认各自单独一档。
+ * meta 里没有「分类」字段，A、B 的名称分别是「反转共振」
  * 与「趋势回调」，这里只按归属并入趋势分类，不改策略自身名称。
  */
 export const VIEW_GROUPS: ViewGroup[] = [
@@ -183,7 +195,8 @@ export const VIEW_GROUPS: ViewGroup[] = [
   { id: 'shape', label: '三、形态', views: ['D'] },
   { id: 'volume', label: '四、量价', views: ['F'] },
   { id: 'sentiment', label: '五、情绪', views: ['sentiment'] },
-  { id: 'custom', label: '六、自定义策略', views: ['K1'] },
+  { id: 'kdj', label: '六、KDJ 双周期拐点共振', views: ['K1'] },
+  { id: 'fearGreed', label: '七、恐惧指数极值确认', views: ['K2'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

@@ -6,12 +6,15 @@ import type { Signal } from '../signals/types';
 import {
   ATR_POSITION_RULE,
   FEE_RULE,
+  FUNDING_RULE,
   LEVERAGE_RULE,
   MODE_META,
   PNL_RULE,
+  REVERSE_PNL_RULE,
   REVERSE_POSITION_RULE,
   runSimulation,
   type ExitMode,
+  type FundingRatePoint,
   type SimResult,
   type SimSignal,
   type SimTrade,
@@ -302,7 +305,8 @@ const REVERSE_EXITS = [
   REVERSE_POSITION_RULE,
   LEVERAGE_RULE,
   FEE_RULE,
-  PNL_RULE,
+  FUNDING_RULE,
+  REVERSE_PNL_RULE,
   '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
 ];
 
@@ -368,7 +372,7 @@ const STRATEGY_META: Record<
     description:
       '资金费率进入近 30 天极高分位说明多头付费拥挤，且持仓量仍在上升时反向做空；极低分位且持仓量下降时反向做多。',
     rules: [
-      '数据：OKX 资金费率历史（BTC-USDT-SWAP，8 小时结算一次，接口只保留约 97 天）',
+      '数据：资金费率历史（2025-01-01 起，近期来自 OKX BTC-USDT-SWAP，更早区间由 Binance U 本位 BTCUSDT 永续补齐，均 8 小时结算一次）',
       '分位：每个结算点与之前 90 个结算点（30 天）比较，样本不足 60 个不判断',
       '做空：资金费率 ≥ 近 30 天 90 分位，且持仓量 24 小时变化 ≥ +1.5%（多头仍在加仓）',
       '做多：资金费率 ≤ 近 30 天 10 分位，且持仓量 24 小时变化 ≤ −1.5%（空头仍在加仓）',
@@ -655,7 +659,7 @@ export class SentimentBacktestService {
       }
     }
 
-    const combo = this.runCombo(candles, atrSeries, regimes, votes);
+    const combo = this.runCombo(candles, atrSeries, regimes, votes, metrics.funding);
 
     return {
       days,
@@ -673,7 +677,7 @@ export class SentimentBacktestService {
         lookback: LEVEL_LOOKBACK,
       }),
       strategies: {
-        S1: this.toStrategy('S1', candles, atrSeries, regimes, [
+        S1: this.toStrategy('S1', candles, atrSeries, regimes, metrics.funding, [
           { key: 'raw', label: '加过滤前', note: '不限制市场状态', candidates: s1Raw, maxBars: MAX_BARS },
           {
             key: 'filtered',
@@ -683,7 +687,7 @@ export class SentimentBacktestService {
             maxBars: MAX_BARS,
           },
         ]),
-        S2: this.toStrategy('S2', candles, atrSeries, regimes, [
+        S2: this.toStrategy('S2', candles, atrSeries, regimes, metrics.funding, [
           { key: 'raw', label: '加过滤前', note: '不限制市场状态', candidates: s2Raw, maxBars: MAX_BARS },
           {
             key: 'filtered',
@@ -698,6 +702,7 @@ export class SentimentBacktestService {
           candles,
           atrSeries,
           regimes,
+          metrics.funding,
           [
             {
               key: 'single',
@@ -714,6 +719,7 @@ export class SentimentBacktestService {
           candles,
           atrSeries,
           regimes,
+          metrics.funding,
           [
             {
               key: 'single',
@@ -741,11 +747,12 @@ export class SentimentBacktestService {
     atrSeries: number[],
     regimes: (RegimeEvidence | null)[],
     votes: ComboVotes,
+    funding: FundingRatePoint[],
   ): ComboResult {
     const start = MIN_INDEX;
 
     const candidates = COMBO_RULES.map((rule) =>
-      this.runComboRule(rule, candles, atrSeries, regimes, votes, start),
+      this.runComboRule(rule, candles, atrSeries, regimes, votes, funding, start),
     );
 
     const best: Record<ExitMode, string | null> = { atr: null, reverse: null };
@@ -808,6 +815,7 @@ export class SentimentBacktestService {
     atrSeries: number[],
     regimes: (RegimeEvidence | null)[],
     votes: ComboVotes,
+    funding: FundingRatePoint[],
     start: number,
   ): ComboCandidate {
     const candidates: CandidateSeries = new Array(candles.length).fill(null);
@@ -849,6 +857,7 @@ export class SentimentBacktestService {
           mode: 'reverse',
           regimes,
           atr: atrSeries,
+          funding,
           signalAt: (index) => toSimSignal(candidates[index]),
         }),
       },
@@ -1236,6 +1245,7 @@ export class SentimentBacktestService {
     candles: Candle[],
     atrSeries: number[],
     regimes: (RegimeEvidence | null)[],
+    funding: FundingRatePoint[],
     variants: {
       key: SentimentVariantKey;
       label: string;
@@ -1267,6 +1277,7 @@ export class SentimentBacktestService {
             maxBars: variant.maxBars,
             stopAtr: EVENT_STOP_ATR,
             takeAtr: EVENT_TAKE_ATR,
+            funding,
             signalAt: (index) => toSimSignal(variant.candidates[index]),
           });
         return {
@@ -1280,7 +1291,7 @@ export class SentimentBacktestService {
   }
 
   private fundingCoverage(metrics: SentimentMetrics): SentimentCoverage {
-    const { funding } = metrics;
+    const { funding, fundingSegments } = metrics;
     if (!funding.length) {
       return {
         from: null,
@@ -1292,14 +1303,19 @@ export class SentimentBacktestService {
     }
     // 前 60 个结算点用于建立分位样本，实际可开仓区间从第 61 个开始
     const usable = funding[Math.min(FUNDING_MIN_SAMPLES, funding.length - 1)];
+    const sourceNote = fundingSegments.length
+      ? `，由 ${fundingSegments
+          .map((segment) => `${segment.source} ${segment.points} 点`)
+          .join(' + ')} 拼接`
+      : '';
     return {
       from: usable.ts,
       to: funding[funding.length - 1].ts,
       points: funding.length,
       interval: '8h',
-      note: `OKX 只保留约 ${funding.length} 个结算点（${Math.round(
+      note: `资金费率历史共 ${funding.length} 个结算点（${Math.round(
         ((funding[funding.length - 1].ts - funding[0].ts) / DAY_MS) * 10,
-      ) / 10} 天），前 ${FUNDING_MIN_SAMPLES} 个点用于建立分位样本`,
+      ) / 10} 天）${sourceNote}，前 ${FUNDING_MIN_SAMPLES} 个点用于建立分位样本`,
     };
   }
 
@@ -1336,7 +1352,7 @@ export class SentimentBacktestService {
         label: '资金费率历史',
         ...span(metrics.funding),
         interval: '8h',
-        note: 'OKX /public/funding-rate-history，limit=100 分页，接口只保留最近约 97 天',
+        note: 'Binance U 本位 BTCUSDT 永续补齐 2025-01-01 至 OKX 起点，OKX /public/funding-rate-history 覆盖近约 3 个月，两段均 8 小时结算',
       },
       {
         key: 'openInterest',

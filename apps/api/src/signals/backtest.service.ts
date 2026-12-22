@@ -5,6 +5,7 @@ import {
   MODE_META,
   runSimulation,
   type ExitMode,
+  type FundingRatePoint,
   type SimResult,
   type SimSignal,
 } from '../backtest/engine';
@@ -14,6 +15,7 @@ import {
   MARKET_REGIME_RULE,
 } from '../backtest/regime';
 import { naturalYearStart, windowDays } from '../backtest/window';
+import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type { StrategyId } from './types';
 
@@ -56,7 +58,10 @@ export class BacktestService {
   >();
   private readonly pending = new Map<string, Promise<BacktestResult>>();
 
-  constructor(private readonly marketService: MarketService) {}
+  constructor(
+    private readonly marketService: MarketService,
+    private readonly metricsService: OkxMetricsService,
+  ) {}
 
   async run(): Promise<BacktestResult> {
     // 自然年窗口：当年 1 月 1 日 00:00 起算，每多一天自动追加
@@ -86,16 +91,21 @@ export class BacktestService {
 
   private async compute(start: number, latestBarTs: number): Promise<BacktestResult> {
     const started = Date.now();
-    const { source, candles } = await this.marketService.getHistorySince(
-      '15m',
-      start,
-    );
+    const [{ source, candles }, metrics] = await Promise.all([
+      this.marketService.getHistorySince('15m', start),
+      this.metricsService.get().catch((error) => {
+        this.logger.warn(
+          `资金费率历史抓取失败，反手模式资金费将按缺口标注：${(error as Error).message}`,
+        );
+        return null;
+      }),
+    ]);
 
     if (candles.length < MIN_INDEX + 10) {
       throw new Error(`历史 K 线不足，只拿到 ${candles.length} 根`);
     }
 
-    const result = this.simulate(start, source.label, candles);
+    const result = this.simulate(start, source.label, candles, metrics?.funding ?? []);
     this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
       `回测完成（自然年 · 多空双向 · 两口径）：${result.days} 天 / ${candles.length} 根 / ` +
@@ -114,6 +124,7 @@ export class BacktestService {
     start: number,
     source: string,
     candles: Candle[],
+    funding: FundingRatePoint[],
   ): BacktestResult {
     const days = windowDays(start, candles[candles.length - 1].timestamp);
     const series = buildSeries(candles);
@@ -150,6 +161,7 @@ export class BacktestService {
           maxBars: meta.risk.maxBars,
           stopAtr: meta.risk.stopAtr,
           takeAtr: meta.risk.takeAtr,
+          funding,
           signalAt: (index) => signals[index],
         });
 

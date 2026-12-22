@@ -1,8 +1,14 @@
 import { useMemo } from 'react';
 import { usePreferences } from '@/stores/preferences';
-import { LayoutGrid, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { ExitModeTabs } from '@/features/backtest/ui';
+import { Info, LayoutGrid, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { Tooltip } from '@/components/Tooltip';
+import {
+  ExitModeTabs,
+  PAYOFF_RATIO_TIP,
+  WIN_RATE_TIP,
+} from '@/features/backtest/ui';
 import { useKdjResonance } from '@/features/custom/hooks/useKdjResonance';
+import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import { useSentimentBacktest } from '@/features/sentiment/hooks/useSentiment';
 import { useBacktest } from '@/features/signals/hooks/useBacktest';
@@ -14,6 +20,7 @@ import {
   STRATEGY_BASES,
   SUMMARY_GROUPS,
   buildComboSteps,
+  buildFearGreedSteps,
   buildKdjSteps,
   buildSteps,
   type FlowStage,
@@ -49,7 +56,7 @@ const STAGE_CLASS: Record<FlowStage, string> = {
 const PIPELINE: { title: string; text: string }[] = [
   {
     title: '数据输入',
-    text: '15m 已收盘 K 线；情绪 S1–S4 另用撑压线 / OKX 资金费率、持仓量、多空比；自定义 KDJ 另用 1h K 线',
+    text: '15m 已收盘 K 线；情绪 S1–S4 另用撑压线 / OKX 资金费率、持仓量、多空比；KDJ 双周期拐点共振另用 1h K 线，恐惧指数极值确认另用 alternative.me 每日恐惧贪婪指数',
   },
   {
     title: '指标计算',
@@ -61,7 +68,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '策略过滤',
-    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F 不限市况；各策略内部阈值同时生效',
+    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F 与 K2 不限市况；各策略内部阈值同时生效',
   },
   {
     title: '开仓投票',
@@ -73,7 +80,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '结果统计',
-    text: '固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆、双边手续费；输出笔数 / 胜率 / 盈亏比 / 盈亏净值 / 最大回撤 / 当前持仓',
+    text: '固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆、双边手续费；反手模式另按 OKX 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率，覆盖不到的时段按 0 未计并标注）；输出笔数 / 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓',
   },
 ];
 
@@ -148,11 +155,25 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                 <b>{stats ? stats.count : '--'}</b>
               </span>
               <span className="summary-metric">
-                <em>胜率</em>
+                <em className="th-tip-label">
+                  胜率
+                  <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
+                    <Info className="ui-icon th-tip-icon" size={11} aria-label="胜率说明" />
+                  </Tooltip>
+                </em>
                 <b>{stats ? `${fixed(stats.winRate, 1)}%` : '--'}</b>
               </span>
               <span className="summary-metric">
-                <em>盈亏比</em>
+                <em className="th-tip-label">
+                  盈亏比
+                  <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="盈亏比说明"
+                    />
+                  </Tooltip>
+                </em>
                 <b>{stats ? fixed(stats.profitFactor, 2) : '--'}</b>
               </span>
               <span className="summary-metric">
@@ -165,6 +186,35 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                 <em>盈亏净值</em>
                 <b className={result ? (result.balance >= 100_000 ? 'up' : 'down') : ''}>
                   {result ? fixed(result.balance, 2) : '--'}
+                </b>
+              </span>
+              <span className="summary-metric">
+                <em className="th-tip-label">
+                  累计资金费
+                  <Tooltip
+                    title="累计资金费"
+                    content={
+                      result?.funding?.applied
+                        ? result.funding.note
+                        : '仅反手模式按 OKX 8 小时结算点逐期扣资金费；ATR 止损止盈口径不计资金费'
+                    }
+                    focusable
+                  >
+                    <Info className="ui-icon th-tip-icon" size={11} aria-label="累计资金费说明" />
+                  </Tooltip>
+                </em>
+                <b
+                  className={
+                    result?.funding?.applied
+                      ? result.funding.totalCost > 0
+                        ? 'down'
+                        : result.funding.totalCost < 0
+                          ? 'up'
+                          : ''
+                      : ''
+                  }
+                >
+                  {result?.funding?.applied ? fixedSigned(result.funding.totalCost, 2) : '—'}
                 </b>
               </span>
               <span className="summary-metric">
@@ -204,6 +254,7 @@ export function StrategySummaryPage() {
   const signalsBacktest = useBacktest();
   const sentimentBacktest = useSentimentBacktest();
   const kdjBacktest = useKdjResonance();
+  const fearGreedBacktest = useFearGreedStrategy();
 
   const grouped = useMemo<SummaryGroupData[]>(() => {
     const metaById = new Map(
@@ -327,6 +378,40 @@ export function StrategySummaryPage() {
       loading: kdjBacktest.isLoading,
     };
 
+    const fearGreed = fearGreedBacktest.data;
+    const fngBestId = fearGreed?.best[mode] ?? null;
+    const fngBest =
+      fearGreed?.candidates.find((candidate) => candidate.id === fngBestId) ?? null;
+    const fngBestResult = fngBest?.modes[mode] ?? null;
+    cardMap.K2 = {
+      key: 'K2',
+      label: STRATEGY_BASES.K2.label,
+      regime: 'both',
+      description: STRATEGY_BASES.K2.description,
+      steps: buildFearGreedSteps({
+        mode,
+        exits: fearGreed?.exits ?? [],
+        exitsReverse: fearGreed?.exitsReverse ?? [],
+        bestLabel: fngBest?.label ?? null,
+        selectionNote: fearGreed?.selectionNote[mode] ?? null,
+        loading: fearGreedBacktest.isLoading,
+      }),
+      stats: [
+        {
+          key: 'K2',
+          label: fngBest?.label ?? '6 档阈值候选',
+          result: fngBestResult,
+          note:
+            fngBest && fearGreed
+              ? fngBestResult && fngBestResult.stats.count < fearGreed.params.minTrades
+                ? `样本不足 ${fearGreed.params.minTrades} 笔，仅作参考`
+                : '当前口径胜率最高候选，样本内选择，存在过拟合风险'
+              : undefined,
+        },
+      ],
+      loading: fearGreedBacktest.isLoading,
+    };
+
     return SUMMARY_GROUPS.map((group) => ({
       id: group.id,
       label: group.label,
@@ -345,6 +430,8 @@ export function StrategySummaryPage() {
     sentimentBacktest.isLoading,
     kdjBacktest.data,
     kdjBacktest.isLoading,
+    fearGreedBacktest.data,
+    fearGreedBacktest.isLoading,
   ]);
 
   const overviewRowCount = grouped.reduce(
@@ -365,7 +452,10 @@ export function StrategySummaryPage() {
       ? `情绪回测加载失败：${(sentimentBacktest.error as Error).message}`
       : null,
     kdjBacktest.error
-      ? `自定义 KDJ 回测加载失败：${(kdjBacktest.error as Error).message}`
+      ? `KDJ 双周期拐点共振回测加载失败：${(kdjBacktest.error as Error).message}`
+      : null,
+    fearGreedBacktest.error
+      ? `恐惧指数极值确认回测加载失败：${(fearGreedBacktest.error as Error).message}`
       : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
@@ -373,7 +463,8 @@ export function StrategySummaryPage() {
     overview.isLoading ||
     signalsBacktest.isLoading ||
     sentimentBacktest.isLoading ||
-    kdjBacktest.isLoading;
+    kdjBacktest.isLoading ||
+    fearGreedBacktest.isLoading;
 
   return (
     <div className="strategy-page summary-page">
@@ -384,7 +475,7 @@ export function StrategySummaryPage() {
             策略汇总 · 总流程总览
           </h2>
           <span className="strategy-tag">
-            A–F / 情绪 回测自然年（1 月 1 日至今）· 自定义 KDJ 两年（2025-01-01 起）
+            A–F / 情绪 回测自然年（1 月 1 日至今）· KDJ 双周期拐点共振 / 恐惧指数极值确认两年（2025-01-01 起）
           </span>
         </div>
         <p className="strategy-desc">
@@ -459,10 +550,33 @@ export function StrategySummaryPage() {
                     <th>策略 / 口径</th>
                     <th>适用市况</th>
                     <th>笔数</th>
-                    <th>胜率</th>
-                    <th>盈亏比</th>
+                    <th>
+                      <span className="th-tip-label">
+                        胜率
+                        <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="胜率说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
+                    <th>
+                      <span className="th-tip-label">
+                        盈亏比
+                        <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="盈亏比说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
                     <th>累计盈亏</th>
                     <th>盈亏净值</th>
+                    <th>累计资金费</th>
                     <th>最大回撤</th>
                     <th>当前持仓</th>
                   </tr>
@@ -518,6 +632,21 @@ export function StrategySummaryPage() {
                             }
                           >
                             {result ? fixed(result.balance, 2) : '--'}
+                          </td>
+                          <td
+                            className={
+                              result?.funding?.applied
+                                ? result.funding.totalCost > 0
+                                  ? 'down'
+                                  : result.funding.totalCost < 0
+                                    ? 'up'
+                                    : ''
+                                : ''
+                            }
+                          >
+                            {result?.funding?.applied
+                              ? fixedSigned(result.funding.totalCost, 2)
+                              : '—'}
                           </td>
                           <td>{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</td>
                           <td

@@ -5,15 +5,18 @@ import { adx, atr, kdj } from '../signals/indicators';
 import {
   ATR_POSITION_RULE,
   FEE_RULE,
+  FUNDING_RULE,
   LEVERAGE_RULE,
   MODE_META,
   PNL_RULE,
+  REVERSE_PNL_RULE,
   REVERSE_POSITION_RULE,
   START_BALANCE,
   NOTIONAL_PER_TRADE,
   LEVERAGE,
   runSimulation,
   type ExitMode,
+  type FundingRatePoint,
   type SimResult,
   type SimSignal,
   type SimTrade,
@@ -25,6 +28,7 @@ import {
   type RegimeEvidence,
 } from '../backtest/regime';
 import { naturalYearStart, windowDays } from '../backtest/window';
+import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 
 const HOUR_MS = 60 * 60_000;
 const CACHE_TTL = 30 * 60_000;
@@ -187,10 +191,13 @@ export class KdjResonanceService {
   >();
   private readonly pending = new Map<string, Promise<KdjResonanceResult>>();
 
-  constructor(private readonly marketService: MarketService) {}
+  constructor(
+    private readonly marketService: MarketService,
+    private readonly metricsService: OkxMetricsService,
+  ) {}
 
   async run(): Promise<KdjResonanceResult> {
-    // 自定义策略成交笔数少，单独取两年：去年 1 月 1 日（当前即 2025-01-01）→ 今天
+    // KDJ 双周期拐点共振成交笔数少，单独取两年：去年 1 月 1 日（当前即 2025-01-01）→ 今天
     const start = naturalYearStart(Date.now(), 1);
     // 缓存只在「同一根最新已收盘 15m K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
@@ -221,9 +228,15 @@ export class KdjResonanceService {
   ): Promise<KdjResonanceResult> {
     const started = Date.now();
     // 交易周期 15m，1h 只做确认；getHistorySince 只返回已收盘的 K 线
-    const [fifteen, hourly] = await Promise.all([
+    const [fifteen, hourly, metrics] = await Promise.all([
       this.marketService.getHistorySince('15m', start),
       this.marketService.getHistorySince('1h', start),
+      this.metricsService.get().catch((error) => {
+        this.logger.warn(
+          `资金费率历史抓取失败，反手模式资金费将按缺口标注：${(error as Error).message}`,
+        );
+        return null;
+      }),
     ]);
 
     if (fifteen.candles.length < MIN_BARS) {
@@ -238,6 +251,7 @@ export class KdjResonanceService {
       fifteen.source.label,
       fifteen.candles,
       hourly.candles,
+      metrics?.funding ?? [],
     );
     this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
@@ -261,6 +275,7 @@ export class KdjResonanceService {
     source: string,
     candles: Candle[],
     hourly: Candle[],
+    funding: FundingRatePoint[],
   ): KdjResonanceResult {
     // getHistorySince 已经剔除盘中 K 线，这里拿到的全部是已收盘的 15m 与 1h
     const closed15 = candles;
@@ -298,6 +313,7 @@ export class KdjResonanceService {
           maxBars: ATR_MAX_BARS,
           stopAtr: ATR_STOP,
           takeAtr: ATR_TAKE,
+          funding,
           signalAt: (index) => signals[index],
         });
         variants.push({
@@ -403,7 +419,8 @@ export class KdjResonanceService {
         REVERSE_POSITION_RULE,
         LEVERAGE_RULE,
         FEE_RULE,
-        PNL_RULE,
+        FUNDING_RULE,
+        REVERSE_PNL_RULE,
         '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
       ],
       variants,

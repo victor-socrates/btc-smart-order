@@ -6,6 +6,7 @@ import {
   Clock,
   Database,
   Gauge,
+  Info,
   LoaderCircle,
   LogIn,
   LogOut,
@@ -14,6 +15,7 @@ import {
   TriangleAlert,
   Trophy,
 } from 'lucide-react';
+import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import {
   ChartPanel,
@@ -28,8 +30,10 @@ import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import {
   ExitModeControl,
+  PAYOFF_RATIO_TIP,
   REGIME_LABEL,
   StatsCards,
+  WIN_RATE_TIP,
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
@@ -124,10 +128,11 @@ const COMBO_ATR_EXITS = [
 const COMBO_REVERSE_EXITS = [
   '没有止损、没有止盈、没有超时',
   '反向信号即当根收盘价平旧仓并立刻反向开仓，手续费按「平 + 开」两笔各收一次',
+  '资金费：仅反手模式按 OKX 8 小时结算点逐期扣减（多头付正费率、空头收正费率），每期 = 10,000 USDT 名义 × 当期费率；覆盖不到的结算点按 0 未计并标注',
   '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价',
   FIXED_SIZING_RULE,
   FIXED_FEE_RULE,
-  FIXED_PNL_RULE,
+  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT − 资金费；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动',
   '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓统计',
 ];
 
@@ -137,6 +142,7 @@ function StatsTable({
 }: {
   rows: {
     label: string;
+    tip?: string;
     values: { key: string; value: string; tone?: 'up' | 'down' }[];
   }[];
   columns: { key: string; title: string; note?: string }[];
@@ -162,7 +168,22 @@ function StatsTable({
       <tbody>
         {rows.map((row) => (
           <tr key={row.label}>
-            <th scope="row">{row.label}</th>
+            <th scope="row">
+              {row.tip ? (
+                <span className="th-tip-label">
+                  {row.label}
+                  <Tooltip title={row.label} content={row.tip} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label={`${row.label}说明`}
+                    />
+                  </Tooltip>
+                </span>
+              ) : (
+                row.label
+              )}
+            </th>
             {row.values.map((item) => (
               <td key={item.key} className={item.tone ?? ''}>
                 {item.value}
@@ -197,6 +218,7 @@ function VariantCompare({
     },
     {
       label: '胜率',
+      tip: WIN_RATE_TIP,
       values: variants.map((variant) => ({
         key: variant.key,
         value: `${fixed(variant.modes[mode].stats.winRate, 1)}%`,
@@ -204,6 +226,7 @@ function VariantCompare({
     },
     {
       label: '盈亏比',
+      tip: PAYOFF_RATIO_TIP,
       values: variants.map((variant) => ({
         key: variant.key,
         value: fixed(variant.modes[mode].stats.profitFactor, 2),
@@ -237,6 +260,16 @@ function VariantCompare({
       values: variants.map((variant) => ({
         key: variant.key,
         value: `${variant.modes[mode].stats.maxConsecutiveLosses}`,
+      })),
+    },
+    {
+      label: '累计资金费',
+      tip: '仅反手模式按 8 小时结算点逐期扣资金费（正 = 净支付，负 = 净收取）；费率历史从 2025-01-01 起（OKX 近期 + Binance 早期补齐），仍覆盖不到的结算点按 0 未计',
+      values: variants.map((variant) => ({
+        key: variant.key,
+        value: variant.modes[mode].funding?.applied
+          ? fixedSigned(variant.modes[mode].funding.totalCost, 2)
+          : '—',
       })),
     },
     {
@@ -331,10 +364,29 @@ function ComboPanel({
             <tr>
               <th>规则</th>
               <th>笔数</th>
-              <th>胜率</th>
-              <th>盈亏比</th>
+              <th>
+                <span className="th-tip-label">
+                  胜率
+                  <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
+                    <Info className="ui-icon th-tip-icon" size={11} aria-label="胜率说明" />
+                  </Tooltip>
+                </span>
+              </th>
+              <th>
+                <span className="th-tip-label">
+                  盈亏比
+                  <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="盈亏比说明"
+                    />
+                  </Tooltip>
+                </span>
+              </th>
               <th>盈亏</th>
               <th>盈亏净值</th>
+              <th>资金费</th>
               <th>最大回撤</th>
               <th>备注</th>
             </tr>
@@ -363,6 +415,21 @@ function ComboPanel({
                   </td>
                   <td className={result.balance >= 100_000 ? 'up' : 'down'}>
                     {fixed(result.balance, 2)}
+                  </td>
+                  <td
+                    className={
+                      result.funding?.applied
+                        ? result.funding.totalCost > 0
+                          ? 'down'
+                          : result.funding.totalCost < 0
+                            ? 'up'
+                            : ''
+                        : ''
+                    }
+                  >
+                    {result.funding?.applied
+                      ? fixedSigned(result.funding.totalCost, 2)
+                      : '—'}
                   </td>
                   <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
                   <td className={flag ? 'down' : ''}>{flag || '—'}</td>
@@ -530,8 +597,8 @@ export function SentimentView({
           <>
             <p className="strategy-desc">
               撑压线由当前周期 K 线的分价位成交量与摆动高低点实时计算；策略信号来自 15m
-              历史 K 线、OKX 资金费率历史（约 97 天）、持仓量日线与多空账户比日线（各 180
-              天）。爆仓量没有历史数据，不参与任何信号。
+              历史 K 线、补齐后的资金费率历史（2025-01-01 起：Binance 补齐早期 + OKX
+              近期）、持仓量日线与多空账户比日线（各 180 天）。爆仓量没有历史数据，不参与任何信号。
             </p>
             <div className="strategy-foot">
               <div className="rule-groups">
@@ -603,7 +670,7 @@ export function SentimentView({
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在拉取今年 1 月 1 日至今的 15m 已收盘历史与 OKX 资金费率/持仓量/多空比，逐根回放撑压线，首次约
+            正在拉取今年 1 月 1 日至今的 15m 已收盘历史与资金费率/持仓量/多空比，逐根回放撑压线，首次约
             15–40 秒；之后每根新 K 线收盘自动重算…
           </span>
         </div>
@@ -761,6 +828,7 @@ export function SentimentView({
                 trades={trades}
                 floating={activeMode.floating}
                 lastBarTs={activeMode.status?.barTs ?? backtest.data?.barTs ?? null}
+                fundingApplied={activeMode.funding?.applied ?? false}
               />
             ) : (
               <p className="empty-hint">该区间没有成交。</p>
@@ -780,10 +848,10 @@ export function SentimentView({
           开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）
         </li>
         <li>
-          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点与资金费率
+          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点；反手模式按 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率），费率历史从 2025-01-01 起（OKX 近期 + Binance U 本位 BTCUSDT 永续补齐早期），仍覆盖不到的结算点没有编造费率、按 0 未计并逐笔标注；ATR 口径不计资金费
         </li>
         <li>
-          S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用 OKX 公开的资金费率历史、持仓量日线与多空账户比日线，全部只用已结算数据
+          S1/S2 用「成交量放大」作为可回溯的确认条件；S3/S4 用公开的资金费率历史（Binance 补齐 2025-01-01 起 + OKX 近期）、持仓量日线与多空账户比日线，全部只用已结算数据
         </li>
         <li>爆仓量没有历史数据，因此不参与任何信号。</li>
         {backtest.data ? <li>{backtest.data.regimeOverfitNote}。</li> : null}
