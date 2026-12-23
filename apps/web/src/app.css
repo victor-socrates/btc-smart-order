@@ -2457,12 +2457,6 @@ button {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.indicator-chip.disabled {
-  color: var(--muted);
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 .strategy-chart-wrap .indicator-bar {
   border: 1px solid var(--border);
   border-radius: 4px;

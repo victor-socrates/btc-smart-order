@@ -1,4 +1,4 @@
-import { Activity, BarChart3, Ellipsis, SlidersHorizontal, TrendingUp } from 'lucide-react';
+import { Activity, BarChart3, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { TECH_DOCS, type TechId } from '@/features/signals/techInfo';
@@ -8,20 +8,19 @@ interface Props {
   onChange: (config: IndicatorConfig) => void;
 }
 
-type ItemKey = keyof IndicatorConfig | 'mainForce';
+type ItemKey = keyof IndicatorConfig;
 
 interface BarItem {
   key: ItemKey;
   label: string;
   /** 主图叠加还是副图（只用于提示文案） */
   kind: 'main' | 'sub';
-  /** 缺数据源时置灰，并说明需要接什么 */
-  unavailable?: string;
 }
 
 interface BarGroup {
-  title: string;
-  icon: typeof TrendingUp;
+  /** 省略标题时该组只展示指标按钮 */
+  title?: string;
+  icon?: typeof TrendingUp;
   items: BarItem[];
 }
 
@@ -54,17 +53,7 @@ const GROUPS: BarGroup[] = [
     ],
   },
   {
-    title: '其他',
-    icon: Ellipsis,
-    items: [
-      { key: 'td', label: 'TD', kind: 'sub' },
-      {
-        key: 'mainForce',
-        label: '主力',
-        kind: 'sub',
-        unavailable: '缺少大单/主力资金数据源，暂未接入（不拿 K 线量能做代理）',
-      },
-    ],
+    items: [{ key: 'td', label: 'TD', kind: 'sub' }],
   },
 ];
 
@@ -102,35 +91,19 @@ export function IndicatorBar({ config, onChange }: Props) {
       {GROUPS.map((group) => {
         const GroupIcon = group.icon;
         return (
-          <div className="indicator-group" key={group.title}>
-            <span className="indicator-group-title">
-              <GroupIcon className="ui-icon" size={11} />
-              {group.title}
-            </span>
+          <div
+            className="indicator-group"
+            key={group.title ?? group.items[0].key}
+          >
+            {group.title && GroupIcon && (
+              <span className="indicator-group-title">
+                <GroupIcon className="ui-icon" size={11} />
+                {group.title}
+              </span>
+            )}
           {group.items.map((item) => {
             const kindLabel = item.kind === 'main' ? '主图叠加' : '副图';
-            if (item.unavailable) {
-              return (
-                <Tooltip
-                  key={item.key}
-                  title={item.label}
-                  meta={kindLabel}
-                  sections={[{ label: '暂不可用', content: item.unavailable }]}
-                  width={280}
-                  focusable
-                >
-                  <button
-                    type="button"
-                    className="indicator-chip disabled"
-                    disabled
-                  >
-                    {item.label}
-                  </button>
-                </Tooltip>
-              );
-            }
-
-            const key = item.key as keyof IndicatorConfig;
+            const key = item.key;
             const active = config[key].enabled;
             const docId = DOC_ID[item.key];
             const doc = docId ? TECH_DOCS[docId] : null;

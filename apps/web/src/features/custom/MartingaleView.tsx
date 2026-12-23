@@ -46,7 +46,18 @@ import { useMartingale } from './hooks/useMartingale';
 import { MartingaleTradeTable } from './MartingaleTradeTable';
 
 const TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
 const TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
+const MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
+const LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
+
+function saveStored(key: string, value: string | number): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // 隐私模式或禁用 localStorage 时忽略
+  }
+}
 
 function readStoredTakeProfit(): MartingaleTakeProfitTier {
   try {
@@ -59,6 +70,29 @@ function readStoredTakeProfit(): MartingaleTakeProfitTier {
     // 隐私模式或禁用 localStorage 时退回默认档位
   }
   return 0.8;
+}
+
+function readStoredMarginMode(): MartingaleMarginMode {
+  try {
+    const raw = window.localStorage.getItem(MARGIN_STORAGE_KEY);
+    if (raw === 'isolated' || raw === 'cross') return raw;
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认模式
+  }
+  return 'isolated';
+}
+
+function readStoredLayers(): 5 | 8 | 10 {
+  try {
+    const raw = window.localStorage.getItem(LAYERS_STORAGE_KEY);
+    const value = Number(raw);
+    if ((LAYER_OPTIONS as number[]).includes(value)) {
+      return value as 5 | 8 | 10;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认层数
+  }
+  return 5;
 }
 
 interface Props {
@@ -139,32 +173,6 @@ function summarizeOrdersAndFees(
   };
 }
 
-function paramLine(scheme: MartingaleScheme): string {
-  const p = scheme.params;
-  const spacing = p.spacingType === 'grid'
-    ? `图示网格 ${fixed((p.spacingPct ?? 0) * 100, 2)}% × k（初始订单 + ${p.maxLayers - 1} 张加仓单）`
-    : p.spacingType === 'fixed'
-      ? `固定 ${fixed((p.spacingPct ?? 0) * 100, 2)}%`
-      : `${fixed(p.atrMultiple ?? 0, 2)}×ATR(14)`;
-  return [
-    `${p.leverage}x ${p.marginMode === 'cross' ? '全仓' : '逐仓'}`,
-    `每轮保证金预算 ${fixed(p.marginBudget, 0)} USDT`,
-    `初始订单名义 ${fixed(p.baseNotional, 2)} USDT`,
-    `${p.pyramiding ? '盈利方向加仓' : '不利方向加仓'} ${p.multiplier}x`,
-    `共 ${p.maxLayers} 层`,
-    spacing,
-    `止盈 ${fixed(p.takeProfitPct * 100, 2)}%`,
-    p.stopLossPct !== null
-      ? `硬止损 ${fixed(p.stopLossPct * 100, 2)}%`
-      : '无硬止损（强平兜底）',
-    p.trendFilter
-      ? p.reversalOnTrend
-        ? 'EMA20/60 趋势过滤 + 交叉立即反手'
-        : 'EMA20/60 趋势过滤'
-      : '固定做多',
-  ].join(' · ');
-}
-
 function RiskCard({
   label,
   value,
@@ -207,18 +215,23 @@ export function MartingaleView({
   schemeId,
   onSchemeChange,
 }: Props) {
-  const [marginMode, setMarginMode] = useState<MartingaleMarginMode>('isolated');
-  const [layers, setLayers] = useState<5 | 8 | 10>(5);
+  const [marginMode, setMarginMode] =
+    useState<MartingaleMarginMode>(readStoredMarginMode);
+  const [layers, setLayers] = useState<5 | 8 | 10>(readStoredLayers);
   const [takeProfitTier, setTakeProfitTier] =
     useState<MartingaleTakeProfitTier>(readStoredTakeProfit);
   const backtest = useMartingale(marginMode, layers, takeProfitTier);
+  const updateMarginMode = (next: MartingaleMarginMode) => {
+    setMarginMode(next);
+    saveStored(MARGIN_STORAGE_KEY, next);
+  };
+  const updateLayers = (next: 5 | 8 | 10) => {
+    setLayers(next);
+    saveStored(LAYERS_STORAGE_KEY, next);
+  };
   const updateTakeProfitTier = (next: MartingaleTakeProfitTier) => {
     setTakeProfitTier(next);
-    try {
-      window.localStorage.setItem(TP_STORAGE_KEY, String(next));
-    } catch {
-      // 忽略存储不可用
-    }
+    saveStored(TP_STORAGE_KEY, next);
   };
   const data: MartingaleResponse | null = backtest.data ?? null;
   const days = data?.days ?? null;
@@ -322,7 +335,9 @@ export function MartingaleView({
                 aria-label="保证金模式"
                 value={marginMode}
                 onChange={(event) =>
-                  setMarginMode(event.target.value as MartingaleMarginMode)
+                  updateMarginMode(
+                    event.target.value as MartingaleMarginMode,
+                  )
                 }
               >
                 <option value="isolated">逐仓</option>
@@ -340,12 +355,14 @@ export function MartingaleView({
                 aria-label="最大层数"
                 value={layers}
                 onChange={(event) =>
-                  setLayers(Number(event.target.value) as 5 | 8 | 10)
+                  updateLayers(Number(event.target.value) as 5 | 8 | 10)
                 }
               >
-                <option value={5}>5</option>
-                <option value={8}>8</option>
-                <option value={10}>10</option>
+                {LAYER_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
               </select>
               <ChevronDown
                 className="ui-icon margin-mode-caret"
@@ -426,6 +443,14 @@ export function MartingaleView({
             <p className="strategy-desc">
               {data?.research.summary ??
                 `合约马丁格尔 5 套方案在同一口径下回测对比：M1 经典等距 2x、M2 温和 1.5x、M3 ATR 动态间距、M4 趋势过滤 2x、M5 反马丁盈利加仓，各方案按自身间距与层数回测；图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`}
+              {schemes.length
+                ? ` 各方案简介：${schemes
+                    .map(
+                      (scheme) =>
+                        `${scheme.label}（${scheme.category}）：${scheme.summary}`,
+                    )
+                    .join(' ')}`
+                : ''}
             </p>
             <div className="strategy-tech">
               <span className="strategy-tech-title">
@@ -665,51 +690,6 @@ export function MartingaleView({
               回撤，再列按 15m 收盘估值的含浮亏回撤。
             </p>
             <p className="chart-hint muted">{data.overfitNote}</p>
-          </section>
-
-          <section className="panel-block">
-            <h3>每套方案说明与参数 · 点击卡片切换当前方案</h3>
-            <div className="martingale-scheme-grid">
-              {schemes.map((scheme) => {
-                const isActive = scheme.id === activeId;
-                return (
-                  <article
-                    key={scheme.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isActive}
-                    className={`summary-card martingale-scheme-card ${
-                      isActive ? 'active' : ''
-                    }`}
-                    onClick={() => selectScheme(scheme)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        selectScheme(scheme);
-                      }
-                    }}
-                  >
-                    <div className="martingale-scheme-head">
-                      <h4>{scheme.label}</h4>
-                      <span className="strategy-tag muted">{scheme.category}</span>
-                    </div>
-                    <p className="summary-card-desc">{scheme.summary}</p>
-                    <p className="martingale-scheme-params">{paramLine(scheme)}</p>
-                    <ul className="rule-list">
-                      {scheme.rules.map((rule) => (
-                        <li key={rule}>{rule}</li>
-                      ))}
-                    </ul>
-                    <p className="chart-hint down">
-                      风险提示：{scheme.riskNotes.join('；')}
-                    </p>
-                    <span className="martingale-scheme-cta">
-                      {isActive ? '当前查看中' : '点击切换到该方案'}
-                    </span>
-                  </article>
-                );
-              })}
-            </div>
           </section>
 
           <section className="panel-block">
