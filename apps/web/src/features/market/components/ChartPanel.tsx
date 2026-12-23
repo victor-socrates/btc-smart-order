@@ -48,6 +48,8 @@ export interface ChartMarker {
   notes?: string[];
   /** 平仓原因 */
   reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
+  /** 自定义平仓原因文案（如「趋势反转反手」「突破止损」），未提供时按 reason 映射 */
+  reasonLabel?: string;
   /** 该笔收益率（%） */
   pnlPct?: number;
   /** 当前未平仓位：只画开仓标记与持有虚线，不画平仓方块 */
@@ -461,7 +463,8 @@ function drawGuideAxisTags(
   const axisLeft = width - axisWidth;
 
   ctx.save();
-  ctx.font = '12px -apple-system, "PingFang SC", sans-serif';
+  ctx.font =
+    '12px "JetBrains Mono Variable", "Geist Variable", ui-monospace, monospace';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
@@ -2173,7 +2176,10 @@ export function ChartPanel({
           {markerHover.marker.reason ? (
             <div className="marker-tip-row">
               <span>平仓原因</span>
-              <b>{REASON_TEXT[markerHover.marker.reason]}</b>
+              <b>
+                {markerHover.marker.reasonLabel ??
+                  REASON_TEXT[markerHover.marker.reason]}
+              </b>
               <em>
                 {markerHover.marker.pnl >= 0 ? '盈利' : '亏损'}{' '}
                 {fixedSigned(markerHover.marker.pnl, 2)}

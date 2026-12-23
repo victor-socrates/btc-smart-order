@@ -1,8 +1,19 @@
-import { BookOpen, LayoutGrid, LoaderCircle, RotateCcw, TriangleAlert } from 'lucide-react';
+import {
+  BookOpen,
+  Info,
+  LayoutGrid,
+  LoaderCircle,
+  RotateCcw,
+  TriangleAlert,
+} from 'lucide-react';
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { FearGreedView } from '@/features/custom/FearGreedView';
 import { MartingaleView } from '@/features/custom/MartingaleView';
+import {
+  StrategyDescriptionDialog,
+  type StrategyDescriptionSection,
+} from '@/features/custom/StrategyDescriptionDialog';
 import type { MartingaleSchemeId } from '@/types/custom';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
@@ -45,6 +56,11 @@ export function MarketView() {
     useState<SentimentStrategyTab>('S1');
   const [guideOpen, setGuideOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  /** 合约马丁格尔页面较长策略说明，收进顶部「八、合约马丁格尔」右侧图标对话框 */
+  const [martingaleHelp, setMartingaleHelp] = useState<
+    StrategyDescriptionSection[] | null
+  >(null);
+  const [martingaleHelpOpen, setMartingaleHelpOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -55,6 +71,12 @@ export function MarketView() {
   const showLoadingCover = market.loading && market.candles.length === 0;
   /** 当前视图所属的一级分类：一级选中态与二级行的显隐都由它决定 */
   const activeGroup = groupOfView(view);
+
+  useEffect(() => {
+    if (activeGroup.id !== 'martingale' || summaryOpen) {
+      setMartingaleHelpOpen(false);
+    }
+  }, [activeGroup.id, summaryOpen]);
 
   // 盘面与情绪页用用户自己的选择；策略页用该策略实际计算的指标组合
   const displayConfig =
@@ -146,27 +168,40 @@ export function MarketView() {
       <nav className="view-tabs" role="tablist" aria-label="视图分类">
         {VIEW_GROUPS.map((group) => {
           const active = !summaryOpen && group.id === activeGroup.id;
+          const showHelp = active && group.id === 'martingale' && !!martingaleHelp;
           return (
-            <button
-              key={group.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`view-group ${active ? 'active' : ''}`}
-              onClick={() => {
-                // 汇总页里点分类先退出汇总；切分类时进入该分类的第一个视图
-                if (summaryOpen) {
-                  setSummaryOpen(false);
-                  if (group.id === activeGroup.id) return;
-                } else if (active) {
-                  return;
-                }
-                setStrategyOverlay(null);
-                setView(group.views[0]);
-              }}
-            >
-              {group.label}
-            </button>
+            <span key={group.id} className="view-group-wrap">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`view-group ${active ? 'active' : ''}`}
+                onClick={() => {
+                  // 汇总页里点分类先退出汇总；切分类时进入该分类的第一个视图
+                  if (summaryOpen) {
+                    setSummaryOpen(false);
+                    if (group.id === activeGroup.id) return;
+                  } else if (active) {
+                    return;
+                  }
+                  setStrategyOverlay(null);
+                  setView(group.views[0]);
+                }}
+              >
+                {group.label}
+              </button>
+              {showHelp ? (
+                <button
+                  type="button"
+                  className="view-help-btn"
+                  aria-label="策略说明"
+                  aria-haspopup="dialog"
+                  onClick={() => setMartingaleHelpOpen(true)}
+                >
+                  <Info className="ui-icon" size={13} />
+                </button>
+              ) : null}
+            </span>
           );
         })}
         <button
@@ -304,7 +339,9 @@ export function MarketView() {
           view === 'M3' ||
           view === 'M4' ||
           view === 'M4R' ||
-          view === 'M5' ? (
+          view === 'M5' ||
+          view === 'M6' ||
+          view === 'M7' ? (
           <ErrorBoundary resetKey={view} title="合约马丁格尔视图渲染失败">
             <MartingaleView
               candles={market.candles}
@@ -316,6 +353,7 @@ export function MarketView() {
               colorMode={colorMode}
               schemeId={view as MartingaleSchemeId}
               onSchemeChange={setView}
+              onDescriptionChange={setMartingaleHelp}
             />
           </ErrorBoundary>
         ) : (
@@ -339,6 +377,14 @@ export function MarketView() {
           key={guide.key}
           guide={guide}
           onClose={() => setGuideOpen(false)}
+        />
+      ) : null}
+
+      {martingaleHelpOpen && martingaleHelp && activeGroup.id === 'martingale' ? (
+        <StrategyDescriptionDialog
+          title="八、合约马丁格尔"
+          sections={martingaleHelp}
+          onClose={() => setMartingaleHelpOpen(false)}
         />
       ) : null}
     </div>

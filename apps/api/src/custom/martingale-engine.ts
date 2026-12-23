@@ -1,4 +1,5 @@
 import type { RegimeEvidence } from '../backtest/regime';
+import type { MartingaleBreakoutFlags } from './martingale-breakout';
 import type {
   FundingSummary,
   SimEquityPoint,
@@ -16,7 +17,15 @@ import type {
  * - 同时记录保证金占用、强平价、距强平缓冲、最大浮亏与含浮亏回撤
  */
 
-export type MartingaleSchemeId = 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5';
+export type MartingaleSchemeId =
+  | 'M1'
+  | 'M2'
+  | 'M3'
+  | 'M4'
+  | 'M4R'
+  | 'M5'
+  | 'M6'
+  | 'M7';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 /** 保证金模式：逐仓（单轮保证金独立，亏损以本轮保证金为限）或全仓（全账户权益共同担保） */
@@ -64,6 +73,8 @@ export interface MartingaleConfig {
   trendFilter?: boolean;
   /** 趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根收盘立即平仓并反向开新一轮 */
   reversalOnTrend?: boolean;
+  /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不受影响 */
+  breakoutReversal?: boolean;
   /** 维持保证金率（强平价推导用） */
   maintenanceMarginRate: number;
   /** taker 手续费率（单边） */
@@ -335,7 +346,8 @@ function unrealizedGross(
 
 /**
  * 按给定方案回放一整段 15m K 线。
- * 全部指标只用上一根及之前已收盘的数据（ATR 取 i-1，趋势过滤取当根收盘的 EMA）。
+ * 全部指标只用上一根及之前已收盘的数据（ATR 取 i-1，趋势过滤取当根收盘的 EMA）；
+ * 突破止损信号（breakouts）由调用方按当根收盘判定后传入。
  */
 export function runMartingale(input: {
   idPrefix: string;
@@ -344,6 +356,8 @@ export function runMartingale(input: {
   atr: number[];
   ema20: number[];
   ema60: number[];
+  /** 放量向上 / 向下突破信号（逐根，由 buildBreakoutFlags 按当根收盘判定） */
+  breakouts?: MartingaleBreakoutFlags;
   regimes: (RegimeEvidence | null)[];
   config: MartingaleConfig;
   warmupBars?: number;
@@ -356,6 +370,7 @@ export function runMartingale(input: {
     atr,
     ema20,
     ema60,
+    breakouts,
     regimes,
     config,
     warmupBars = 60,
@@ -372,6 +387,7 @@ export function runMartingale(input: {
     pyramiding = false,
     trendFilter = false,
     reversalOnTrend = false,
+    breakoutReversal = false,
     maintenanceMarginRate,
     feeRate,
     marginMode = 'isolated',
@@ -662,14 +678,23 @@ export function runMartingale(input: {
                   pyramiding ? '顺盈利方向' : '不利方向'
                 }每偏离均价 ${spacing.multiple}×ATR(14)`
           }`;
+    const emaRelation = (() => {
+      const fast = ema20[index];
+      const slow = ema60[index];
+      if (!Number.isFinite(fast) || !Number.isFinite(slow)) return null;
+      return `EMA20 ${fmt(fast, 2)} ${fast >= slow ? '≥' : '<'} EMA60 ${fmt(
+        slow,
+        2,
+      )}`;
+    })();
     const baseNotes: string[] = [
       `初始订单：${timeLabel(bar.timestamp)} 15m 收盘 ${fmt(price)} ${
         side === 'long' ? '做多' : '做空'
       }${
         trendFilter
-          ? `（趋势过滤 EMA20 ${fmt(ema20[index], 2)} ${
-              side === 'long' ? '≥' : '<'
-            } EMA60 ${fmt(ema60[index], 2)}）`
+          ? emaRelation
+            ? `（趋势过滤 ${emaRelation}）`
+            : '（趋势过滤 EMA 数据不足）'
           : '（无趋势过滤，固定做多）'
       }`,
       ...(triggerNote ? [triggerNote] : []),
@@ -781,6 +806,7 @@ export function runMartingale(input: {
     ts: number,
     reason: MartingaleReason,
     index: number,
+    triggerNote?: string,
   ) => {
     updateRisk(open, price, price);
     const avg = open.costBasis / open.qty;
@@ -802,15 +828,18 @@ export function runMartingale(input: {
         : reason === 'liquidation'
           ? '爆仓强平'
           : reason === 'reverse'
-            ? '趋势反转反手'
+            ? triggerNote
+              ? '突破止损'
+              : '趋势反转反手'
             : '硬止损';
     const reversalNote =
       reason === 'reverse'
-        ? `触发反手：EMA20 ${
+        ? (triggerNote ??
+          `触发反手：EMA20 ${
             open.side === 'long' ? '下穿' : '上穿'
           } EMA60（${
             open.side === 'long' ? '死叉' : '金叉'
-          }），${timeLabel(ts)} 15m 收盘立即平掉本轮并反向开新一轮`
+          }），${timeLabel(ts)} 15m 收盘立即平掉本轮并反向开新一轮`)
         : null;
     const notes = [
       ...open.baseNotes,
@@ -1066,6 +1095,33 @@ export function runMartingale(input: {
       }
     }
 
+    // 突破止损：放量向上 / 向下突破信号在当根收盘确认时，持反向仓（空遇向上 / 多遇向下）按收盘价平仓止损；
+    // 持同向仓（多遇向上 / 空遇向下）按原马丁策略继续执行，不做额外操作。
+    // 平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。
+    const beforeBreakout = cycle as OpenCycle | null;
+    if (beforeBreakout && breakoutReversal && breakouts) {
+      const signalDir = breakouts.up[i]
+        ? 'up'
+        : breakouts.down[i]
+          ? 'down'
+          : null;
+      const hitStop =
+        signalDir === 'up'
+          ? beforeBreakout.side === 'short'
+          : signalDir === 'down'
+            ? beforeBreakout.side === 'long'
+            : false;
+      if (signalDir && hitStop) {
+        const dirText = signalDir === 'up' ? '向上' : '向下';
+        const sideText = beforeBreakout.side === 'long' ? '多头' : '空头';
+        const note = `触发突破止损：放量${dirText}突破信号当根 15m 收盘确认，${timeLabel(
+          bar.timestamp,
+        )} 收盘立即平掉当前${sideText}轮；本轮结束后不强制反手开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向`;
+        closeCycle(beforeBreakout, bar.close, bar.timestamp, 'reverse', i, note);
+        reversals += 1;
+      }
+    }
+
     const current = cycle as OpenCycle | null;
     if (current) {
       const open = current;
@@ -1168,17 +1224,25 @@ export function runMartingale(input: {
       maxFloatingLossPct: Number(open.maxFloatingLossPct.toFixed(2)),
       layerDetails: open.layerDetails,
     };
+    // 状态面板与成交明细浮动行共用同一份引擎持仓输出，避免两处各自推导
     holding = {
-      side: open.side,
-      entryTs: open.entryTs,
-      entryPrice: avg,
-      qty: open.qty,
-      bars: Math.max(0, lastIndex - open.entryIndex),
-      stopLoss: liq,
-      takeProfit: tpPrice,
+      side: floating.side,
+      entryTs: floating.entryTs,
+      entryPrice: floating.entryPrice,
+      qty: floating.qty,
+      bars: floating.bars,
+      stopLoss: floating.liquidationPrice,
+      takeProfit: floating.takeProfitPrice,
+      marginUsed: floating.marginUsed,
+      leverage: floating.leverage,
+      liquidationPrice: floating.liquidationPrice,
+      notional: floating.notional,
+      fundingCost: floating.fundingCost,
+      fundingPeriods: floating.fundingPeriods,
+      fundingMissingPeriods: floating.fundingMissingPeriods,
       pnl: floating.pnl,
       pnlPct: floating.pnlPct,
-      notes,
+      notes: floating.entryNotes,
     };
   }
 
@@ -1198,7 +1262,7 @@ export function runMartingale(input: {
     ? {
         barTs: lastBar.timestamp,
         barClose: lastBar.close,
-        position: openAtEnd?.side ?? 'flat',
+        position: floating?.side ?? 'flat',
         holding,
         lastBarActions,
         lastBarSignal,

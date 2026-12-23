@@ -1,8 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Info, LoaderCircle, Repeat, ShieldCheck } from 'lucide-react';
-import { Tooltip } from '@/components/Tooltip';
-import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
+import { Tooltip, type TooltipProps } from '@/components/Tooltip';
+import {
+  fixed,
+  fixedSigned,
+  formatSignedPercent,
+  openInterval,
+} from '@/features/market/lib/format';
 import type {
   ExitMode,
   ModeMeta,
@@ -53,40 +58,56 @@ function qtyText(qty: number): string {
 }
 
 /** 成交明细固定列宽（百分比，合计 100%）：配合 table-layout: fixed，滚动条显隐不挤动列位 */
-const TRADE_COLUMNS: { label: string; width: string; title?: string }[] = [
-  { label: '开仓', width: '10%' },
-  { label: '平仓', width: '7.5%' },
+interface TradeColumn {
+  label: string;
+  width: string;
+  title?: string;
+  /** 数值列：右对齐 + 等宽数字字体 */
+  numeric?: boolean;
+  /** 时间列：保持左对齐，仅使用等宽数字字体 */
+  mono?: boolean;
+}
+
+const TRADE_COLUMNS: TradeColumn[] = [
+  { label: '开仓', width: '10%', mono: true },
+  { label: '平仓', width: '7.5%', mono: true },
   { label: '方向', width: '3.5%' },
-  { label: '入场价', width: '6.5%' },
-  { label: '出场价', width: '6.5%' },
+  { label: '入场价', width: '6.5%', numeric: true },
+  { label: '出场价', width: '6.5%', numeric: true },
   {
     label: 'BTC 数量',
     width: '6.5%',
-    title: '开仓 BTC 数量 = 10,000 USDT ÷ 开仓价',
+    numeric: true,
+    title:
+      '开仓 BTC 数量 = 开仓名义 USDT ÷ 开仓价（开仓名义 = 每笔保证金 × 杠杆；默认保证金 10,000 USDT、1x 杠杆）',
   },
   {
     label: '盈亏',
     width: '7%',
+    numeric: true,
     title:
-      '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT（开仓、平仓各 5 USDT）− 资金费（仅反手模式）',
+      '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 开仓名义 − 双边手续费（开仓、平仓各按开仓名义 × 0.05%）− 资金费（仅反手模式）；开仓名义 = 每笔保证金 × 杠杆',
   },
   {
     label: '资金费',
     width: '7%',
+    numeric: true,
     title:
-      '仅反手模式按 8 小时结算点逐期扣费：每期 = 10,000 USDT 名义 × 当期资金费率，多头付正费率、空头收正费率；正数 = 净支付，负数 = 净收取。费率历史从 2025-01-01 起（近期 OKX BTC-USDT-SWAP，更早区间由 Binance U 本位 BTCUSDT 永续补齐），仍覆盖不到的结算点不编造费率、按 0 未计并标注',
+      '仅反手模式按 8 小时结算点逐期扣费：每期 = 开仓名义 USDT × 当期资金费率，多头付正费率、空头收正费率；正数 = 净支付，负数 = 净收取。费率历史从 2025-01-01 起（近期 OKX BTC-USDT-SWAP，更早区间由 Binance U 本位 BTCUSDT 永续补齐），仍覆盖不到的结算点不编造费率、按 0 未计并标注',
   },
   {
     label: '成交前净值',
     width: '7.5%',
+    numeric: true,
     title:
       '成交前盈亏净值 = 固定本金 100,000 + 截至上一笔的累计已实现盈亏；第一笔为初始本金 100,000',
   },
   {
     label: '盈亏净值',
     width: '7.5%',
+    numeric: true,
     title:
-      '这笔成交平仓后的盈亏净值 = 固定本金 100,000 + 累计已实现盈亏（已扣开 + 平两笔手续费共 10 USDT，反手模式另扣资金费）',
+      '这笔成交平仓后的盈亏净值 = 固定本金 100,000 + 累计已实现盈亏（已扣开 + 平两笔手续费，默认 1x/10,000 名义共 10 USDT；当前杠杆下随开仓名义变化，反手模式另扣资金费）',
   },
   {
     label: '市场',
@@ -107,7 +128,7 @@ export const REASON_LABEL = {
   sl: '止损',
   timeout: '超时',
   reverse: '反手',
-  liquidation: '爆仓',
+  liquidation: '强平',
   stop: '止损',
 } as const;
 
@@ -128,14 +149,17 @@ function formatDuration(entryTs: number, exitTs: number): string {
   return `${mins} 分钟`;
 }
 
-function qtyTip(qty: number, entryPrice: number) {
+function qtyTip(qty: number, entryPrice: number, notional: number) {
   return {
     title: 'BTC 数量',
     meta: `${qtyText(qty)} BTC`,
     sections: [
       {
         label: '计算方法',
-        content: `10,000 USDT ÷ 开仓价 ${fixed(entryPrice, 1)}`,
+        content: `${notional.toLocaleString('en-US')} USDT ÷ 开仓价 ${fixed(
+          entryPrice,
+          1,
+        )}`,
       },
       {
         label: '数量核对',
@@ -187,15 +211,21 @@ function marketTip(market: RegimeEvidence | null) {
   };
 }
 
-function fundingTip(cost: number, periods: number, missing: number) {
+function fundingTip(
+  cost: number,
+  periods: number,
+  missing: number,
+  notional: number,
+) {
   return {
     title: '资金费',
     meta: `${fixedSigned(cost, 2)} USDT（${cost >= 0 ? '净支付' : '净收取'}）`,
     sections: [
       {
         label: '计费方式',
-        content:
-          '按 OKX 8 小时结算点逐期扣减：每期 = 10,000 USDT 名义 × 当期资金费率；多头付正费率、空头收正费率',
+        content: `按 OKX 8 小时结算点逐期扣减：每期 = ${notional.toLocaleString(
+          'en-US',
+        )} USDT 名义 × 当期资金费率；多头付正费率、空头收正费率`,
       },
       {
         label: '本期成交',
@@ -231,15 +261,23 @@ const POSITION_LABEL = {
 
 const STATUS_SIDE_LABEL = { long: '做多', short: '做空' } as const;
 
-function describeAction(action: SimStatusAction): string {
+function describeAction(
+  action: SimStatusAction,
+  reverseReasonLabel?: string,
+): string {
   if (action.type === 'open') {
     return action.side === 'long' ? '开多' : '开空';
   }
-  const reason = action.reason ? REASON_LABEL[action.reason] : '';
+  const reason =
+    action.reason === 'reverse' && reverseReasonLabel
+      ? reverseReasonLabel
+      : action.reason
+        ? REASON_LABEL[action.reason]
+        : '';
   return `${action.side === 'long' ? '平多' : '平空'}${reason ? `（${reason}）` : ''}`;
 }
 
-function describeLastBar(status: SimStatus): string {
+function describeLastBar(status: SimStatus, reverseReasonLabel?: string): string {
   const actions = status.lastBarActions;
   if (!actions.length) {
     if (status.lastBarSignal) {
@@ -250,7 +288,9 @@ function describeLastBar(status: SimStatus): string {
   const isReverse =
     actions.some((action) => action.type === 'close' && action.reason === 'reverse') &&
     actions.some((action) => action.type === 'open');
-  const text = actions.map(describeAction).join(' → ');
+  const text = actions
+    .map((action) => describeAction(action, reverseReasonLabel))
+    .join(' → ');
   return isReverse ? `反手：${text}` : text;
 }
 
@@ -262,10 +302,13 @@ export function StatusPanel({
   status,
   refreshing,
   modeLabel,
+  reverseReasonLabel,
 }: {
   status: SimStatus | null;
   refreshing?: boolean;
   modeLabel?: string;
+  /** 反手平仓的明确文案（如「突破止损 C2」），不传则回退为「反手」 */
+  reverseReasonLabel?: string;
 }) {
   if (!status) {
     return null;
@@ -273,7 +316,7 @@ export function StatusPanel({
   const position = status.position;
   const holding = status.holding;
   const last = status.lastSignal;
-  const actionText = describeLastBar(status);
+  const actionText = describeLastBar(status, reverseReasonLabel);
   const triggered = status.lastBarActions.length > 0;
   const hasSignal = status.lastBarSignal !== null;
 
@@ -340,7 +383,13 @@ export function StatusPanel({
           <span className="status-hint">
             {triggered
               ? status.lastBarActions
-                  .map((action) => `${describeAction(action)} @ ${fixed(action.price, 1)}`)
+                  .map(
+                    (action) =>
+                      `${describeAction(action, reverseReasonLabel)} @ ${fixed(
+                        action.price,
+                        1,
+                      )}`,
+                  )
                   .join('；')
               : hasSignal && status.lastBarSignal
                 ? `最新一根已收盘 K 线出现${STATUS_SIDE_LABEL[status.lastBarSignal.side]}信号`
@@ -359,7 +408,11 @@ export function StatusPanel({
               ? `最近平仓：${formatTime(status.lastClose.ts)} @ ${fixed(
                   status.lastClose.price,
                   1,
-                )}（${REASON_LABEL[status.lastClose.reason]}）`
+                )}（${
+                  status.lastClose.reason === 'reverse' && reverseReasonLabel
+                    ? reverseReasonLabel
+                    : REASON_LABEL[status.lastClose.reason]
+                }）`
               : '最近一次实际开仓的信号（时刻与价格）'}
           </span>
         </div>
@@ -431,6 +484,128 @@ export const WIN_RATE_TIP =
 export const PAYOFF_RATIO_TIP =
   '盈亏比 ＝ 平均每笔盈利 ÷ 平均每笔亏损（总盈利 ÷ 总亏损）。';
 
+/** 回测数据横跨 2025 / 2026 两年：按自然年分别汇总已实现盈亏 */
+export const PNL_YEARS = [2025, 2026] as const;
+
+export interface YearPnl {
+  year: number;
+  /** 当年已实现盈亏（USDT，按平仓时间归属当年）；null = 该年不在回测覆盖区间内 */
+  pnl: number | null;
+}
+
+function yearCovered(
+  year: number,
+  from: number | null | undefined,
+  to: number | null | undefined,
+): boolean {
+  if (
+    typeof from !== 'number' ||
+    typeof to !== 'number' ||
+    !Number.isFinite(from) ||
+    !Number.isFinite(to) ||
+    to < from
+  ) {
+    return false;
+  }
+  const yearStart = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
+  const yearEnd = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
+  return to >= yearStart && from < yearEnd;
+}
+
+/**
+ * 按自然年（2025 / 2026）分别汇总已实现盈亏：
+ * 按平仓时间把每笔已实现盈亏归属到当年，不含末尾未平仓位浮动；不合并、不复利。
+ */
+export function computeYearlyPnl(
+  result: Pick<SimResult, 'trades'> | null | undefined,
+  from: number | null | undefined,
+  to: number | null | undefined,
+): YearPnl[] {
+  return PNL_YEARS.map((year) => {
+    if (!result || !yearCovered(year, from, to)) {
+      return { year, pnl: null };
+    }
+    const yearStart = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
+    const yearEnd = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
+    const pnl = result.trades
+      .filter((trade) => trade.exitTs >= yearStart && trade.exitTs < yearEnd)
+      .reduce((sum, trade) => sum + trade.pnl, 0);
+    return { year, pnl };
+  });
+}
+
+/** 单年盈亏 Tooltip：写清按平仓时间归属当年、仅含已实现盈亏 */
+export function yearPnlTipProps(
+  item: YearPnl,
+): Pick<TooltipProps, 'title' | 'meta' | 'sections' | 'footer'> {
+  return {
+    title: `${item.year} 年总盈亏`,
+    meta: item.pnl === null ? '--' : `${fixedSigned(item.pnl, 2)} USDT`,
+    sections: [
+      {
+        label: '统计口径',
+        content: `${item.year} 年已平仓成交的已实现盈亏合计（含手续费与资金费），按平仓时间归属当年`,
+      },
+      {
+        label: '不含浮动',
+        content: '末尾未平仓位不计入年度盈亏（浮动盈亏见「浮动持仓」）',
+      },
+    ],
+    footer: '固定本金、不复利；2025 / 2026 两年分别汇总，不合并',
+  };
+}
+
+/** 表头用年度盈亏口径说明 */
+export function yearPnlMethodTipProps(
+  year: number,
+): Pick<TooltipProps, 'title' | 'meta' | 'sections' | 'footer'> {
+  return {
+    title: `${year} 年总盈亏`,
+    meta: 'USDT',
+    sections: [
+      {
+        label: '统计口径',
+        content: `${year} 年已平仓成交的已实现盈亏合计（含手续费与资金费），按平仓时间归属当年`,
+      },
+      {
+        label: '不含浮动',
+        content: '末尾未平仓位不计入年度盈亏（浮动盈亏见「浮动持仓」）',
+      },
+    ],
+    footer: '固定本金、不复利；2025 / 2026 两年分别汇总，不合并',
+  };
+}
+
+/** 表格里的年度盈亏展示 */
+export function formatYearPnl(item: YearPnl): string {
+  return item.pnl === null ? '--' : fixedSigned(item.pnl, 2);
+}
+
+/** 全站统一固定本金：平均年化收益率按 (2025 年总盈亏 + 2026 年总盈亏) ÷ 100,000 计算 */
+export const FIXED_PRINCIPAL = 100_000;
+
+/** 平均年化收益率（简化口径，返回百分数数值，如 -15.11 表示 -15.11%） */
+export function computeAnnualizedReturnPct(yearlyPnl: YearPnl[]): number | null {
+  if (!yearlyPnl.length || yearlyPnl.some((item) => item.pnl === null)) {
+    return null;
+  }
+  const total = yearlyPnl.reduce((sum, item) => sum + (item.pnl ?? 0), 0);
+  return (total / FIXED_PRINCIPAL) * 100;
+}
+
+export const ANNUALIZED_RETURN_TIP =
+  '简化口径：(2025 年总盈亏 + 2026 年总盈亏) ÷ 固定本金 100,000 USDT；仅含已实现盈亏，不含末尾未平仓浮动，不复利';
+
+/** 平均年化收益率单元格展示（带正负号与百分号） */
+export function formatAnnualizedReturn(pct: number | null): string {
+  return formatSignedPercent(pct);
+}
+
+/** 多列对比表行标题用口径说明（纯文本） */
+export function yearPnlMethodText(year: number): string {
+  return `${year} 年已平仓成交的已实现盈亏合计（含手续费与资金费），按平仓时间归属当年；仅含已实现盈亏，不含末尾未平仓位浮动。固定本金、不复利；2025 / 2026 两年分别汇总，不合并。`;
+}
+
 /** 统计卡：两种口径同一套顺序与字段 */
 export function StatsCards({
   result,
@@ -450,24 +625,50 @@ export function StatsCards({
   const stats = result.stats;
   const totalPct = ((result.balance - startBalance) / startBalance) * 100;
   const interval = openInterval(from, to, stats.count);
+  const yearlyPnl = computeYearlyPnl(result, from, to);
+  const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
 
   const cards: {
     label: string;
     value: string;
     hint?: string;
-    tip?: string;
+    tip?:
+      | string
+      | Pick<TooltipProps, 'title' | 'meta' | 'content' | 'sections' | 'footer'>;
     tone?: 'up' | 'down';
   }[] = [
-    {
-      label: '盈亏净值',
-      value: fixed(result.balance, 2),
-      hint: `已平仓，固定本金 ${startBalance}`,
-    },
     {
       label: '累计盈亏',
       value: fixedSigned(stats.netPnl, 2),
       hint: `${fixedSigned(totalPct, 2)}%`,
       tone: stats.netPnl >= 0 ? 'up' : 'down',
+    },
+    ...yearlyPnl.map((item) => ({
+      label: `${item.year} 年盈亏`,
+      value: formatYearPnl(item),
+      hint:
+        item.pnl === null
+          ? '无覆盖数据'
+          : `USDT · 占本金 ${fixedSigned((item.pnl / startBalance) * 100, 2)}%`,
+      tip: yearPnlTipProps(item),
+      tone:
+        item.pnl === null
+          ? undefined
+          : item.pnl >= 0
+            ? ('up' as const)
+            : ('down' as const),
+    })),
+    {
+      label: '平均年化收益率',
+      value: formatAnnualizedReturn(annualizedPct),
+      hint: '（2025 + 2026 年盈亏）÷ 本金 100,000',
+      tip: ANNUALIZED_RETURN_TIP,
+      tone:
+        annualizedPct === null
+          ? undefined
+          : annualizedPct >= 0
+            ? ('up' as const)
+            : ('down' as const),
     },
     {
       label: '胜率',
@@ -540,7 +741,10 @@ export function StatsCards({
     tip: result.floating
       ? `${result.floating.side === 'long' ? '多' : '空'} ${
           result.floating.bars
-        } 根未平，按最后收盘价并预估扣 10 USDT 双边手续费；含浮动盈亏净值 ${fixed(
+        } 根未平，按最后收盘价并预估扣 ${fixed(
+          result.roundTripFee ?? 10,
+          2,
+        )} USDT 双边手续费；含浮动盈亏净值 ${fixed(
           result.equityValue,
           2,
         )}`
@@ -551,24 +755,32 @@ export function StatsCards({
   return (
     <>
       <section className="stats-grid">
-        {cards.map((card) => (
-          <div className="stat-card" key={card.label}>
-            <span className="stat-card-label">
-              {card.label}
-              {card.tip ? (
-                <Tooltip title={card.label} meta="说明" content={card.tip} focusable>
-                  <Info
-                    className="ui-icon stat-card-tip"
-                    size={12}
-                    aria-label={`${card.label}说明`}
-                  />
-                </Tooltip>
-              ) : null}
-            </span>
-            <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
-            {card.hint ? <span className="stat-card-hint">{card.hint}</span> : null}
-          </div>
-        ))}
+        {cards.map((card) => {
+          const tipProps =
+            !card.tip
+              ? null
+              : typeof card.tip === 'string'
+                ? { title: card.label, meta: '说明', content: card.tip }
+                : card.tip;
+          return (
+            <div className="stat-card" key={card.label}>
+              <span className="stat-card-label">
+                {card.label}
+                {tipProps ? (
+                  <Tooltip {...tipProps} focusable>
+                    <Info
+                      className="ui-icon stat-card-tip"
+                      size={12}
+                      aria-label={`${card.label}说明`}
+                    />
+                  </Tooltip>
+                ) : null}
+              </span>
+              <span className={`stat-card-value ${card.tone ?? ''}`}>{card.value}</span>
+              {card.hint ? <span className="stat-card-hint">{card.hint}</span> : null}
+            </div>
+          );
+        })}
       </section>
       {result.funding?.applied ? (
         <p className="chart-hint">{result.funding.note}</p>
@@ -648,7 +860,14 @@ export function TradeTable({
             {TRADE_COLUMNS.map((column) => (
               <th
                 key={column.label}
-                className={column.label === '开仓依据' ? 'trade-basis' : undefined}
+                className={
+                  [
+                    column.label === '开仓依据' ? 'trade-basis' : '',
+                    column.numeric ? 'num-head' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
               >
                 {column.title ? (
                   <Tooltip
@@ -676,21 +895,26 @@ export function TradeTable({
             const trade = trades[virtualRow.index];
             return (
               <tr key={virtualRow.key} className="trade-row" data-index={virtualRow.index}>
-                <td>{formatDateTime(trade.entryTs)}</td>
-                <td>{formatTime(trade.exitTs)}</td>
+                <td className="mono-cell">{formatDateTime(trade.entryTs)}</td>
+                <td className="mono-cell">{formatTime(trade.exitTs)}</td>
                 <td>
                   <span className={`side-badge ${trade.side}`}>{SIDE_LABEL[trade.side]}</span>
                 </td>
-                <td>{fixed(trade.entryPrice, 1)}</td>
-                <td>{fixed(trade.exitPrice, 1)}</td>
-                <td>
-                  <Tooltip {...qtyTip(trade.qty, trade.entryPrice)} focusable>
+                <td className="num-cell">{fixed(trade.entryPrice, 1)}</td>
+                <td className="num-cell">{fixed(trade.exitPrice, 1)}</td>
+                <td className="num-cell">
+                  <Tooltip
+                    {...qtyTip(trade.qty, trade.entryPrice, trade.notional)}
+                    focusable
+                  >
                     {qtyText(trade.qty)}
                   </Tooltip>
                 </td>
-                <td className={trade.pnl >= 0 ? 'up' : 'down'}>{fixedSigned(trade.pnl, 2)}</td>
+                <td className={`num-cell ${trade.pnl >= 0 ? 'up' : 'down'}`}>
+                  {fixedSigned(trade.pnl, 2)}
+                </td>
                 <td
-                  className={
+                  className={`num-cell ${
                     fundingApplied
                       ? trade.fundingCost > 0
                         ? 'down'
@@ -698,7 +922,7 @@ export function TradeTable({
                           ? 'up'
                           : ''
                       : ''
-                  }
+                  }`}
                 >
                   {fundingApplied ? (
                     <Tooltip
@@ -706,6 +930,7 @@ export function TradeTable({
                         trade.fundingCost,
                         trade.fundingPeriods,
                         trade.fundingMissingPeriods,
+                        trade.notional,
                       )}
                       focusable
                     >
@@ -715,8 +940,8 @@ export function TradeTable({
                     '—'
                   )}
                 </td>
-                <td>{fixed(trade.equityAtEntry, 2)}</td>
-                <td>{fixed(trade.balanceAfter, 2)}</td>
+                <td className="num-cell">{fixed(trade.equityAtEntry, 2)}</td>
+                <td className="num-cell">{fixed(trade.balanceAfter, 2)}</td>
                 <td className={trade.regime === 'trend' ? 'regime-trend' : 'regime-range'}>
                   <Tooltip {...marketTip(trade.market)} focusable>
                     <span>
@@ -748,7 +973,7 @@ export function TradeTable({
           ) : null}
           {floating ? (
             <tr className="trade-row floating-row" data-floating="true">
-              <td>{formatDateTime(floating.entryTs)}</td>
+              <td className="mono-cell">{formatDateTime(floating.entryTs)}</td>
               <td>
                 <Tooltip
                   title="浮动持仓"
@@ -764,18 +989,21 @@ export function TradeTable({
                   {SIDE_LABEL[floating.side]}
                 </span>
               </td>
-              <td>{fixed(floating.entryPrice, 1)}</td>
-              <td>{fixed(floating.lastPrice, 1)}</td>
-              <td>
-                <Tooltip {...qtyTip(floating.qty, floating.entryPrice)} focusable>
+              <td className="num-cell">{fixed(floating.entryPrice, 1)}</td>
+              <td className="num-cell">{fixed(floating.lastPrice, 1)}</td>
+              <td className="num-cell">
+                <Tooltip
+                  {...qtyTip(floating.qty, floating.entryPrice, floating.notional)}
+                  focusable
+                >
                   {qtyText(floating.qty)}
                 </Tooltip>
               </td>
-              <td className={floating.pnl >= 0 ? 'up' : 'down'}>
+              <td className={`num-cell ${floating.pnl >= 0 ? 'up' : 'down'}`}>
                 {fixedSigned(floating.pnl, 2)}
               </td>
               <td
-                className={
+                className={`num-cell ${
                   fundingApplied
                     ? floating.fundingCost > 0
                       ? 'down'
@@ -783,7 +1011,7 @@ export function TradeTable({
                         ? 'up'
                         : ''
                     : ''
-                }
+                }`}
               >
                 {fundingApplied ? (
                   <Tooltip
@@ -791,6 +1019,7 @@ export function TradeTable({
                       floating.fundingCost,
                       floating.fundingPeriods,
                       floating.fundingMissingPeriods,
+                      floating.notional,
                     )}
                     focusable
                   >
@@ -800,9 +1029,9 @@ export function TradeTable({
                   '—'
                 )}
               </td>
-              <td>{fixed(floating.equityAtEntry, 2)}</td>
-              <td>—</td>
-              <td>—</td>
+              <td className="num-cell">{fixed(floating.equityAtEntry, 2)}</td>
+              <td className="num-cell">—</td>
+              <td className="num-cell">—</td>
               <td>未平仓</td>
               <td>
                 {lastBarTs != null ? formatDuration(floating.entryTs, lastBarTs) : '—'}

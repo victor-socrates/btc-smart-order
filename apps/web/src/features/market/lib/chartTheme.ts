@@ -10,7 +10,9 @@ import {
   type Styles,
 } from 'klinecharts';
 
-const FONT = '-apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif';
+/** 坐标轴 / 价格刻度 / 十字光标标签只展示数字与时间，统一使用等宽数字字体 */
+const FONT =
+  '"JetBrains Mono Variable", "Geist Variable", ui-monospace, monospace';
 
 export type Theme = 'light' | 'dark';
 export type ColorMode = 'green-up' | 'red-up';

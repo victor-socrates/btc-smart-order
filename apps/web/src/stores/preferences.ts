@@ -10,7 +10,9 @@ import {
   isTimeframe,
 } from '@/features/market/lib/timeframes';
 import { isView, type View } from '@/features/market/lib/views';
+import type { MartingaleTakeProfitTier } from '@/api/custom';
 import type { ExitMode } from '@/types/backtest';
+import type { KdjLeverage, MartingaleMarginMode } from '@/types/custom';
 import type { Timeframe } from '@/types/market';
 
 /** 视图 Tab 的记忆位置：刷新后回到上次停留的页面 */
@@ -27,6 +29,19 @@ const TIMEFRAME_STORAGE_KEY = 'btc-smart-order:timeframe';
 /** 离场口径的记忆位置：策略页与汇总页共用，刷新或切换页面后保持上次选择 */
 const EXIT_MODE_STORAGE_KEY = 'btc-smart-order:exit-mode';
 const DEFAULT_EXIT_MODE: ExitMode = 'atr';
+/** KDJ 杠杆的记忆位置：3x / 5x / 8x / 10x，默认 5x */
+const KDJ_LEVERAGE_STORAGE_KEY = 'btc-smart-order:kdj-leverage';
+const KDJ_LEVERAGE_OPTIONS: KdjLeverage[] = [3, 5, 8, 10];
+const DEFAULT_KDJ_LEVERAGE: KdjLeverage = 5;
+/** 合约马丁格尔参数的记忆位置：策略页与汇总页共用，保证两处是同一份回测输出 */
+const MARTINGALE_MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
+const MARTINGALE_LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
+const MARTINGALE_TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
+const MARTINGALE_LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
+const MARTINGALE_TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const DEFAULT_MARTINGALE_MARGIN: MartingaleMarginMode = 'isolated';
+const DEFAULT_MARTINGALE_LAYERS: 5 | 8 | 10 = 5;
+const DEFAULT_MARTINGALE_TP: MartingaleTakeProfitTier = 0.8;
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
   '1s': '1m',
@@ -143,6 +158,86 @@ function saveExitMode(mode: ExitMode): void {
   }
 }
 
+function loadKdjLeverage(): KdjLeverage {
+  try {
+    const saved = Number(window.localStorage.getItem(KDJ_LEVERAGE_STORAGE_KEY));
+    if (KDJ_LEVERAGE_OPTIONS.includes(saved as KdjLeverage)) {
+      return saved as KdjLeverage;
+    }
+    const fallback = DEFAULT_KDJ_LEVERAGE;
+    window.localStorage.setItem(KDJ_LEVERAGE_STORAGE_KEY, String(fallback));
+    return fallback;
+  } catch {
+    return DEFAULT_KDJ_LEVERAGE;
+  }
+}
+
+function saveKdjLeverage(leverage: KdjLeverage): void {
+  try {
+    window.localStorage.setItem(KDJ_LEVERAGE_STORAGE_KEY, String(leverage));
+  } catch {
+    // 同上
+  }
+}
+
+function loadMartingaleMarginMode(): MartingaleMarginMode {
+  try {
+    const saved = window.localStorage.getItem(MARTINGALE_MARGIN_STORAGE_KEY);
+    if (saved === 'isolated' || saved === 'cross') return saved;
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认模式
+  }
+  return DEFAULT_MARTINGALE_MARGIN;
+}
+
+function saveMartingaleMarginMode(mode: MartingaleMarginMode): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_MARGIN_STORAGE_KEY, mode);
+  } catch {
+    // 同上
+  }
+}
+
+function loadMartingaleLayers(): 5 | 8 | 10 {
+  try {
+    const saved = Number(window.localStorage.getItem(MARTINGALE_LAYERS_STORAGE_KEY));
+    if (MARTINGALE_LAYER_OPTIONS.includes(saved as 5 | 8 | 10)) {
+      return saved as 5 | 8 | 10;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认层数
+  }
+  return DEFAULT_MARTINGALE_LAYERS;
+}
+
+function saveMartingaleLayers(layers: 5 | 8 | 10): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_LAYERS_STORAGE_KEY, String(layers));
+  } catch {
+    // 同上
+  }
+}
+
+function loadMartingaleTakeProfit(): MartingaleTakeProfitTier {
+  try {
+    const saved = Number(window.localStorage.getItem(MARTINGALE_TP_STORAGE_KEY));
+    if (MARTINGALE_TP_OPTIONS.includes(saved as MartingaleTakeProfitTier)) {
+      return saved as MartingaleTakeProfitTier;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认止盈档位
+  }
+  return DEFAULT_MARTINGALE_TP;
+}
+
+function saveMartingaleTakeProfit(tier: MartingaleTakeProfitTier): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_TP_STORAGE_KEY, String(tier));
+  } catch {
+    // 同上
+  }
+}
+
 interface PreferencesState {
   /** 默认深色盘面 + 绿涨红跌，浅色与红涨绿跌为开关 */
   theme: Theme;
@@ -154,12 +249,22 @@ interface PreferencesState {
   view: View;
   /** 离场口径：默认 ATR 止盈止损，策略页与汇总页共用 */
   exitMode: ExitMode;
+  /** KDJ 双周期拐点共振的杠杆：默认 5x，刷新后恢复上次选择 */
+  kdjLeverage: KdjLeverage;
+  /** 合约马丁格尔参数：策略页与汇总页共用，保证两处展示同一份引擎输出 */
+  martingaleMarginMode: MartingaleMarginMode;
+  martingaleLayers: 5 | 8 | 10;
+  martingaleTakeProfit: MartingaleTakeProfitTier;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
   setIndicators: (indicators: IndicatorConfig) => void;
   setTimeframe: (timeframe: Timeframe) => void;
   setView: (view: View) => void;
   setExitMode: (mode: ExitMode) => void;
+  setKdjLeverage: (leverage: KdjLeverage) => void;
+  setMartingaleMarginMode: (mode: MartingaleMarginMode) => void;
+  setMartingaleLayers: (layers: 5 | 8 | 10) => void;
+  setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
 }
 
 export const usePreferences = create<PreferencesState>((set) => ({
@@ -169,6 +274,10 @@ export const usePreferences = create<PreferencesState>((set) => ({
   timeframe: loadTimeframe(),
   view: loadView(),
   exitMode: loadExitMode(),
+  kdjLeverage: loadKdjLeverage(),
+  martingaleMarginMode: loadMartingaleMarginMode(),
+  martingaleLayers: loadMartingaleLayers(),
+  martingaleTakeProfit: loadMartingaleTakeProfit(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
   setIndicators: (indicators) => {
@@ -186,5 +295,21 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setExitMode: (mode) => {
     saveExitMode(mode);
     set({ exitMode: mode });
+  },
+  setKdjLeverage: (leverage) => {
+    saveKdjLeverage(leverage);
+    set({ kdjLeverage: leverage });
+  },
+  setMartingaleMarginMode: (mode) => {
+    saveMartingaleMarginMode(mode);
+    set({ martingaleMarginMode: mode });
+  },
+  setMartingaleLayers: (layers) => {
+    saveMartingaleLayers(layers);
+    set({ martingaleLayers: layers });
+  },
+  setMartingaleTakeProfit: (tier) => {
+    saveMartingaleTakeProfit(tier);
+    set({ martingaleTakeProfit: tier });
   },
 }));

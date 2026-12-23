@@ -9,7 +9,7 @@ import type { IndicatorConfig } from './indicators';
  * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
  */
 const PRESETS: Record<
-  StrategyId | 'K1' | 'K2' | 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5',
+  StrategyId | 'K1' | 'K2' | 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5' | 'M6' | 'M7',
   Partial<IndicatorConfig>
 > = {
   // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5
@@ -67,6 +67,16 @@ const PRESETS: Record<
   M5: {
     ema: { enabled: true, periods: [20, 60] },
   },
+  // M6：突破止损 C2 主组合，EMA(20,60) 判方向 + KDJ(9,3,3) 参与突破过滤
+  M6: {
+    ema: { enabled: true, periods: [20, 60] },
+    kdj: { enabled: true, n: 9, k: 3, d: 3 },
+  },
+  // M7：突破止损 C6 强档，口径与 M6 一致
+  M7: {
+    ema: { enabled: true, periods: [20, 60] },
+    kdj: { enabled: true, n: 9, k: 3, d: 3 },
+  },
 };
 
 /** 全部关闭的基底，保证策略页只出现该策略用到的指标 */
@@ -87,7 +97,18 @@ const ALL_OFF: IndicatorConfig = {
  * 切回盘面时直接丢弃，首页仍用用户自己的选择。
  */
 export function strategyIndicators(
-  strategy: StrategyId | 'K1' | 'K2' | 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5',
+  strategy:
+    | StrategyId
+    | 'K1'
+    | 'K2'
+    | 'M1'
+    | 'M2'
+    | 'M3'
+    | 'M4'
+    | 'M4R'
+    | 'M5'
+    | 'M6'
+    | 'M7',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

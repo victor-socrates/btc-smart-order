@@ -15,6 +15,7 @@ export type { ExitMode, FundingSummary, ModeMeta, SimResult, SimTrade };
 
 export type KdjSide = 'long' | 'short';
 export type KdjAlignment = 'strict' | 'loose' | 'wide';
+export type KdjLeverage = 3 | 5 | 8 | 10;
 
 export type KdjTrade = SimTrade;
 
@@ -22,13 +23,29 @@ export interface KdjVariant {
   id: string;
   alignment: KdjAlignment;
   alignmentLabel: string;
-  mode: ExitMode;
   label: string;
   note: string;
-  /** 该「共振口径 × 离场口径」的全周期单段成绩 */
+  /** 该共振口径的全周期单段成绩（仅反手模式） */
   result: SimResult;
   /** 笔数是否达到 30 笔的统计门槛 */
   enough: boolean;
+  /** 本口径被强平的笔数 */
+  liquidationCount: number;
+  /** 强平占已平仓笔数的比例（%） */
+  liquidationRatePct: number;
+}
+
+export interface KdjRiskSummary {
+  leverage: number;
+  marginPerTrade: number;
+  notionalPerTrade: number;
+  maintenanceMarginRate: number;
+  feePerSide: number;
+  roundTripFee: number;
+  longLiquidationFactor: number;
+  shortLiquidationFactor: number;
+  longLiquidationMovePct: number;
+  shortLiquidationMovePct: number;
 }
 
 export interface KdjResonanceResult {
@@ -43,7 +60,10 @@ export interface KdjResonanceResult {
   /** 本次回测使用的最后一根已收盘 K 线时间 */
   barTs: number;
   generatedAt: number;
-  modes: ModeMeta;
+  /** 本次回测使用的杠杆 */
+  leverage: number;
+  leverageOptions: number[];
+  defaultLeverage: number;
   /** 成交明细「市场」列的判定口径 */
   regimeNote: string;
   /** 按市况挑策略的过拟合提示 */
@@ -52,30 +72,37 @@ export interface KdjResonanceResult {
   alignmentOverfitNote: string;
   /** KDJ 属于反转指标，只在震荡市开仓 */
   regime: 'range';
+  /** 当前杠杆下每笔保证金占用与强平价口径 */
+  risk: KdjRiskSummary;
   params: {
     kdj: { n: number; k: number; d: number };
     principal: number;
+    marginPerTrade: number;
     notionalPerTrade: number;
     leverage: number;
+    maintenanceMarginRate: number;
     feeRate: number;
     minTrades: number;
-    atrStop: number;
-    atrTake: number;
-    atrMaxBars: number;
   };
   rules: string[];
-  /** ATR 口径的平仓说明 */
-  exits: string[];
-  /** 反手口径的平仓说明 */
+  /** 反手口径的平仓说明（唯一离场口径） */
   exitsReverse: string[];
   variants: KdjVariant[];
   /** 全周期净盈亏为正的变体 id */
   profitable: string[];
-  /** 各口径的直白结论 */
-  verdict: Record<ExitMode, string>;
+  /** 直白结论：三档口径在当前杠杆下是否赚钱 */
+  verdict: string;
 }
 
-export type MartingaleSchemeId = 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5';
+export type MartingaleSchemeId =
+  | 'M1'
+  | 'M2'
+  | 'M3'
+  | 'M4'
+  | 'M4R'
+  | 'M5'
+  | 'M6'
+  | 'M7';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 export type MartingaleMarginMode = 'isolated' | 'cross';
@@ -233,10 +260,29 @@ export interface MartingaleScheme {
     stopLossPct: number | null;
     trendFilter: boolean;
     reversalOnTrend: boolean;
+    breakoutReversal: boolean;
+    breakoutMode: 'C2' | 'C6' | null;
     pyramiding: boolean;
     feeRate: number;
     maintenanceMarginRate: number;
   };
+  breakout: {
+    mode: 'C2' | 'C6';
+    /** 回测区间内突破信号 K 线数（向上 + 向下） */
+    signals: number;
+    /** 其中放量向上突破 K 线数 */
+    upSignals: number;
+    /** 其中放量向下突破 K 线数 */
+    downSignals: number;
+    /** 突破止损次数（空遇向上 / 多遇向下突破收盘止损的轮数） */
+    reversals: number;
+    /** 反手平仓轮中盈利轮数 */
+    reversalWins: number;
+    /** 反手平仓轮合计盈亏（USDT） */
+    reversalPnl: number;
+    /** 反手平仓轮平均盈亏（USDT） */
+    reversalAvgPnl: number;
+  } | null;
   result: MartingaleResult;
 }
 

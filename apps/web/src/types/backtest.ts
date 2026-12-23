@@ -32,8 +32,14 @@ export interface SimTrade {
   entryPrice: number;
   /** 开仓时的盈亏净值（仅展示参考；固定本金模式下不参与仓位计算） */
   equityAtEntry: number;
-  /** 开仓名义金额（USDT），固定本金模式下每笔固定 10,000 */
+  /** 开仓名义金额（USDT）= 每笔保证金 × 杠杆 */
   notional: number;
+  /** 每笔占用的保证金（USDT） */
+  marginUsed: number;
+  /** 本笔使用的杠杆倍数 */
+  leverage: number;
+  /** 开仓时推导的逐仓强平价；1x 口径未启用强平为 null */
+  liquidationPrice: number | null;
   /** 开仓 BTC 数量 */
   qty: number;
   exitTs: number;
@@ -62,8 +68,14 @@ export interface SimFloatingPosition {
   entryPrice: number;
   /** 开仓时的盈亏净值（仅展示参考） */
   equityAtEntry: number;
-  /** 开仓名义金额（USDT），固定本金模式下每笔固定 10,000 */
+  /** 开仓名义金额（USDT）= 每笔保证金 × 杠杆 */
   notional: number;
+  /** 每笔占用的保证金（USDT） */
+  marginUsed: number;
+  /** 本次回测使用的杠杆倍数 */
+  leverage: number;
+  /** 当前持仓的逐仓强平价；1x 口径未启用强平为 null */
+  liquidationPrice: number | null;
   /** 开仓 BTC 数量 */
   qty: number;
   lastPrice: number;
@@ -113,6 +125,13 @@ export interface SimStatusHolding {
   bars: number;
   stopLoss: number;
   takeProfit: number;
+  marginUsed?: number;
+  leverage?: number;
+  liquidationPrice?: number | null;
+  notional?: number;
+  fundingCost?: number;
+  fundingPeriods?: number;
+  fundingMissingPeriods?: number;
   pnl: number;
   pnlPct: number;
   notes: string[];
@@ -169,6 +188,13 @@ export interface SimResult {
   balance: number;
   equityValue: number;
   reversals: number;
+  /** 本次回测使用的杠杆与仓位口径（马丁格尔有自己的强平模型，可不带） */
+  leverage?: number;
+  marginUsedPerTrade?: number;
+  notionalPerTrade?: number;
+  maintenanceMarginRate?: number;
+  feePerSide?: number;
+  roundTripFee?: number;
   floating: SimFloatingPosition | null;
   /** 当前状态（按最后一根已收盘 K 线） */
   status: SimStatus | null;

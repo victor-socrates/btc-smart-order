@@ -1,11 +1,18 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, type UIEvent } from 'react';
 import { usePreferences } from '@/stores/preferences';
 import { Info, LayoutGrid, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import {
+  ANNUALIZED_RETURN_TIP,
   ExitModeTabs,
   PAYOFF_RATIO_TIP,
   WIN_RATE_TIP,
+  computeAnnualizedReturnPct,
+  computeYearlyPnl,
+  formatAnnualizedReturn,
+  formatYearPnl,
+  yearPnlMethodTipProps,
+  yearPnlTipProps,
 } from '@/features/backtest/ui';
 import { useKdjResonance } from '@/features/custom/hooks/useKdjResonance';
 import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
@@ -31,9 +38,12 @@ import {
 
 
 
+/** 汇总总览表 14 列固定列宽（px）：表头与表体各自成表，靠同一组列宽保证横向滚动时对齐 */
+const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 76, 62, 62, 360];
+
 const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
-const MARTINGALE_IDS = ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'] as const;
+const MARTINGALE_IDS = ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7'] as const;
 
 const REGIME_TEXT: Record<GuideRegime, string> = {
   range: '震荡市',
@@ -83,7 +93,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '结果统计',
-    text: 'A–F / 情绪 / KDJ / 恐惧指数：固定本金 100,000 USDT、每笔名义 10,000 USDT、1x 杠杆；合约马丁格尔：同一本金、10x 逐仓、每轮保证金预算 10,000 USDT，逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
+    text: 'A–F / 情绪 / 恐惧指数：固定本金 100,000 USDT、每笔保证金 10,000 USDT、1x 杠杆；KDJ 双周期拐点共振：同一本金、每笔保证金 10,000 USDT、可选 3x / 5x / 8x / 10x（默认 5x），开仓名义 = 保证金 × 杠杆并逐笔检查逐仓强平；合约马丁格尔：同一本金、10x 逐仓、每轮保证金预算 10,000 USDT，逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
   },
 ];
 
@@ -92,6 +102,9 @@ interface StatRow {
   label: string;
   result: SimResult | null;
   note?: string;
+  /** 该行回测区间，用于按自然年汇总已实现盈亏 */
+  from?: number | null;
+  to?: number | null;
 }
 
 interface SummaryCard {
@@ -150,6 +163,12 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
         {card.stats.map((stat) => {
           const result = stat.result;
           const stats = result?.stats;
+          const yearlyPnl = computeYearlyPnl(
+            result,
+            stat.from ?? null,
+            stat.to ?? null,
+          );
+          const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
           return (
             <div className="summary-stat-row" key={stat.key}>
               {stat.label ? <span className="summary-stat-label">{stat.label}</span> : null}
@@ -186,11 +205,53 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                 </b>
               </span>
               <span className="summary-metric">
-                <em>盈亏净值</em>
-                <b className={result ? (result.balance >= 100_000 ? 'up' : 'down') : ''}>
-                  {result ? fixed(result.balance, 2) : '--'}
+                <em className="th-tip-label">
+                  平均年化收益率
+                  <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="平均年化收益率说明"
+                    />
+                  </Tooltip>
+                </em>
+                <b
+                  className={
+                    annualizedPct === null
+                      ? ''
+                      : annualizedPct >= 0
+                        ? 'up'
+                        : 'down'
+                  }
+                >
+                  {formatAnnualizedReturn(annualizedPct)}
                 </b>
               </span>
+              {yearlyPnl.map((item) => (
+                <span className="summary-metric" key={item.year}>
+                  <em className="th-tip-label">
+                    {item.year} 年盈亏
+                    <Tooltip {...yearPnlTipProps(item)} focusable>
+                      <Info
+                        className="ui-icon th-tip-icon"
+                        size={11}
+                        aria-label={`${item.year} 年盈亏说明`}
+                      />
+                    </Tooltip>
+                  </em>
+                  <b
+                    className={
+                      item.pnl === null
+                        ? ''
+                        : item.pnl >= 0
+                          ? 'up'
+                          : 'down'
+                    }
+                  >
+                    {formatYearPnl(item)}
+                  </b>
+                </span>
+              ))}
               <span className="summary-metric">
                 <em className="th-tip-label">
                   累计资金费
@@ -245,6 +306,86 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
   );
 }
 
+function SummaryTableColGroup() {
+  return (
+    <colgroup>
+      {SUMMARY_COL_WIDTHS.map((width, index) => (
+        <col key={index} style={{ width }} />
+      ))}
+    </colgroup>
+  );
+}
+
+function SummaryTableHead() {
+  return (
+    <thead>
+      <tr>
+        <th>大分类</th>
+        <th>策略 / 口径</th>
+        <th>适用市况</th>
+        <th className="num-head">笔数</th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            胜率
+            <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
+              <Info className="ui-icon th-tip-icon" size={11} aria-label="胜率说明" />
+            </Tooltip>
+          </span>
+        </th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            盈亏比
+            <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
+              <Info className="ui-icon th-tip-icon" size={11} aria-label="盈亏比说明" />
+            </Tooltip>
+          </span>
+        </th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            2025 年盈亏
+            <Tooltip {...yearPnlMethodTipProps(2025)} focusable>
+              <Info
+                className="ui-icon th-tip-icon"
+                size={11}
+                aria-label="2025 年盈亏说明"
+              />
+            </Tooltip>
+          </span>
+        </th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            2026 年盈亏
+            <Tooltip {...yearPnlMethodTipProps(2026)} focusable>
+              <Info
+                className="ui-icon th-tip-icon"
+                size={11}
+                aria-label="2026 年盈亏说明"
+              />
+            </Tooltip>
+          </span>
+        </th>
+        <th className="num-head">累计盈亏</th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            平均年化收益率
+            <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+              <Info
+                className="ui-icon th-tip-icon"
+                size={11}
+                aria-label="平均年化收益率说明"
+              />
+            </Tooltip>
+          </span>
+        </th>
+        <th className="num-head">累计资金费</th>
+        <th className="num-head">最大回撤</th>
+        <th>当前持仓</th>
+        <th>风险 / 备注</th>
+      </tr>
+    </thead>
+  );
+}
+
 /**
  * 策略汇总页：顶部导航「策略汇总」进入的独立整页，按分类列出全部策略的总流程与回测结果。
  * 复用各策略页同一套回测 hooks（React Query 缓存共享），切换离场口径时全页一起切换。
@@ -252,13 +393,32 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
 export function StrategySummaryPage() {
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
+  const kdjLeverage = usePreferences((state) => state.kdjLeverage);
+  const martingaleMarginMode = usePreferences(
+    (state) => state.martingaleMarginMode,
+  );
+  const martingaleLayers = usePreferences((state) => state.martingaleLayers);
+  const martingaleTakeProfit = usePreferences(
+    (state) => state.martingaleTakeProfit,
+  );
 
   const overview = useSignals();
   const signalsBacktest = useBacktest();
   const sentimentBacktest = useSentimentBacktest();
-  const kdjBacktest = useKdjResonance();
+  const kdjBacktest = useKdjResonance(kdjLeverage);
   const fearGreedBacktest = useFearGreedStrategy();
-  const martingaleBacktest = useMartingale();
+  const martingaleBacktest = useMartingale(
+    martingaleMarginMode,
+    martingaleLayers,
+    martingaleTakeProfit,
+  );
+  /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
+  const tableHeadRef = useRef<HTMLDivElement>(null);
+  const handleTableBodyScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (tableHeadRef.current) {
+      tableHeadRef.current.scrollLeft = event.currentTarget.scrollLeft;
+    }
+  };
 
   const grouped = useMemo<SummaryGroupData[]>(() => {
     const metaById = new Map(
@@ -287,6 +447,8 @@ export function StrategySummaryPage() {
             key: id,
             label: '',
             result: signalsBacktest.data?.strategies[id]?.modes[mode] ?? null,
+            from: signalsBacktest.data?.from ?? null,
+            to: signalsBacktest.data?.to ?? null,
           },
         ],
         loading: signalsBacktest.isLoading,
@@ -320,6 +482,8 @@ export function StrategySummaryPage() {
             label: variant?.label ?? '',
             result: variant?.modes[mode] ?? null,
             note: variant?.note,
+            from: sentimentData?.from ?? null,
+            to: sentimentData?.to ?? null,
           },
         ],
         loading: sentimentBacktest.isLoading,
@@ -349,24 +513,25 @@ export function StrategySummaryPage() {
           label: bestCandidate?.label ?? '',
           result: bestCandidate?.modes[mode] ?? null,
           note: combo?.note[mode],
+          from: sentimentData?.from ?? null,
+          to: sentimentData?.to ?? null,
         },
       ],
       loading: sentimentBacktest.isLoading,
     };
 
     const kdj = kdjBacktest.data;
-    const kdjVariants = kdj
-      ? kdj.variants.filter((variant) => variant.mode === mode)
-      : [];
+    const kdjVariants = kdj ? kdj.variants : [];
     cardMap.K1 = {
       key: 'K1',
-      label: STRATEGY_BASES.K1.label,
+      label: `${STRATEGY_BASES.K1.label} · ${kdjLeverage}x 反手`,
       regime: 'range',
-      description: STRATEGY_BASES.K1.description,
+      description: `${STRATEGY_BASES.K1.description} 杠杆选择会记忆在浏览器本地，汇总页与策略页共用同一档位；当前为 ${kdjLeverage}x（每笔保证金 10,000 USDT，开仓名义 ${(
+        10_000 * kdjLeverage
+      ).toLocaleString('en-US')} USDT）。`,
       steps: buildKdjSteps({
-        mode,
-        exits: kdj?.exits ?? [],
         exitsReverse: kdj?.exitsReverse ?? [],
+        risk: kdj?.risk,
         loading: kdjBacktest.isLoading,
       }),
       stats: kdjVariants.length
@@ -374,9 +539,13 @@ export function StrategySummaryPage() {
             key: variant.id,
             label: variant.alignmentLabel,
             result: variant.result,
-            note: variant.enough
-              ? undefined
-              : `样本不足 ${kdj?.params.minTrades ?? 30} 笔，仅作参考`,
+            from: kdj?.from ?? null,
+            to: kdj?.to ?? null,
+            note: `${
+              variant.enough
+                ? ''
+                : `样本不足 ${kdj?.params.minTrades ?? 30} 笔，仅作参考；`
+            }逐仓 ${kdjLeverage}x，强平 ${variant.liquidationCount} 次（${variant.liquidationRatePct}%）`,
           }))
         : [{ key: 'K1', label: '三档共振口径', result: null }],
       loading: kdjBacktest.isLoading,
@@ -405,6 +574,8 @@ export function StrategySummaryPage() {
           key: 'K2',
           label: fngBest?.label ?? '6 档阈值候选',
           result: fngBestResult,
+          from: fearGreed?.from ?? null,
+          to: fearGreed?.to ?? null,
           note:
             fngBest && fearGreed
               ? fngBestResult && fngBestResult.stats.count < fearGreed.params.minTrades
@@ -422,8 +593,13 @@ export function StrategySummaryPage() {
       const scheme = martingale?.schemes.find((item) => item.id === id) ?? null;
       const result = scheme?.result ?? null;
       const risk = result?.risk;
+      const reversalLabel = scheme?.params.breakoutReversal
+        ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
+        : scheme?.params.reversalOnTrend
+          ? '趋势反转反手'
+          : '反手';
       const riskNote = result && risk
-        ? `风险：爆仓 ${risk.liquidations} 次（${fixed(risk.liquidationRatePct, 2)}%）${risk.reversals > 0 ? ` · 反手 ${risk.reversals} 次` : ''} · 峰值保证金 ${fixed(
+        ? `风险：爆仓 ${risk.liquidations} 次（${fixed(risk.liquidationRatePct, 2)}%）${risk.reversals > 0 ? ` · ${reversalLabel} ${risk.reversals} 次` : ''} · 峰值保证金 ${fixed(
             risk.peakMarginUsed,
             0,
           )} USDT（占权益 ${fixed(risk.peakMarginRatioPct, 2)}%）· 最大浮亏 −${fixed(
@@ -452,6 +628,8 @@ export function StrategySummaryPage() {
             label: '',
             result,
             note: riskNote,
+            from: martingale?.from ?? null,
+            to: martingale?.to ?? null,
           },
         ],
         loading: martingaleBacktest.isLoading,
@@ -468,6 +646,10 @@ export function StrategySummaryPage() {
     }));
   }, [
     mode,
+    kdjLeverage,
+    martingaleMarginMode,
+    martingaleLayers,
+    martingaleTakeProfit,
     overview.data,
     overview.isLoading,
     signalsBacktest.data,
@@ -510,6 +692,20 @@ export function StrategySummaryPage() {
       : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
+  const windowFrom =
+    signalsBacktest.data?.from ??
+    sentimentBacktest.data?.from ??
+    kdjBacktest.data?.from ??
+    fearGreedBacktest.data?.from ??
+    martingaleBacktest.data?.from ??
+    null;
+  const windowTo =
+    signalsBacktest.data?.to ??
+    sentimentBacktest.data?.to ??
+    kdjBacktest.data?.to ??
+    fearGreedBacktest.data?.to ??
+    martingaleBacktest.data?.to ??
+    null;
   const anyLoading =
     overview.isLoading ||
     signalsBacktest.isLoading ||
@@ -594,47 +790,17 @@ export function StrategySummaryPage() {
             <h3 className="summary-section-title">
               全部策略回测总览（{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）
             </h3>
-            <div className="summary-table-wrap">
-              <table className="summary-table">
-                <thead>
-                  <tr>
-                    <th>大分类</th>
-                    <th>策略 / 口径</th>
-                    <th>适用市况</th>
-                    <th>笔数</th>
-                    <th>
-                      <span className="th-tip-label">
-                        胜率
-                        <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
-                          <Info
-                            className="ui-icon th-tip-icon"
-                            size={11}
-                            aria-label="胜率说明"
-                          />
-                        </Tooltip>
-                      </span>
-                    </th>
-                    <th>
-                      <span className="th-tip-label">
-                        盈亏比
-                        <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
-                          <Info
-                            className="ui-icon th-tip-icon"
-                            size={11}
-                            aria-label="盈亏比说明"
-                          />
-                        </Tooltip>
-                      </span>
-                    </th>
-                    <th>累计盈亏</th>
-                    <th>盈亏净值</th>
-                    <th>累计资金费</th>
-                    <th>最大回撤</th>
-                    <th>当前持仓</th>
-                    <th>风险 / 备注</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <div className="summary-table-box">
+              <div className="summary-table-sticky" ref={tableHeadRef}>
+                <table className="summary-table summary-table-head">
+                  <SummaryTableColGroup />
+                  <SummaryTableHead />
+                </table>
+              </div>
+              <div className="summary-table-wrap" onScroll={handleTableBodyScroll}>
+                <table className="summary-table">
+                  <SummaryTableColGroup />
+                  <tbody>
                   {grouped.map((group) => {
                     const groupRows = group.cards.flatMap((card) =>
                       card.stats.map((stat) => ({ card, stat })),
@@ -642,6 +808,12 @@ export function StrategySummaryPage() {
                     return groupRows.map(({ card, stat }, rowIndex) => {
                       const result = stat.result;
                       const stats = result?.stats;
+                      const yearlyPnl = computeYearlyPnl(
+                        result,
+                        stat.from ?? windowFrom,
+                        stat.to ?? windowTo,
+                      );
+                      const annualizedReturnPct = computeAnnualizedReturnPct(yearlyPnl);
                       return (
                         <tr
                           key={`${card.key}-${stat.key}`}
@@ -673,21 +845,39 @@ export function StrategySummaryPage() {
                               {REGIME_TEXT[card.regime]}
                             </span>
                           </td>
-                          <td>{stats ? stats.count : '--'}</td>
-                          <td>{stats ? `${fixed(stats.winRate, 1)}%` : '--'}</td>
-                          <td>{stats ? fixed(stats.profitFactor, 2) : '--'}</td>
-                          <td className={stats ? (stats.netPnl >= 0 ? 'up' : 'down') : ''}>
+                          <td className="num-cell">{stats ? stats.count : '--'}</td>
+                          <td className="num-cell">{stats ? `${fixed(stats.winRate, 1)}%` : '--'}</td>
+                          <td className="num-cell">{stats ? fixed(stats.profitFactor, 2) : '--'}</td>
+                          {yearlyPnl.map((item) => (
+                            <td
+                              key={item.year}
+                              className={`num-cell ${
+                                item.pnl === null
+                                  ? ''
+                                  : item.pnl >= 0
+                                    ? 'up'
+                                    : 'down'
+                              }`}
+                            >
+                              {formatYearPnl(item)}
+                            </td>
+                          ))}
+                          <td className={`num-cell ${stats ? (stats.netPnl >= 0 ? 'up' : 'down') : ''}`}>
                             {stats ? fixedSigned(stats.netPnl, 2) : '--'}
                           </td>
                           <td
-                            className={
-                              result ? (result.balance >= 100_000 ? 'up' : 'down') : ''
-                            }
+                            className={`num-cell ${
+                              annualizedReturnPct === null
+                                ? ''
+                                : annualizedReturnPct >= 0
+                                  ? 'up'
+                                  : 'down'
+                            }`}
                           >
-                            {result ? fixed(result.balance, 2) : '--'}
+                            {formatAnnualizedReturn(annualizedReturnPct)}
                           </td>
                           <td
-                            className={
+                            className={`num-cell ${
                               result?.funding?.applied
                                 ? result.funding.totalCost > 0
                                   ? 'down'
@@ -695,13 +885,13 @@ export function StrategySummaryPage() {
                                     ? 'up'
                                     : ''
                                 : ''
-                            }
+                            }`}
                           >
                             {result?.funding?.applied
                               ? fixedSigned(result.funding.totalCost, 2)
                               : '—'}
                           </td>
-                          <td>{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</td>
+                          <td className="num-cell">{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</td>
                           <td
                             className={
                               result?.status && result.status.position !== 'flat'
@@ -718,8 +908,9 @@ export function StrategySummaryPage() {
                       );
                     });
                   })}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 

@@ -1,9 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
-import { adx, atr, ema } from '../signals/indicators';
+import { adx, atr, ema, kdj } from '../signals/indicators';
 import { buildRegimes, MARKET_REGIME_RULE } from '../backtest/regime';
 import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
+import {
+  buildBreakoutFlags,
+  type MartingaleBreakoutMode,
+} from './martingale-breakout';
 import {
   MARTINGALE_START_BALANCE,
   runMartingale,
@@ -31,6 +35,8 @@ interface SchemeSpec {
   category: string;
   summary: string;
   config: MartingaleConfig;
+  /** 突破止损信号档位：C2 主组合 / C6 强档（配置了 breakoutReversal 时必填） */
+  breakoutMode?: MartingaleBreakoutMode;
   rules: string[];
   riskNotes: string[];
 }
@@ -80,12 +86,29 @@ function layerRuleText(
 const FIXED_SPACING_PCT = 0.01;
 const PYRAMID_SPACING_PCT = 0.02;
 
+/**
+ * M4 趋势过滤马丁的基础配置。M4R / M6 / M7 都是 M4 的子策略变体，
+ * 必须直接展开这份配置、只追加反手开关，保证基础策略与 M4 完全一致。
+ */
+const M4_BASE_CONFIG: MartingaleConfig = {
+  id: 'M4',
+  leverage: LEVERAGE,
+  marginBudget: MARGIN_BUDGET,
+  maxLayers: 5,
+  multiplier: 2,
+  spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
+  takeProfitPct: 0.008,
+  trendFilter: true,
+  maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
+  feeRate: FEE_RATE,
+};
+
 const SCHEME_SPECS: SchemeSpec[] = [
   {
     id: 'M1',
-    label: 'M1 · 经典等距 2x 马丁',
-    shortLabel: '经典等距 2x',
-    category: '等距固定倍数 · 固定止盈',
+    label: 'M1 · 经典等距马丁 2x',
+    shortLabel: '经典等距马丁 2x',
+    category: '经典马丁 · 逆势摊平',
     summary:
       '最经典的合约马丁：固定做多，价格每跌破持仓均价 1% 就按 2 倍名义加仓，最多 5 层，持仓均价随加仓下移，价格反弹到均价 + 0.8% 一次性止盈。没有趋势过滤，也不设硬止损，靠逐仓强平兜底；高胜率来自大量小止盈，风险集中在单边下跌时的爆仓。',
     config: {
@@ -113,9 +136,9 @@ const SCHEME_SPECS: SchemeSpec[] = [
   },
   {
     id: 'M2',
-    label: 'M2 · 温和 1.5x 等距马丁',
-    shortLabel: '温和 1.5x 等距',
-    category: '等距固定倍数 · 软马丁',
+    label: 'M2 · 软马丁等距 1.5x',
+    shortLabel: '软马丁等距 1.5x',
+    category: '软马丁 · 逆势摊平',
     summary:
       '把加仓倍数从 2x 降到 1.5x 的「软马丁」：同样在均价下跌 1% 时加仓、最多 5 层、均价 + 0.8% 固定止盈。因为每轮保证金预算固定，1.5x 下首单名义更大、满层时均价被摊低得更少，用来对比 2x 与 1.5x 在同样保证金占用下的风险差异。',
     config: {
@@ -143,9 +166,9 @@ const SCHEME_SPECS: SchemeSpec[] = [
   },
   {
     id: 'M3',
-    label: 'M3 · ATR 动态间距 2x 马丁',
-    shortLabel: 'ATR 间距 2x',
-    category: 'ATR 间距 · 固定倍数',
+    label: 'M3 · ATR 动态间距马丁 2x',
+    shortLabel: 'ATR 动态间距马丁 2x',
+    category: 'ATR 间距 · 逆势摊平',
     summary:
       '间距不写死百分比，而按上一根已收盘 15m 的 ATR(14) 动态调整：价格相对均价不利变动 1×ATR 才加仓，倍数仍为 2x、最多 5 层、均价 + 0.8% 固定止盈。波动放大时间距变宽、加仓更慢；波动收敛时间距变窄、加仓更快，用来观察「按波动率调间距」是否真能降低爆仓风险。',
     config: {
@@ -173,23 +196,12 @@ const SCHEME_SPECS: SchemeSpec[] = [
   },
   {
     id: 'M4',
-    label: 'M4 · 趋势过滤 2x 马丁',
-    shortLabel: '趋势过滤 2x',
+    label: 'M4 · 趋势过滤马丁 2x',
+    shortLabel: '趋势过滤马丁 2x',
     category: '趋势过滤 · 顺势方向',
     summary:
       '在经典 2x 等距马丁上加一层趋势过滤：EMA20 ≥ EMA60 只做多，EMA20 < EMA60 只做空，方向顺势而非固定做多；同样是下跌 / 上涨 1% 加仓 2x、最多 5 层、均价 ±0.8% 定盈。用来对比「加趋势过滤」能否避开逆势单边行情、同时保留下跌段的做空收益。',
-    config: {
-      id: 'M4',
-      leverage: LEVERAGE,
-      marginBudget: MARGIN_BUDGET,
-      maxLayers: 5,
-      multiplier: 2,
-      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
-      takeProfitPct: 0.008,
-      trendFilter: true,
-      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
-      feeRate: FEE_RATE,
-    },
+    config: { ...M4_BASE_CONFIG, id: 'M4' },
     rules: [
       '方向过滤：每轮开首单时看当根已收盘 15m 的 EMA20 与 EMA60，EMA20 ≥ EMA60 做多，EMA20 < EMA60 做空',
       '加仓：多头相对均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层',
@@ -204,24 +216,12 @@ const SCHEME_SPECS: SchemeSpec[] = [
   },
   {
     id: 'M4R',
-    label: 'M4R · M4 趋势反转反手 2x',
-    shortLabel: 'M4 趋势反转反手',
+    label: 'M4R · EMA 交叉反手马丁 2x',
+    shortLabel: 'EMA 交叉反手马丁',
     category: '趋势过滤 · 交叉反手',
     summary:
       'M4 的子策略变体：在 EMA20/60 趋势过滤 2x 马丁基础上加入交叉反手。开仓、1% 固定间距、2x 加仓、最多 5 层与 ±0.8% 固定止盈都与 M4 相同；区别是持仓期间一旦 EMA20 与 EMA60 出现金叉 / 死叉，当根 15m 收盘立刻平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮马丁，不等止盈也不等下一根 K 线。用来对比「提前认错转向」能否减少逆势扛单与强平，同时付出更多换手和震荡磨损。',
-    config: {
-      id: 'M4R',
-      leverage: LEVERAGE,
-      marginBudget: MARGIN_BUDGET,
-      maxLayers: 5,
-      multiplier: 2,
-      spacing: { type: 'fixed', pct: FIXED_SPACING_PCT },
-      takeProfitPct: 0.008,
-      trendFilter: true,
-      reversalOnTrend: true,
-      maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
-      feeRate: FEE_RATE,
-    },
+    config: { ...M4_BASE_CONFIG, id: 'M4R', reversalOnTrend: true },
     rules: [
       '方向过滤：每轮开首单时看当根已收盘 15m 的 EMA20 与 EMA60，EMA20 ≥ EMA60 做多，EMA20 < EMA60 做空',
       '加仓：多头相对均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层（与 M4 相同）',
@@ -238,9 +238,9 @@ const SCHEME_SPECS: SchemeSpec[] = [
   },
   {
     id: 'M5',
-    label: 'M5 · 反马丁（盈利加仓）',
-    shortLabel: '反马丁盈利加仓',
-    category: '反向马丁 · 顺势金字塔',
+    label: 'M5 · 反马丁盈利金字塔',
+    shortLabel: '反马丁盈利金字塔',
+    category: '反向马丁 · 顺势加仓',
     summary:
       '与前面「亏损加仓摊平成本」方向相反的反马丁格尔：首单按 EMA20/60 顺势开仓，价格向盈利方向每走 2% 就按 1.5 倍名义加仓（顺势金字塔），最多 4 层；均价 ±3% 固定止盈，反向走 2% 硬止损。不摊平亏损，风险形态从「尾部爆仓」变成「高频小止损 + 偶尔大止盈」。',
     config: {
@@ -270,7 +270,77 @@ const SCHEME_SPECS: SchemeSpec[] = [
       '与经典马丁对照：爆仓风险低但连续止损的回撤风险高，属于不同形态的尾部风险',
     ],
   },
+  {
+    id: 'M6',
+    label: 'M6 · M4 突破止损 C2',
+    shortLabel: 'M4 突破止损 C2',
+    category: 'M4 变体 · 突破止损',
+    summary:
+      'M4 的子策略变体，基础策略与 M4 完全一致：EMA20/60 决定开首单方向（EMA20 ≥ EMA60 做多、否则做空），多头相对均价每跌 1% / 空头每涨 1% 按 2 倍名义加仓，最多 5 层，均价 ±0.8% 固定止盈，不设硬止损。唯一新增规则是双向放量突破止损：当根 15m 收盘确认 C2 主组合突破时，向上突破（收阳 + 突破前 20/50 根高点 + 量比 ≥4× + KDJ K<80 + ATR% 扩张）只对持空仓（方向相反）在当根收盘立即按收盘价平空止损；向下突破（收阴 + 跌破前 20/50 根低点 + 量比 ≥4× + KDJ K>20 + ATR% 扩张）只对持多仓（方向相反）在当根收盘立即按收盘价平多止损；持同向仓（多遇向上 / 空遇向下）不做任何操作、继续按 M4 执行。平仓后不再强制同价反手，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断是否开仓及方向（EMA 仍偏空时可能再次开空、仍偏多时可能再次开多）。用来对比「双向突破止损、后续仍按趋势过滤入场」能否减少单边上涨逼空与单边下跌套牢的损失。',
+    config: { ...M4_BASE_CONFIG, id: 'M6', breakoutReversal: true },
+    breakoutMode: 'C2',
+    rules: [
+      '基础策略 = M4：空仓时按当根已收盘 15m 的 EMA20 / EMA60 决定首单方向（EMA20 ≥ EMA60 做多、EMA20 < EMA60 做空）',
+      '基础策略 = M4：多头相对持仓均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层',
+      '每层名义与 M4 相同（首单 3,225.81 起，满层 100,000 USDT，10x 逐仓保证金合计 10,000 USDT）',
+      '基础策略 = M4：多头均价 + 0.8%、空头均价 − 0.8% 整轮止盈；不设硬止损，靠逐仓强平兜底',
+      '向上突破信号（当根已收盘 15m 全部满足）：收阳 + 收盘突破前 20 根最高价且站上前 50 根高点 + 量比（当根量 ÷ 前 20 根均量）≥ 4× + KDJ(9,3,3) K < 80 + ATR% 高于近 20 根 ATR% 均值，视为向上放量突破',
+      '向下突破信号（当根已收盘 15m 全部满足）：收阴 + 收盘跌破前 20 根最低价且跌破前 50 根低点 + 量比 ≥ 4× + KDJ(9,3,3) K > 20 + ATR% 高于近 20 根 ATR% 均值，视为向下放量突破',
+      '突破止损方向判断：向上突破（做多方向）时，持多仓 = 同方向，不平仓、不操作；持空仓 = 方向相反，在突破确认的当根 15m 收盘立即按收盘价平掉当前空头轮止损（只收平仓手续费）。向下突破（做空方向）时，持空仓 = 同方向，不平仓、不操作；持多仓 = 方向相反，在当根 15m 收盘立即按收盘价平掉当前多头轮止损（只收平仓手续费）',
+      '后续开仓严格按 M4：突破止损平仓后不在同一收盘价强制开仓，等到下一根 15m 收盘仍按 M4 的 EMA20/60 趋势过滤重新判断方向与开仓（EMA20 ≥ EMA60 才开多，EMA20 < EMA60 才开空），入场时机、1% 间距、2x、最多 5 层与固定止盈全部沿用 M4 规则',
+      '空仓时出现突破不额外开仓；若突破当根已先触发止盈 / 强平，则按原有离场结束，不再触发突破止损',
+    ],
+    riskNotes: [
+      '向上、向下两边都只截断方向相反持仓：持空遇向下突破、持多遇向上突破都属于同向，不动作、继续按 M4 执行',
+      '突破止损是提前离场而非反手获利：亏损轮会被立即截断，但平仓后不强制反手，下一轮仍由 EMA20/60 决定方向；震荡市假突破会带来来回止损的换手磨损',
+      '与 M4 对照：M4 一轮中途不因任何信号改变方向；M6 基础规则与 M4 完全一致，只在方向相反的放量向上 / 向下突破时提前止损，止损后的下一轮开仓仍严格按 M4 的 EMA20/60 趋势过滤执行',
+    ],
+  },
+  {
+    id: 'M7',
+    label: 'M7 · M4 突破止损 C6',
+    shortLabel: 'M4 突破止损 C6',
+    category: 'M4 变体 · 突破止损',
+    summary:
+      'M4 的子策略变体，基础策略与 M4 完全相同，结构与 M6 一致，只把突破信号换成 C6 强档口径（量比 ≥6×，去掉 ATR% 条件；历史向上口径命中率 56.8%、样本 n=111，+8 根胜率 63.1%，但 2026 年衰减到 51.7%）。同样识别双向放量突破：向上突破（收阳 + 突破前 20/50 根高点 + 量比 ≥6× + KDJ K<80）只对持空仓在当根 15m 收盘平空止损；向下突破（收阴 + 跌破前 20/50 根低点 + 量比 ≥6× + KDJ K>20）只对持多仓在当根 15m 收盘平多止损；持同向仓不做任何操作、继续按 M4 执行。平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。信号比 C2 更挑剔、触发更少但保护更稀疏。',
+    config: { ...M4_BASE_CONFIG, id: 'M7', breakoutReversal: true },
+    breakoutMode: 'C6',
+    rules: [
+      '基础策略 = M4：空仓时按当根已收盘 15m 的 EMA20 / EMA60 决定首单方向（EMA20 ≥ EMA60 做多、EMA20 < EMA60 做空）',
+      '基础策略 = M4：多头相对持仓均价每下跌 1%、空头相对均价每上涨 1%，按 2 倍名义加仓，最多 5 层',
+      '每层名义与 M4 相同（首单 3,225.81 起，满层 100,000 USDT，10x 逐仓保证金合计 10,000 USDT）',
+      '基础策略 = M4：多头均价 + 0.8%、空头均价 − 0.8% 整轮止盈；不设硬止损，靠逐仓强平兜底',
+      '向上突破信号（当根已收盘 15m 全部满足）：收阳 + 收盘突破前 20 根最高价且站上前 50 根高点 + 量比（当根量 ÷ 前 20 根均量）≥ 6× + KDJ(9,3,3) K < 80，视为向上放量突破（C6 强档，无 ATR% 条件）',
+      '向下突破信号（当根已收盘 15m 全部满足）：收阴 + 收盘跌破前 20 根最低价且跌破前 50 根低点 + 量比 ≥ 6× + KDJ(9,3,3) K > 20，视为向下放量突破（C6 强档，无 ATR% 条件）',
+      '突破止损方向判断：向上突破（做多方向）时，持多仓 = 同方向，不平仓、不操作；持空仓 = 方向相反，在突破确认的当根 15m 收盘立即按收盘价平掉当前空头轮止损（只收平仓手续费）。向下突破（做空方向）时，持空仓 = 同方向，不平仓、不操作；持多仓 = 方向相反，在当根 15m 收盘立即按收盘价平掉当前多头轮止损（只收平仓手续费）',
+      '后续开仓严格按 M4：突破止损平仓后不在同一收盘价强制开仓，等到下一根 15m 收盘仍按 M4 的 EMA20/60 趋势过滤重新判断方向与开仓（EMA20 ≥ EMA60 才开多，EMA20 < EMA60 才开空），入场时机、1% 间距、2x、最多 5 层与固定止盈全部沿用 M4 规则',
+      '空仓时出现突破不额外开仓；若突破当根已先触发止盈 / 强平，则按原有离场结束，不再触发突破止损',
+    ],
+    riskNotes: [
+      '量比 ≥6× 的信号约只有 C2 的一半（历史向上口径全样本 790 次突破中仅 23% 当根满足），突破止损次数更少，对逆势持仓的保护更稀疏',
+      '强档组合的跨年稳定性弱于 C2：2025 年向上口径命中 62.7%、2026 年回落到 51.7%，不能假设历史强档在未来同样强',
+      '与 M6 相同：基础策略与 M4 一致，只在方向相反的放量向上 / 向下突破时提前止损，止损后的下一轮开仓严格按 EMA20/60 重判方向',
+    ],
+  },
 ];
+
+export interface MartingaleBreakoutStatsView {
+  mode: MartingaleBreakoutMode;
+  /** 回测区间内突破信号 K 线数（向上 + 向下） */
+  signals: number;
+  /** 其中放量向上突破 K 线数 */
+  upSignals: number;
+  /** 其中放量向下突破 K 线数 */
+  downSignals: number;
+  /** 突破止损次数（空遇向上 / 多遇向下突破平仓止损的轮数） */
+  reversals: number;
+  /** 突破止损轮中盈利轮数 */
+  reversalWins: number;
+  /** 突破止损轮合计盈亏（USDT，含手续费与资金费） */
+  reversalPnl: number;
+  /** 突破止损轮平均盈亏（USDT） */
+  reversalAvgPnl: number;
+}
 
 export interface MartingaleSchemeView {
   id: string;
@@ -294,10 +364,13 @@ export interface MartingaleSchemeView {
     stopLossPct: number | null;
     trendFilter: boolean;
     reversalOnTrend: boolean;
+    breakoutReversal: boolean;
+    breakoutMode: MartingaleBreakoutMode | null;
     pyramiding: boolean;
     feeRate: number;
     maintenanceMarginRate: number;
   };
+  breakout: MartingaleBreakoutStatsView | null;
   result: MartingaleResult;
 }
 
@@ -355,10 +428,10 @@ export interface MartingaleResponse {
 }
 
 const RESEARCH_SUMMARY =
-  '经典合约马丁格尔的核心是「逆势加仓、摊低均价、等反弹一次性止盈」，市面上常见的增强主要围绕四个维度：加仓倍数（经典 2x 与更温和的 1.3–1.5x 软马丁）、加仓间距（固定百分比或按 ATR 波动率动态调整）、离场方式（固定止盈比例、移动止盈、硬止损或完全靠强平）、以及方向过滤（顺势 EMA/趋势过滤、震荡指标过滤）与反马丁（盈利后顺势加仓的金字塔）。这里挑选 5 套有代表性的方案：M1 经典 2x、M2 软马丁 1.5x、M3 ATR 动态间距、M4 趋势过滤、M5 反马丁盈利加仓，并追加 M4 的子策略变体 M4R（EMA20/60 交叉立即平仓反手），共 6 套统一在本金 100,000 USDT、10x 逐仓、每轮保证金预算 10,000 USDT、双边 taker 0.05%、逐期计资金费的同一口径下，用 2025-01-01 起的全部 15m 数据回测对比。图表上 hover 到开仓点展示的 8 层 0.5% 阶梯仅为图示示意，不改变算法按各方案自身间距 / 层数回测的口径。';
+  '经典合约马丁格尔的核心是「逆势加仓、摊低均价、等反弹一次性止盈」，市面上常见的增强主要围绕四个维度：加仓倍数（经典 2x 与更温和的 1.3–1.5x 软马丁）、加仓间距（固定百分比或按 ATR 波动率动态调整）、离场方式（固定止盈比例、移动止盈、硬止损或完全靠强平）、以及方向过滤（顺势 EMA/趋势过滤、震荡指标过滤）与反马丁（盈利后顺势加仓的金字塔）。这里挑选 5 套有代表性的方案：M1 经典 2x、M2 软马丁 1.5x、M3 ATR 动态间距、M4 趋势过滤、M5 反马丁盈利加仓，并追加三个子策略变体：M4R（EMA20/60 交叉立即平仓反手）、M6（C2 主组合双向放量突破共振：向上/向下突破唐奇安 20/50 + 量比 ≥4× + KDJ 过滤 + ATR% 扩张，方向相反时收盘止损，下一轮按 M4 重判方向）、M7（C6 强档：量比 ≥6× + KDJ 过滤 + 突破唐奇安 20/50，无 ATR% 条件），共 8 套统一在本金 100,000 USDT、10x 逐仓、每轮保证金预算 10,000 USDT、双边 taker 0.05%、逐期计资金费的同一口径下，用 2025-01-01 起的全部 15m 数据回测对比。图表上 hover 到开仓点展示的 8 层 0.5% 阶梯仅为图示示意，不改变算法按各方案自身间距 / 层数回测的口径。';
 
 const OVERFIT_NOTE =
-  '参数是按常见马丁机器人配置取的整数值（1% / 2% 间距、2x / 1.5x 倍数、5 / 4 层、0.8% / 3% 止盈），没有在这段历史上做网格搜索；即便如此，在同一段 2025-01-01 之后的历史上横向比较仍属于样本内对比，存在路径依赖与过拟合风险：2025-01 至 2026-12 的 BTC 走势（约 9.5 万 → 最高 12.6 万 → 最低 4.07 万 → 4.5 万）包含长时间下跌段，趋势过滤与反马丁的表现高度依赖这段行情，不能外推到其他市况。';
+  '参数是按常见马丁机器人配置取的整数值（1% / 2% 间距、2x / 1.5x 倍数、默认 5 / 4 层且页面可统一选 5 / 8 / 10 层、0.8% / 3% 止盈），没有在这段历史上做网格搜索；M6 / M7 的突破阈值（量比 4× / 6×、KDJ 80 / 20、ATR% 均线）来自 2025-01 起放量向上突破复盘的样本内回测（docs/breakout-review-2026-12-23.md，其统计口径是突破后 8 根 15m 的最大涨幅，与本页马丁的持仓路径并不等价），向下突破按同一套条件镜像（收阴、跌破前 20/50 根低点、KDJ K>20），未单独做向下突破的历史样本复盘；即便如此，在同一段 2025-01-01 之后的历史上横向比较仍属于样本内对比，存在路径依赖与过拟合风险：2025-01 至 2026-12 的 BTC 走势（约 9.5 万 → 最高 12.6 万 → 最低 4.07 万 → 4.5 万）包含长时间下跌段，趋势过滤、止损 / 反手与反马丁的表现高度依赖这段行情，不能外推到其他市况。';
 
 @Injectable()
 export class MartingaleService {
@@ -468,6 +541,9 @@ export class MartingaleService {
     const emaSlow = ema(closes, EMA_SLOW);
     const adxSeries = adx(candles, ATR_PERIOD);
     const regimes = buildRegimes(candles, adxSeries, atrSeries);
+    const kdjK = kdj(candles).k;
+    const breakoutsC2 = buildBreakoutFlags(candles, kdjK, atrSeries, 'C2');
+    const breakoutsC6 = buildBreakoutFlags(candles, kdjK, atrSeries, 'C6');
     const funding = fundingHistory?.points ?? [];
     const isCross = marginMode === 'cross';
     const marginLabel = isCross ? '全仓' : '逐仓';
@@ -494,6 +570,11 @@ export class MartingaleService {
         maxLayers: layers,
         takeProfitPct,
       };
+      const breakoutFlags = spec.breakoutMode
+        ? spec.breakoutMode === 'C2'
+          ? breakoutsC2
+          : breakoutsC6
+        : null;
       const result = runMartingale({
         idPrefix: `mg-${spec.id}`,
         candles,
@@ -502,16 +583,51 @@ export class MartingaleService {
         ema20: emaFast,
         ema60: emaSlow,
         regimes,
+        breakouts: breakoutFlags ?? undefined,
         config,
         warmupBars: WARMUP_BARS,
         label: spec.label,
       });
+      const reversalTrades = result.trades.filter(
+        (trade) => trade.reason === 'reverse',
+      );
+      const breakout: MartingaleBreakoutStatsView | null = spec.breakoutMode
+        ? {
+            mode: spec.breakoutMode,
+            signals: breakoutFlags
+              ? breakoutFlags.up.filter(Boolean).length +
+                breakoutFlags.down.filter(Boolean).length
+              : 0,
+            upSignals: breakoutFlags
+              ? breakoutFlags.up.filter(Boolean).length
+              : 0,
+            downSignals: breakoutFlags
+              ? breakoutFlags.down.filter(Boolean).length
+              : 0,
+            reversals: reversalTrades.length,
+            reversalWins: reversalTrades.filter((trade) => trade.pnl > 0)
+              .length,
+            reversalPnl: Number(
+              reversalTrades
+                .reduce((sum, trade) => sum + trade.pnl, 0)
+                .toFixed(2),
+            ),
+            reversalAvgPnl: reversalTrades.length
+              ? Number(
+                  (
+                    reversalTrades.reduce((sum, trade) => sum + trade.pnl, 0) /
+                    reversalTrades.length
+                  ).toFixed(2),
+                )
+              : 0,
+          }
+        : null;
       const spacing = spec.config.spacing;
       const layerRule = adaptMarginText(
         layerRuleText(spec.config, layers, marginMode),
       );
       const rules = spec.rules.map((rule) =>
-        /每轮名义|每层名义/.test(rule)
+        /^(每轮名义|每层名义)/.test(rule)
           ? layerRule
           : adaptText(rule, spec.config.takeProfitPct),
       );
@@ -542,10 +658,13 @@ export class MartingaleService {
           stopLossPct: spec.config.stopLossPct ?? null,
           trendFilter: Boolean(spec.config.trendFilter),
           reversalOnTrend: Boolean(spec.config.reversalOnTrend),
+          breakoutReversal: Boolean(spec.config.breakoutReversal),
+          breakoutMode: spec.breakoutMode ?? null,
           pyramiding: Boolean(spec.config.pyramiding),
           feeRate: spec.config.feeRate,
           maintenanceMarginRate: spec.config.maintenanceMarginRate,
         },
+        breakout,
         result,
       };
     });
@@ -586,6 +705,7 @@ export class MartingaleService {
           'ATR 动态间距：用波动率调节加仓触发距离，震荡收窄时加仓更快、趋势放大时更慢',
           '趋势过滤马丁：用 EMA / 趋势指标限制方向，只顺势做多或做空，减少逆势接飞刀',
           '趋势反转反手马丁（M4R 变体）：EMA20/60 金叉 / 死叉时当根收盘立即平掉当前轮并反向开新一轮，用更高换手换取更快转向',
+          '突破止损马丁（M6 / M7，M4 子变体）：基础策略与 M4 完全一致，只叠加双向放量突破共振；向上突破时持空反向才收盘止损（持多同向不操作），向下突破时持多反向才收盘止损（持空同向不操作），平仓后下一轮开仓严格按 M4 的 EMA20/60 重新判断（M6 为 C2 主组合、M7 为 C6 强档）',
           '反马丁（盈利加仓 / 金字塔）：只在盈利方向加仓，不摊平亏损，风险从爆仓转为高频止损',
           '有限层数（3–5 层）+ 保证金预算：市面上机器人常用的风控参数，避免无限加仓拖垮账户',
           '展示口径：图表 hover 到开仓点时的 8 层 0.5% 线性阶梯仅用于可视化示意，算法回测仍按各方案自身间距 / 层数执行',
@@ -594,8 +714,9 @@ export class MartingaleService {
       riskModel: {
         title: '风险建模口径（务必先看）',
         assumptions: [
-          `算法加仓口径：M1 / M2 / M4 / M4R 为相对当前持仓均价固定 1% 间距、2x / 1.5x / 2x / 2x 倍数；M3 为 1×ATR(14) 动态间距、2x 倍数；M5 为盈利方向 2% 间距、1.5x 顺势加仓。当前所选最大层数为 ${layers} 层、固定止盈档位为 ${tpLabel}（所有方案统一按该层数与止盈档位回测；多头为均价 +${tpLabel}、空头为均价 −${tpLabel}）；每层名义按几何级数分配，满层名义合计不超过 100,000 USDT`,
-          '趋势反转反手（仅 M4R）：持仓期间 EMA20 与 EMA60 相对上一根出现金叉 / 死叉时，在当根 15m 收盘确认后立即以收盘价平掉当前轮，并按新方向在同一收盘价开新一轮；平仓与开仓分别收手续费，反手后的新轮按亏损轮之后的较低 / 较高权益继续分配相同名义（固定名义、不按权益缩放）。若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不反手；交叉确认依赖 15m 收盘，无法避免盘中已发生的急跌 / 急涨与跳空强平',
+          `算法加仓口径：M1 / M2 / M4 / M4R / M6 / M7 为相对当前持仓均价固定 1% 间距、2x / 1.5x / 2x / 2x / 2x / 2x 倍数；M3 为 1×ATR(14) 动态间距、2x 倍数；M5 为盈利方向 2% 间距、1.5x 顺势加仓。当前所选最大层数为 ${layers} 层、固定止盈档位为 ${tpLabel}（所有方案统一按该层数与止盈档位回测；多头为均价 +${tpLabel}、空头为均价 −${tpLabel}）；每层名义按几何级数分配，满层名义合计不超过 100,000 USDT`,
+          '趋势反转反手（M4R）：持仓期间 EMA20 与 EMA60 相对上一根出现金叉 / 死叉时，在当根 15m 收盘确认后立即以收盘价平掉当前轮，并按新方向在同一收盘价开新一轮；平仓与开仓分别收手续费，反手后的新轮按亏损轮之后的较低 / 较高权益继续分配相同名义（固定名义、不按权益缩放）。若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不反手；交叉确认依赖 15m 收盘，无法避免盘中已发生的急跌 / 急涨与跳空强平',
+          '突破止损（M6 / M7）：当根已收盘 15m 满足放量突破共振时触发——向上突破为收阳 + 收盘突破前 20 根最高价且站上前 50 根高点 + 量比（当根量 ÷ 前 20 根均量）达标 + KDJ(9,3,3) K<80（M6 为 C2 口径 ≥4× 且 ATR% 高于近 20 根 ATR% 均值；M7 为 C6 强档口径 ≥6×），此时仅持空仓（与向上突破方向相反）在当根收盘立即按收盘价平仓止损，持多仓同向不操作；向下突破为收阴 + 收盘跌破前 20 根最低价且跌破前 50 根低点 + 量比达标 + KDJ K>20（M6 同样要求 ATR% 高于近 20 根 ATR% 均值），此时仅持多仓（与向下突破方向相反）在当根收盘立即按收盘价平仓止损，持空仓同向不操作。平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 EMA20/60 趋势过滤重新判断是否开仓及方向（EMA 未转向时可能继续原方向开仓）；空仓时出现突破不额外开仓。当根已先触发止盈 / 强平时不触发；阈值来自 2025-01-01 以来 790 次向上放量突破复盘（命中率：C2 54.5% / n=165，C6 56.8% / n=111），向下突破按同一套条件镜像、未单独做历史样本复盘',
           isCross
             ? `保证金：全仓模式，账户固定本金 ${MARTINGALE_START_BALANCE.toLocaleString(
                 'en-US',
@@ -625,7 +746,7 @@ export class MartingaleService {
             : '爆仓损失：价格触及强平价按强平价平掉整轮（若 K 线开盘已跳空越过强平价，按开盘价成交），本轮已投入保证金基本归零；手续费与资金费照计，因此爆仓轮亏损可能略高于保证金预算',
           'K 线内顺序：每根 15m 先沿不利方向按价格先后依次处理「加仓 → 强平」，再检查有利方向的止盈 / 止损；同一根同时出现多种触发时按不利方向优先，避免用未来高低点美化结果',
           '成交与滑点：按触发价成交（加仓 / 止盈跳空按开盘价），未模拟滑点、盘口深度、插针、交易所维持保证金阶梯、强平手续费、ADL 自动减仓与保险基金；真实强平可能更早、成交价更差',
-          '指标与未来数据：ATR(14) 取上一根已收盘 15m，趋势过滤 EMA20/60 只在开仓那根收盘判定；前 60 根 15m 仅预热不开仓',
+          '指标与未来数据：ATR(14) 取上一根已收盘 15m；M4 的 EMA20/60 趋势过滤只在开首单那根收盘判定，M4R 的 EMA 交叉反手与 M6 / M7 的突破止损在持仓期间按每根已收盘 15m 收盘判定；M6 / M7 突破信号的量比、KDJ(9,3,3)、唐奇安 20/50（向上用前 20/50 根高点、向下用前 20/50 根低点）与 ATR% 全部用当根及之前已收盘 15m 数据在收盘时点判定，且只在方向相反时触发止损（向上突破只平空仓、向下突破只平多仓），持同向仓不操作；止损平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向，不强制同价开仓；前 60 根 15m 仅预热不开仓',
           '展示与算法分离：图表上 hover 开仓点绘制的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层网格）仅为展示层示意，不参与也不代表各方案的实际加仓点位与层数',
           `手续费：taker ${(FEE_RATE * 100).toFixed(
             2,

@@ -15,6 +15,7 @@ import {
   TriangleAlert,
   Trophy,
 } from 'lucide-react';
+import { StickyTable } from '@/components/StickyTable';
 import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import {
@@ -29,6 +30,7 @@ import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import {
+  ANNUALIZED_RETURN_TIP,
   ExitModeControl,
   PAYOFF_RATIO_TIP,
   REGIME_LABEL,
@@ -37,7 +39,13 @@ import {
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
+  computeAnnualizedReturnPct,
+  computeYearlyPnl,
   dayOf,
+  formatAnnualizedReturn,
+  formatYearPnl,
+  yearPnlMethodText,
+  yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
 import type { ExitMode, SimResult } from '@/types/backtest';
@@ -148,12 +156,14 @@ function StatsTable({
   columns: { key: string; title: string; note?: string }[];
 }) {
   return (
-    <table className="trades-table">
-      <thead>
+    <StickyTable
+      className="sentiment-variant-table"
+      colWidths={[150, ...columns.map(() => 400)]}
+      head={
         <tr>
           <th>指标</th>
           {columns.map((column) => (
-            <th key={column.key}>
+            <th key={column.key} className="num-head">
               {column.title}
               {column.note ? (
                 <>
@@ -164,35 +174,34 @@ function StatsTable({
             </th>
           ))}
         </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.label}>
-            <th scope="row">
-              {row.tip ? (
-                <span className="th-tip-label">
-                  {row.label}
-                  <Tooltip title={row.label} content={row.tip} focusable>
-                    <Info
-                      className="ui-icon th-tip-icon"
-                      size={11}
-                      aria-label={`${row.label}说明`}
-                    />
-                  </Tooltip>
-                </span>
-              ) : (
-                row.label
-              )}
-            </th>
-            {row.values.map((item) => (
-              <td key={item.key} className={item.tone ?? ''}>
-                {item.value}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      }
+    >
+      {rows.map((row) => (
+        <tr key={row.label}>
+          <th scope="row">
+            {row.tip ? (
+              <span className="th-tip-label">
+                {row.label}
+                <Tooltip title={row.label} content={row.tip} focusable>
+                  <Info
+                    className="ui-icon th-tip-icon"
+                    size={11}
+                    aria-label={`${row.label}说明`}
+                  />
+                </Tooltip>
+              </span>
+            ) : (
+              row.label
+            )}
+          </th>
+          {row.values.map((item) => (
+            <td key={item.key} className={`num-cell ${item.tone ?? ''}`}>
+              {item.value}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </StickyTable>
   );
 }
 
@@ -232,6 +241,26 @@ function VariantCompare({
         value: fixed(variant.modes[mode].stats.profitFactor, 2),
       })),
     },
+    ...([2025, 2026] as const).map((year) => ({
+      label: `${year} 年盈亏`,
+      tip: yearPnlMethodText(year),
+      values: variants.map((variant) => {
+        const item = computeYearlyPnl(
+          variant.modes[mode],
+          from,
+          to,
+        ).find((entry) => entry.year === year);
+        const pnl = item?.pnl ?? null;
+        return {
+          key: variant.key,
+          value: item ? formatYearPnl(item) : '--',
+          tone:
+            pnl === null
+              ? undefined
+              : ((pnl >= 0 ? 'up' : 'down') as 'up' | 'down'),
+        };
+      }),
+    })),
     {
       label: '累计盈亏',
       values: variants.map((variant) => ({
@@ -239,6 +268,23 @@ function VariantCompare({
         value: fixedSigned(variant.modes[mode].stats.netPnl, 2),
         tone: (variant.modes[mode].stats.netPnl >= 0 ? 'up' : 'down') as 'up' | 'down',
       })),
+    },
+    {
+      label: '平均年化收益率',
+      tip: ANNUALIZED_RETURN_TIP,
+      values: variants.map((variant) => {
+        const pct = computeAnnualizedReturnPct(
+          computeYearlyPnl(variant.modes[mode], from, to),
+        );
+        return {
+          key: variant.key,
+          value: formatAnnualizedReturn(pct),
+          tone:
+            pct === null
+              ? undefined
+              : ((pct >= 0 ? 'up' : 'down') as 'up' | 'down'),
+        };
+      }),
     },
     {
       label: '每笔期望',
@@ -270,14 +316,6 @@ function VariantCompare({
         value: variant.modes[mode].funding?.applied
           ? fixedSigned(variant.modes[mode].funding.totalCost, 2)
           : '—',
-      })),
-    },
-    {
-      label: '期末盈亏净值',
-      values: variants.map((variant) => ({
-        key: variant.key,
-        value: fixed(variant.modes[mode].balance, 2),
-        tone: (variant.modes[mode].balance >= 100_000 ? 'up' : 'down') as 'up' | 'down',
       })),
     },
     {
@@ -359,12 +397,14 @@ function ComboPanel({
           候选规则对比 · 共 {combo.candidates.length} 种（当前口径：
           {mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}，点击行查看该候选的全周期成绩）
         </h3>
-        <table className="trades-table">
-          <thead>
+        <StickyTable
+          className="sentiment-combo-table"
+          colWidths={[160, 56, 68, 78, 110, 110, 94, 118, 72, 86, 348]}
+          head={
             <tr>
               <th>规则</th>
-              <th>笔数</th>
-              <th>
+              <th className="num-head">笔数</th>
+              <th className="num-head">
                 <span className="th-tip-label">
                   胜率
                   <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
@@ -372,7 +412,7 @@ function ComboPanel({
                   </Tooltip>
                 </span>
               </th>
-              <th>
+              <th className="num-head">
                 <span className="th-tip-label">
                   盈亏比
                   <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
@@ -384,60 +424,118 @@ function ComboPanel({
                   </Tooltip>
                 </span>
               </th>
-              <th>盈亏</th>
-              <th>盈亏净值</th>
-              <th>资金费</th>
-              <th>最大回撤</th>
+              <th className="num-head">
+                <span className="th-tip-label">
+                  2025 年盈亏
+                  <Tooltip {...yearPnlMethodTipProps(2025)} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="2025 年盈亏说明"
+                    />
+                  </Tooltip>
+                </span>
+              </th>
+              <th className="num-head">
+                <span className="th-tip-label">
+                  2026 年盈亏
+                  <Tooltip {...yearPnlMethodTipProps(2026)} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="2026 年盈亏说明"
+                    />
+                  </Tooltip>
+                </span>
+              </th>
+              <th className="num-head">盈亏</th>
+              <th className="num-head">
+                <span className="th-tip-label">
+                  平均年化收益率
+                  <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+                    <Info
+                      className="ui-icon th-tip-icon"
+                      size={11}
+                      aria-label="平均年化收益率说明"
+                    />
+                  </Tooltip>
+                </span>
+              </th>
+              <th className="num-head">资金费</th>
+              <th className="num-head">最大回撤</th>
               <th>备注</th>
             </tr>
-          </thead>
-          <tbody>
-            {combo.candidates.map((candidate) => {
-              const result = candidate.modes[mode];
-              const flag =
-                result.stats.count < combo.params.minTrades
-                  ? `样本不足 ${combo.params.minTrades} 笔，不参与排名`
-                  : result.stats.netPnl <= 0
-                    ? '全周期亏损'
-                    : '';
-              return (
-                <tr
-                  key={candidate.id}
-                  className={`combo-row ${selected?.id === candidate.id ? 'selected' : ''}`}
-                  onClick={() => onSelect(candidate.id)}
-                >
-                  <td>{candidate.label}</td>
-                  <td>{result.stats.count}</td>
-                  <td>{fixed(result.stats.winRate, 1)}%</td>
-                  <td>{fixed(result.stats.profitFactor, 2)}</td>
-                  <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
-                    {fixedSigned(result.stats.netPnl, 2)}
-                  </td>
-                  <td className={result.balance >= 100_000 ? 'up' : 'down'}>
-                    {fixed(result.balance, 2)}
-                  </td>
+          }
+        >
+          {combo.candidates.map((candidate) => {
+            const result = candidate.modes[mode];
+            const yearlyPnl = computeYearlyPnl(result, from, to);
+            const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+            const flag =
+              result.stats.count < combo.params.minTrades
+                ? `样本不足 ${combo.params.minTrades} 笔，不参与排名`
+                : result.stats.netPnl <= 0
+                  ? '全周期亏损'
+                  : '';
+            return (
+              <tr
+                key={candidate.id}
+                className={`combo-row ${selected?.id === candidate.id ? 'selected' : ''}`}
+                onClick={() => onSelect(candidate.id)}
+              >
+                <td>{candidate.label}</td>
+                <td className="num-cell">{result.stats.count}</td>
+                <td className="num-cell">{fixed(result.stats.winRate, 1)}%</td>
+                <td className="num-cell">{fixed(result.stats.profitFactor, 2)}</td>
+                {yearlyPnl.map((item) => (
                   <td
-                    className={
-                      result.funding?.applied
-                        ? result.funding.totalCost > 0
-                          ? 'down'
-                          : result.funding.totalCost < 0
-                            ? 'up'
-                            : ''
-                        : ''
-                    }
+                    key={item.year}
+                    className={`num-cell ${
+                      item.pnl === null
+                        ? ''
+                        : item.pnl >= 0
+                          ? 'up'
+                          : 'down'
+                    }`}
                   >
-                    {result.funding?.applied
-                      ? fixedSigned(result.funding.totalCost, 2)
-                      : '—'}
+                    {formatYearPnl(item)}
                   </td>
-                  <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
-                  <td className={flag ? 'down' : ''}>{flag || '—'}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                ))}
+                <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
+                  {fixedSigned(result.stats.netPnl, 2)}
+                </td>
+                <td
+                  className={`num-cell ${
+                    annualizedPct === null
+                      ? ''
+                      : annualizedPct >= 0
+                        ? 'up'
+                        : 'down'
+                  }`}
+                >
+                  {formatAnnualizedReturn(annualizedPct)}
+                </td>
+                <td
+                  className={`num-cell ${
+                    result.funding?.applied
+                      ? result.funding.totalCost > 0
+                        ? 'down'
+                        : result.funding.totalCost < 0
+                          ? 'up'
+                          : ''
+                      : ''
+                  }`}
+                >
+                  {result.funding?.applied
+                    ? fixedSigned(result.funding.totalCost, 2)
+                    : '—'}
+                </td>
+                <td className="num-cell">{fixed(result.stats.maxDrawdown, 2)}%</td>
+                <td className={flag ? 'down' : ''}>{flag || '—'}</td>
+              </tr>
+            );
+          })}
+        </StickyTable>
       </section>
 
       {selected ? (
@@ -475,7 +573,7 @@ export function SentimentView({
   const [comboId, setComboId] = useState<string | null>(null);
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const isCombo = strategy === 'COMBO';
   const analysis = levels.data?.analysis ?? null;
@@ -541,7 +639,7 @@ export function SentimentView({
 
   return (
     <div className="strategy-page">
-      <header className="strategy-head">
+      <header className={`strategy-head${detailsOpen ? '' : ' stuck'}`}>
         <div className="strategy-title">
           <h2>
             <Gauge className="ui-icon" size={16} />

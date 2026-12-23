@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   TriangleAlert,
 } from 'lucide-react';
+import { StickyTable } from '@/components/StickyTable';
 import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import {
@@ -24,14 +25,20 @@ import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
-import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
+import { VIEW_GROUPS, VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techUsage } from '@/features/signals/techInfo';
 import {
+  ANNUALIZED_RETURN_TIP,
   SIDE_LABEL,
   StatsCards,
   StatusPanel,
   TradeSectionTitle,
+  computeAnnualizedReturnPct,
+  computeYearlyPnl,
   dayOf,
+  formatAnnualizedReturn,
+  formatYearPnl,
+  yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
 import type {
@@ -42,58 +49,14 @@ import type {
   MartingaleSchemeId,
 } from '@/types/custom';
 import type { MartingaleTakeProfitTier } from '@/api/custom';
+import { usePreferences } from '@/stores/preferences';
 import { useMartingale } from './hooks/useMartingale';
 import { MartingaleTradeTable } from './MartingaleTradeTable';
+import type { StrategyDescriptionSection } from './StrategyDescriptionDialog';
 
 const TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const EMPTY_SCHEMES: MartingaleScheme[] = [];
 const LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
-const TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
-const MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
-const LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
-
-function saveStored(key: string, value: string | number): void {
-  try {
-    window.localStorage.setItem(key, String(value));
-  } catch {
-    // 隐私模式或禁用 localStorage 时忽略
-  }
-}
-
-function readStoredTakeProfit(): MartingaleTakeProfitTier {
-  try {
-    const raw = window.localStorage.getItem(TP_STORAGE_KEY);
-    const value = Number(raw);
-    if ((TP_OPTIONS as number[]).includes(value)) {
-      return value as MartingaleTakeProfitTier;
-    }
-  } catch {
-    // 隐私模式或禁用 localStorage 时退回默认档位
-  }
-  return 0.8;
-}
-
-function readStoredMarginMode(): MartingaleMarginMode {
-  try {
-    const raw = window.localStorage.getItem(MARGIN_STORAGE_KEY);
-    if (raw === 'isolated' || raw === 'cross') return raw;
-  } catch {
-    // 隐私模式或禁用 localStorage 时退回默认模式
-  }
-  return 'isolated';
-}
-
-function readStoredLayers(): 5 | 8 | 10 {
-  try {
-    const raw = window.localStorage.getItem(LAYERS_STORAGE_KEY);
-    const value = Number(raw);
-    if ((LAYER_OPTIONS as number[]).includes(value)) {
-      return value as 5 | 8 | 10;
-    }
-  } catch {
-    // 隐私模式或禁用 localStorage 时退回默认层数
-  }
-  return 5;
-}
 
 interface Props {
   candles: Candle[];
@@ -105,6 +68,8 @@ interface Props {
   colorMode: ColorMode;
   schemeId: MartingaleSchemeId;
   onSchemeChange: (id: MartingaleSchemeId) => void;
+  /** 把策略详细介绍上报给外层导航，做成标题右侧的「策略说明」图标对话框 */
+  onDescriptionChange?: (sections: StrategyDescriptionSection[] | null) => void;
 }
 
 const MARKER_COLOR: Record<MartingaleSchemeId, string> = {
@@ -114,6 +79,8 @@ const MARKER_COLOR: Record<MartingaleSchemeId, string> = {
   M4: '#a06bff',
   M4R: '#5cc8ff',
   M5: '#ff6b9d',
+  M6: '#f43f5e',
+  M7: '#84cc16',
 };
 
 const WATERMARK = '合约马丁格尔';
@@ -214,28 +181,22 @@ export function MartingaleView({
   colorMode,
   schemeId,
   onSchemeChange,
+  onDescriptionChange,
 }: Props) {
-  const [marginMode, setMarginMode] =
-    useState<MartingaleMarginMode>(readStoredMarginMode);
-  const [layers, setLayers] = useState<5 | 8 | 10>(readStoredLayers);
-  const [takeProfitTier, setTakeProfitTier] =
-    useState<MartingaleTakeProfitTier>(readStoredTakeProfit);
+  const marginMode = usePreferences((state) => state.martingaleMarginMode);
+  const layers = usePreferences((state) => state.martingaleLayers);
+  const takeProfitTier = usePreferences((state) => state.martingaleTakeProfit);
+  const updateMarginMode = usePreferences(
+    (state) => state.setMartingaleMarginMode,
+  );
+  const updateLayers = usePreferences((state) => state.setMartingaleLayers);
+  const updateTakeProfitTier = usePreferences(
+    (state) => state.setMartingaleTakeProfit,
+  );
   const backtest = useMartingale(marginMode, layers, takeProfitTier);
-  const updateMarginMode = (next: MartingaleMarginMode) => {
-    setMarginMode(next);
-    saveStored(MARGIN_STORAGE_KEY, next);
-  };
-  const updateLayers = (next: 5 | 8 | 10) => {
-    setLayers(next);
-    saveStored(LAYERS_STORAGE_KEY, next);
-  };
-  const updateTakeProfitTier = (next: MartingaleTakeProfitTier) => {
-    setTakeProfitTier(next);
-    saveStored(TP_STORAGE_KEY, next);
-  };
   const data: MartingaleResponse | null = backtest.data ?? null;
   const days = data?.days ?? null;
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const isCross = marginMode === 'cross';
   const marginLabel = isCross ? '全仓' : '逐仓';
   const marginModeLabel = isCross ? '全仓模式' : '逐仓模式';
@@ -263,7 +224,58 @@ export function MartingaleView({
     };
   };
 
-  const schemes = data?.schemes ?? [];
+  const schemes = data?.schemes ?? EMPTY_SCHEMES;
+  const researchSummary = useMemo(
+    () =>
+      data?.research.summary ??
+      `合约马丁格尔 8 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x、M4 趋势过滤马丁 2x、M4R EMA 交叉反手马丁、M5 反马丁盈利金字塔、M6 M4 突破止损 C2、M7 M4 突破止损 C6，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
+    [data?.research.summary, data?.params.leverage, marginLabel],
+  );
+  const strategySections = useMemo<StrategyDescriptionSection[]>(
+    () => [
+      {
+        title: '研究口径与思路',
+        items: researchSummary
+          .split('。')
+          .map((sentence) => sentence.trim())
+          .filter(Boolean)
+          .map((sentence) => ({ text: `${sentence}。` })),
+      },
+      ...(schemes.length
+        ? [
+            {
+              title: '各方案简介',
+              items: schemes.map((scheme) => ({
+                label: `${scheme.label}（${scheme.category}）`,
+                text: scheme.summary,
+              })),
+            },
+          ]
+        : []),
+    ],
+    [researchSummary, schemes],
+  );
+
+  // 详细介绍不再占页面行，统一交给顶部导航里「八、合约马丁格尔」右侧的策略说明对话框
+  useEffect(() => {
+    onDescriptionChange?.(strategySections);
+    return () => onDescriptionChange?.(null);
+  }, [strategySections, onDescriptionChange]);
+  // 候选对比表严格按顶部 tab 导航的顺序与名称渲染，保证两处完全一致
+  const martingaleTabIds = useMemo(() => {
+    const group = VIEW_GROUPS.find((item) => item.id === 'martingale');
+    return group ? group.views : [];
+  }, []);
+  const orderedSchemes = useMemo(() => {
+    const indexOf = new Map(martingaleTabIds.map((id, index) => [id, index]));
+    return [...schemes].sort(
+      (a, b) =>
+        (indexOf.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (indexOf.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }, [schemes, martingaleTabIds]);
+  const tabLabelOf = (id: MartingaleSchemeId): string =>
+    VIEW_TABS.find((tab) => tab.id === id)?.label ?? id;
   const active =
     schemes.find((scheme) => scheme.id === schemeId) ?? schemes[0] ?? null;
   const activeId = active?.id ?? schemeId;
@@ -299,8 +311,21 @@ export function MartingaleView({
         trade?.firstEntryPrice ??
         (isOpen ? open?.firstEntryPrice : undefined);
       if (typeof firstEntryPrice !== 'number') return marker;
+      const reverseLabel = active?.params.breakoutReversal
+        ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+        : active?.params.reversalOnTrend
+          ? '趋势反转反手'
+          : undefined;
       return {
         ...marker,
+        reasonLabel:
+          marker.reason === 'reverse'
+            ? reverseLabel
+            : marker.reason === 'liquidation'
+              ? '爆仓强平'
+              : marker.reason === 'stop'
+                ? '硬止损'
+                : undefined,
         orderLadder: buildOrderLadder(
           firstEntryPrice,
           marker.side,
@@ -313,6 +338,31 @@ export function MartingaleView({
   const trades = activeResult ? activeResult.trades : [];
   const floating = activeResult?.floating ?? null;
   const stats = activeResult?.stats ?? null;
+  const reversalLabel = active?.params.breakoutReversal
+    ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+    : active?.params.reversalOnTrend
+      ? '趋势反转反手'
+      : null;
+  const exitStats = useMemo(() => {
+    const list = activeResult?.trades ?? [];
+    let tp = 0;
+    let stop = 0;
+    let liquidation = 0;
+    let reverse = 0;
+    let reversePnl = 0;
+    let reverseWins = 0;
+    for (const trade of list) {
+      if (trade.reason === 'tp') tp += 1;
+      else if (trade.reason === 'stop') stop += 1;
+      else if (trade.reason === 'liquidation') liquidation += 1;
+      else if (trade.reason === 'reverse') {
+        reverse += 1;
+        reversePnl += trade.pnl;
+        if (trade.pnl > 0) reverseWins += 1;
+      }
+    }
+    return { tp, stop, liquidation, reverse, reversePnl, reverseWins };
+  }, [activeResult]);
 
   const selectScheme = (scheme: MartingaleScheme) => {
     if (scheme.id !== activeId) onSchemeChange(scheme.id);
@@ -320,7 +370,7 @@ export function MartingaleView({
 
   return (
     <div className="strategy-page">
-      <header className="strategy-head">
+      <header className={`strategy-head${detailsOpen ? '' : ' stuck'}`}>
         <div className="strategy-title">
           <h2>
             <ShieldAlert className="ui-icon" size={16} />
@@ -416,9 +466,11 @@ export function MartingaleView({
             <span className="strategy-tag">
               <ArrowUpDown className="ui-icon" size={11} />
               {active?.params.trendFilter
-                ? active.params.reversalOnTrend
-                  ? '多空双向（EMA20/60 交叉反手）'
-                  : '多空双向（EMA20/60）'
+                ? active.params.breakoutReversal
+                  ? `多空双向（EMA20/60 + 突破止损 ${active.params.breakoutMode ?? ''}）`
+                  : active.params.reversalOnTrend
+                    ? '多空双向（EMA20/60 交叉反手）'
+                    : '多空双向（EMA20/60）'
                 : '固定做多'}
             </span>
             <span className="strategy-tag">
@@ -440,18 +492,6 @@ export function MartingaleView({
         ) : null}
         {detailsOpen ? (
           <>
-            <p className="strategy-desc">
-              {data?.research.summary ??
-                `合约马丁格尔 5 套方案在同一口径下回测对比：M1 经典等距 2x、M2 温和 1.5x、M3 ATR 动态间距、M4 趋势过滤 2x、M5 反马丁盈利加仓，各方案按自身间距与层数回测；图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`}
-              {schemes.length
-                ? ` 各方案简介：${schemes
-                    .map(
-                      (scheme) =>
-                        `${scheme.label}（${scheme.category}）：${scheme.summary}`,
-                    )
-                    .join(' ')}`
-                : ''}
-            </p>
             <div className="strategy-tech">
               <span className="strategy-tech-title">
                 <Layers className="ui-icon" size={11} />
@@ -529,8 +569,8 @@ export function MartingaleView({
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
             正在按「{marginModeLabel} · 最多 {layers} 层 · 止盈 {takeProfitTier}%」拉取
-            2025-01-01 至今的全部 15m 已收盘历史与资金费率，并逐根回放 6
-            套合约马丁方案（含 M4 反手变体 M4R、逐层加仓、强平、保证金占用与最大浮亏统计），首次约 30–90
+            2025-01-01 至今的全部 15m 已收盘历史与资金费率，并逐根回放 8
+            套合约马丁方案（含 M4 反手变体 M4R、突破止损子策略 M6 / M7、逐层加仓、强平、保证金占用与最大浮亏统计），首次约 30–90
             秒；之后每根新 K 线收盘自动重算…
           </span>
         </div>
@@ -547,36 +587,108 @@ export function MartingaleView({
         <>
           <section className="panel-block">
             <h3>
-              候选方案对比 · 共 {schemes.length} 套（点击行切换下方方案说明 / 风险指标 / 图表 /
-              成交明细）
+              候选方案对比 · 共 {schemes.length} 套子策略（名称与顺序和顶部 tab
+              完全一致，点击行切换下方方案说明 / 风险指标 / 图表 / 成交明细）
             </h3>
-            <div className="martingale-table-wrap">
-              <table className="trades-table martingale-compare-table">
-                <thead>
+            <StickyTable
+              className="martingale-compare-table"
+              colWidths={[148, 112, 86, 101, 145, 67, 89, 89, 76, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
+              head={
+                <>
+                  <tr className="martingale-group-row">
+                    <th colSpan={3}>方案</th>
+                    <th colSpan={3}>成交与成本</th>
+                    <th colSpan={10}>收益与回撤</th>
+                    <th colSpan={8}>风险与仓位</th>
+                    <th colSpan={3}>反手 / 突破与结论</th>
+                  </tr>
                   <tr>
                     <th>方案</th>
                     <th>类型</th>
                     <th>倍数 / 层数</th>
                     <th>总开仓次数</th>
-                    <th>峰值保证金</th>
-                    <th>爆仓</th>
-                    <th>最大浮亏</th>
+                    <th>手续费</th>
+                    <th>累计资金费</th>
+                    <th>
+                      <span className="th-tip-label">
+                        2025 年盈亏
+                        <Tooltip {...yearPnlMethodTipProps(2025)} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="2025 年盈亏说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
+                    <th>
+                      <span className="th-tip-label">
+                        2026 年盈亏
+                        <Tooltip {...yearPnlMethodTipProps(2026)} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="2026 年盈亏说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
                     <th>净盈亏</th>
-                    <th>盈亏净值</th>
+                    <th>
+                      <span className="th-tip-label">
+                        平均年化收益率
+                        <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="平均年化收益率说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
                     <th>胜率</th>
                     <th>盈亏比</th>
+                    <th>期望收益</th>
                     <th>最大回撤</th>
-                    <th>累计资金费</th>
-                    <th>手续费</th>
+                    <th>单轮最大亏损</th>
+                    <th>最大连亏</th>
+                    <th>爆仓</th>
+                    <th>最大浮亏</th>
+                    <th>最小强平缓冲</th>
+                    <th>峰值保证金</th>
+                    <th>最大敞口</th>
+                    <th>平均层数</th>
+                    <th>跳过加仓</th>
+                    <th>平均持仓</th>
+                    <th>反手离场</th>
+                    <th>突破信号</th>
                     <th>风险结论</th>
                   </tr>
-                </thead>
-                <tbody>
-                  {schemes.map((scheme) => {
+                </>
+              }
+            >
+              {orderedSchemes.map((scheme) => {
                     const r = scheme.result;
                     const st = r.stats;
                     const k = r.risk;
+                    const yearlyPnl = computeYearlyPnl(r, data.from, data.to);
+                    const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
                     const orderStat = summarizeOrdersAndFees(r, data.params.feeRate);
+                    const reverseTrades = k.reversals
+                      ? r.trades.filter((trade) => trade.reason === 'reverse')
+                      : [];
+                    const reversePnl = reverseTrades.reduce(
+                      (sum, trade) => sum + trade.pnl,
+                      0,
+                    );
+                    const reverseWins = reverseTrades.filter(
+                      (trade) => trade.pnl > 0,
+                    ).length;
+                    const reverseLabelOfScheme = scheme.params.breakoutReversal
+                      ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
+                      : scheme.params.reversalOnTrend
+                        ? '趋势反转反手'
+                        : '反手';
                     const isActive = scheme.id === activeId;
                     const risky = k.liquidations > 0 || st.netPnl <= 0;
                     const verdictParts = [
@@ -585,7 +697,9 @@ export function MartingaleView({
                         : '无爆仓',
                       st.netPnl <= 0 ? '全周期亏损' : '全周期盈利',
                       k.stopLosses > 0 ? `止损 ${k.stopLosses} 次` : null,
-                      k.reversals > 0 ? `反手 ${k.reversals} 次` : null,
+                      k.reversals > 0
+                        ? `${reverseLabelOfScheme} ${k.reversals} 次`
+                        : null,
                     ].filter(Boolean);
                     return (
                       <tr
@@ -595,7 +709,7 @@ export function MartingaleView({
                       >
                         <td title={scheme.summary}>
                           {isActive ? '★ ' : ''}
-                          {scheme.label}
+                          {tabLabelOf(scheme.id)}
                         </td>
                         <td>{scheme.category}</td>
                         <td>
@@ -610,53 +724,6 @@ export function MartingaleView({
                             · {orderStat.rounds} 轮
                           </span>
                         </td>
-                        <td>
-                          {fixed(k.peakMarginUsed, 0)}
-                          <span className="martingale-cell-sub">
-                            {' '}
-                            / {fixed(k.peakMarginRatioPct, 1)}%
-                          </span>
-                        </td>
-                        <td className={k.liquidations > 0 ? 'down' : ''}>
-                          {k.liquidations} 次
-                          <span className="martingale-cell-sub">
-                            {' '}
-                            · {fixed(k.liquidationRatePct, 2)}%
-                          </span>
-                        </td>
-                        <td className={k.maxFloatingLoss > 0 ? 'down' : ''}>
-                          −{fixed(k.maxFloatingLoss, 0)}
-                          <span className="martingale-cell-sub">
-                            {' '}
-                            · {fixed(k.maxFloatingLossPct, 1)}%本金
-                          </span>
-                        </td>
-                        <td className={st.netPnl >= 0 ? 'up' : 'down'}>
-                          {fixedSigned(st.netPnl, 2)}
-                        </td>
-                        <td className={r.balance >= data.params.principal ? 'up' : 'down'}>
-                          {fixed(r.balance, 2)}
-                        </td>
-                        <td>{fixed(st.winRate, 1)}%</td>
-                        <td>{fixed(st.profitFactor, 2)}</td>
-                        <td>
-                          {fixed(st.maxDrawdown, 1)}%
-                          <span className="martingale-cell-sub">
-                            {' '}
-                            / 含浮亏 {fixed(k.maxMtMDrawdownPct, 1)}%
-                          </span>
-                        </td>
-                        <td
-                          className={
-                            r.funding.totalCost > 0
-                              ? 'down'
-                              : r.funding.totalCost < 0
-                                ? 'up'
-                                : ''
-                          }
-                        >
-                          {fixedSigned(r.funding.totalCost, 2)}
-                        </td>
                         <td
                           title={`累计手续费 ${fixed(orderStat.fees, 2)} USDT；未平仓轮只计已发生的开仓 / 加仓费，当前未平仓预估平仓费 ${fixed(orderStat.floatingCloseFee, 2)} USDT`}
                         >
@@ -670,24 +737,192 @@ export function MartingaleView({
                             %本金
                           </span>
                         </td>
+                        <td
+                          className={
+                            r.funding.totalCost > 0
+                              ? 'down'
+                              : r.funding.totalCost < 0
+                                ? 'up'
+                                : ''
+                          }
+                        >
+                          {fixedSigned(r.funding.totalCost, 2)}
+                        </td>
+                        {yearlyPnl.map((item) => (
+                          <td
+                            key={item.year}
+                            className={
+                              item.pnl === null
+                                ? ''
+                                : item.pnl >= 0
+                                  ? 'up'
+                                  : 'down'
+                            }
+                          >
+                            {formatYearPnl(item)}
+                          </td>
+                        ))}
+                        <td className={st.netPnl >= 0 ? 'up' : 'down'}>
+                          {fixedSigned(st.netPnl, 2)}
+                        </td>
+                        <td
+                          className={
+                            annualizedPct === null
+                              ? ''
+                              : annualizedPct >= 0
+                                ? 'up'
+                                : 'down'
+                          }
+                        >
+                          {formatAnnualizedReturn(annualizedPct)}
+                        </td>
+                        <td>
+                          {fixed(st.winRate, 1)}%
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            · {st.wins} 胜 / {st.losses} 负
+                          </span>
+                        </td>
+                        <td>{fixed(st.profitFactor, 2)}</td>
+                        <td>
+                          {fixedSigned(st.expectancy, 2)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            USDT / 轮
+                          </span>
+                        </td>
+                        <td>
+                          {fixed(st.maxDrawdown, 1)}%
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            / 含浮亏 {fixed(k.maxMtMDrawdownPct, 1)}%
+                          </span>
+                        </td>
+                        <td className={k.worstCycleLoss < 0 ? 'down' : ''}>
+                          {fixedSigned(k.worstCycleLoss, 0)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            · {fixed(k.worstCycleLossPct, 1)}%本金
+                          </span>
+                        </td>
+                        <td className={st.maxConsecutiveLosses >= 5 ? 'down' : ''}>
+                          {st.maxConsecutiveLosses} 轮
+                        </td>
+                        <td className={k.liquidations > 0 ? 'down' : ''}>
+                          {k.liquidations} 次
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            · {fixed(k.liquidationRatePct, 2)}%
+                            {k.liquidations > 0
+                              ? ` · 亏损 ${fixed(k.liquidationLoss, 0)} USDT`
+                              : null}
+                          </span>
+                        </td>
+                        <td className={k.maxFloatingLoss > 0 ? 'down' : ''}>
+                          −{fixed(k.maxFloatingLoss, 0)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            · {fixed(k.maxFloatingLossPct, 1)}%本金
+                          </span>
+                        </td>
+                        <td
+                          className={
+                            k.minLiquidationBufferPct <= 1 ? 'down' : ''
+                          }
+                        >
+                          {fixed(k.minLiquidationBufferPct, 2)}%
+                        </td>
+                        <td>
+                          {fixed(k.peakMarginUsed, 0)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            / {fixed(k.peakMarginRatioPct, 1)}%
+                          </span>
+                        </td>
+                        <td
+                          title={`峰值持仓名义 ${fixed(k.peakNotional, 0)} USDT，占当轮权益 ${fixed(k.peakExposurePct, 1)}%`}
+                        >
+                          {fixed(k.peakNotional, 0)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            / {fixed(k.peakExposurePct, 1)}% 权益
+                          </span>
+                        </td>
+                        <td>
+                          {fixed(k.avgLayers, 2)}
+                          <span className="martingale-cell-sub">
+                            {' '}
+                            / 最高 {k.maxLayersReached}
+                          </span>
+                        </td>
+                        <td
+                          className={k.skippedAdds > 0 ? 'down' : ''}
+                          title="可用保证金不足而放弃的加仓次数合计"
+                        >
+                          {k.skippedAdds} 次
+                        </td>
+                        <td>
+                          {fixed(k.avgHoldingBars, 1)}
+                          <span className="martingale-cell-sub"> 根 15m</span>
+                        </td>
+                        <td
+                          title={
+                            k.reversals > 0
+                              ? `${reverseLabelOfScheme} ${k.reversals} 次（占总轮次 ${fixed(
+                                  st.count
+                                    ? (k.reversals / st.count) * 100
+                                    : 0,
+                                  1,
+                                )}%），反手 / 止损平仓轮合计盈亏 ${fixedSigned(
+                                  reversePnl,
+                                  2,
+                                )} USDT，其中 ${reverseWins} 轮平仓时盈利`
+                              : '该方案没有主动反手离场'
+                          }
+                        >
+                          {k.reversals > 0 ? `${k.reversals} 次` : '—'}
+                          <span className="martingale-cell-sub">
+                            {k.reversals > 0
+                              ? ` · ${reverseLabelOfScheme} · 净 ${fixedSigned(
+                                  reversePnl,
+                                  0,
+                                )}`
+                              : null}
+                          </span>
+                        </td>
+                        <td>
+                          {scheme.breakout
+                            ? `${scheme.breakout.signals} 根`
+                            : '—'}
+                          <span className="martingale-cell-sub">
+                            {scheme.breakout
+                              ? ` · ${scheme.breakout.mode} 口径`
+                              : null}
+                          </span>
+                        </td>
                         <td className={risky ? 'down' : 'up'}>
                           {verdictParts.join(' · ')}
                         </td>
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+            </StickyTable>
             <p className="chart-hint">
               「总开仓次数」= 各轮首单 + 加仓单合计（含未平仓轮），并列出对应轮次；「手续费」=
               已平仓轮开仓 / 加仓 / 平仓手续费合计，未平仓轮只计已发生的开仓 / 加仓手续费（不含预估平仓费），百分比相对
-              100,000 本金。
+              100,000 本金。「期望收益」= 净盈亏 ÷ 完成轮次；「连续亏损」= 最多连续亏损轮数；「单轮最大亏损」=
+              全周期亏损最大的一轮（含费用与资金费）；「胜率」附胜负轮数明细。
             </p>
             <p className="chart-hint">
-              「峰值保证金」= 单轮最高保证金占用 USDT / 占当轮权益%；「最大浮亏」= 单轮持仓期间相对
-              本轮起始权益的最大浮亏（含费用与资金费），百分比相对 100,000 本金；「最大回撤」先列已实现
-              回撤，再列按 15m 收盘估值的含浮亏回撤。
+              「峰值保证金」= 单轮最高保证金占用 USDT / 占当轮权益%；「最大敞口」= 单轮峰值持仓名义 USDT /
+              占当轮权益%；「爆仓」附爆仓轮亏损合计；「最大浮亏」= 单轮持仓期间相对本轮起始权益的最大浮亏（含费用与资金费），百分比相对
+              100,000 本金；「最大回撤」先列已实现回撤，再列按 15m 收盘估值的含浮亏回撤；「平均层数」=
+              每轮平均用到的持仓层数 / 全周期最高层数；「跳过加仓」= 可用保证金不足而放弃的加仓次数；「最小强平缓冲」=
+              全周期持仓期间价格距强平价的最小百分比，越小说明曾越接近强平。
+            </p>
+            <p className="chart-hint">
+              「反手离场」拆开显示趋势反转反手（M4R：EMA20/60 金叉死叉，收盘平旧仓并反向开新仓）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」=
+              回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。
             </p>
             <p className="chart-hint muted">{data.overfitNote}</p>
           </section>
@@ -700,7 +935,7 @@ export function MartingaleView({
               ))}
             </ul>
             <p className="chart-hint">
-              本页实现 6 套方案（5 套代表性方案 + M4 的趋势反转反手变体 M4R），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（
+              本页实现 8 套方案（5 套代表性方案 + M4 的趋势反转反手变体 M4R + 突破止损子策略 M6 / M7），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（
               {dayOf(data.from)} → {dayOf(data.to)}，{data.bars} 根，{days} 天），
               数据源 {data.source}；同一份资金费率历史（{data.funding.points} 个 8 小时结算点）。
             </p>
@@ -835,8 +1070,25 @@ export function MartingaleView({
                   hint={`占总轮次 ${fixed(
                     stats.count ? (risk.reversals / stats.count) * 100 : 0,
                     1,
-                  )}% · 平旧仓 + 同价反向开新仓`}
-                  tip="持仓期间 EMA20 与 EMA60 在当根 15m 收盘确认金叉 / 死叉后，立即按收盘价平掉当前轮并按新趋势方向在同一收盘价开新一轮的次数；每次反手都同时产生平仓与开仓手续费，亏损轮也会被主动截断。交叉前当根已止盈 / 强平的不计为反手。"
+                  )}% · 反手轮盈亏 ${fixedSigned(exitStats.reversePnl, 2)} · 胜率 ${fixed(
+                    exitStats.reverse
+                      ? (exitStats.reverseWins / exitStats.reverse) * 100
+                      : 0,
+                    1,
+                  )}%`}
+                  tip="持仓期间 EMA20 与 EMA60 在当根 15m 收盘确认金叉 / 死叉后，立即按收盘价平掉当前轮并按新趋势方向在同一收盘价开新一轮的次数；这是主动止损 / 反手而非止盈，亏损轮也会被截断，每次反手都同时产生平仓与开仓手续费。交叉前当根已止盈 / 强平的不计为反手。"
+                  tone={risk.reversals > 0 ? 'down' : undefined}
+                />
+              ) : null}
+              {active.params.breakoutReversal ? (
+                <RiskCard
+                  label="突破止损次数"
+                  value={`${risk.reversals}`}
+                  hint={`突破信号 ${active.breakout?.signals ?? 0} 根 · 止损占总轮次 ${fixed(
+                    stats.count ? (risk.reversals / stats.count) * 100 : 0,
+                    1,
+                  )}% · 止损轮盈亏 ${fixedSigned(exitStats.reversePnl, 2)}`}
+                  tip={`双向放量突破当根 15m 收盘确认时：向上突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K<80 + 突破前 20/50 根高点' : 'C2 主组合：量比 ≥4× + KDJ K<80 + 突破前 20/50 根高点 + ATR% 扩张'}）仅持空仓（方向相反）立即按收盘价平空止损；向下突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K>20 + 跌破前 20/50 根低点' : 'C2 主组合：量比 ≥4× + KDJ K>20 + 跌破前 20/50 根低点 + ATR% 扩张'}）仅持多仓（方向相反）立即按收盘价平多止损。不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。突破当根已止盈 / 强平的不计为止损。`}
                   tone={risk.reversals > 0 ? 'down' : undefined}
                 />
               ) : null}
@@ -847,10 +1099,80 @@ export function MartingaleView({
             </p>
           </section>
 
+          {active.breakout ? (
+            <section className="panel-block">
+              <h3>
+                突破止损统计 ·{' '}
+                {active.breakout.mode === 'C6' ? 'C6 强档口径' : 'C2 主组合口径'}
+              </h3>
+              <section className="stats-grid">
+                <RiskCard
+                  label="突破信号 K 线数"
+                  value={`${active.breakout.signals}`}
+                  hint={`向上 ${active.breakout.upSignals} 根 · 向下 ${active.breakout.downSignals} 根 · ${
+                    active.breakout.mode === 'C6'
+                      ? '量比 ≥6× + KDJ 80/20 + 突破 DC20/50'
+                      : '量比 ≥4× + KDJ 80/20 + 突破 DC20/50 + ATR% 扩张'
+                  }`}
+                  tip="当根已收盘 15m 同时满足全部突破条件的 K 线数量（向上 + 向下）；向上突破要求收阳 + 收盘突破前 20/50 根高点 + KDJ K<80，向下突破要求收阴 + 收盘跌破前 20/50 根低点 + KDJ K>20，C2 另要求 ATR% 扩张。信号在当根收盘判定（零根延迟），仅在持反向仓时触发收盘止损，持同向仓 / 空仓时不产生动作。"
+                />
+                <RiskCard
+                  label="突破止损次数"
+                  value={`${active.breakout.reversals}`}
+                  hint={`占突破信号 ${fixed(
+                    active.breakout.signals
+                      ? (active.breakout.reversals / active.breakout.signals) * 100
+                      : 0,
+                    1,
+                  )}% · 占总轮次 ${fixed(
+                    stats.count ? (active.breakout.reversals / stats.count) * 100 : 0,
+                    1,
+                  )}%`}
+                  tip="持空仓遇到向上突破、或持多仓遇到向下突破时被立即收盘止损的轮数；信号出现但当时持同向仓 / 空仓、或当根已先触发止盈 / 强平的都不计。止损后不在同一收盘价强制开仓，下一根按 M4 的 EMA20/60 重新判断开仓方向。"
+                  tone={active.breakout.reversals > 0 ? 'down' : undefined}
+                />
+                <RiskCard
+                  label="止损轮合计盈亏"
+                  value={fixedSigned(active.breakout.reversalPnl, 2)}
+                  hint={`平均 ${fixedSigned(active.breakout.reversalAvgPnl, 2)} USDT / 轮`}
+                  tip="所有突破止损平仓轮的净盈亏合计（含手续费与资金费）。止损轮多是被截断的浮亏持仓（空遇向上 / 多遇向下），合计盈亏为负是预期行为；后续盈亏由下一根按 M4 的 EMA20/60 重新判断方向后正常开仓的轮次承担。"
+                  tone={active.breakout.reversalPnl < 0 ? 'down' : undefined}
+                />
+                <RiskCard
+                  label="止损轮盈利占比"
+                  value={`${fixed(
+                    active.breakout.reversals
+                      ? (active.breakout.reversalWins / active.breakout.reversals) * 100
+                      : 0,
+                    1,
+                  )}%`}
+                  hint={`${active.breakout.reversalWins} / ${active.breakout.reversals} 轮平仓时仍盈利`}
+                  tip="突破止损平仓时尚未亏损的轮数占比；占比越低说明止损截断的浮亏越多——这正是「突破止损」的本意，但要结合下一根按 M4 的 EMA20/60 重新开仓后的止盈表现一起看。"
+                />
+                <RiskCard
+                  label="历史向上突破口径命中"
+                  value={
+                    active.breakout.mode === 'C6' ? '56.8%' : '54.5%'
+                  }
+                  hint={`n=${
+                    active.breakout.mode === 'C6' ? 111 : 165
+                  } · 8 根内 MFE ≥0.5% · 胜率 ${
+                    active.breakout.mode === 'C6' ? '63.1%' : '57.0%'
+                  }`}
+                  tip="2025-01-01 以来同类 15m 放量「向上」突破的独立回测口径（突破收盘入场、观察 8 根）：C6 命中 56.8%（CI 47.5–65.6）、+8 根胜率 63.1%、平均 MFE 0.83%、平均 Ret8 +0.19%；C2 命中 54.5%（CI 46.9–62.0）、胜率 57.0%、平均 MFE 0.81%。向下突破按同一套条件镜像、未单独做历史样本复盘；该口径与本页马丁持仓路径不同，仅作信号质量参考。"
+                />
+              </section>
+              <p className="chart-hint muted">
+                向上突破只对持空仓触发突破止损（持多同向不操作），向下突破只对持多仓触发突破止损（持空同向不操作），其他情况继续按 M4 规则执行。止损只平当前反向仓，不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向（EMA 未转向时可能继续原方向开仓）。
+              </p>
+            </section>
+          ) : null}
+
           <StatusPanel
             status={activeResult.status}
             refreshing={backtest.isFetching}
             modeLabel={active.label}
+            reverseReasonLabel={reversalLabel ?? undefined}
           />
 
           <section className="panel-block">
@@ -923,7 +1245,7 @@ export function MartingaleView({
             result={activeResult}
             from={data.from}
             to={data.to}
-            hideReversals={!active.params.reversalOnTrend}
+            hideReversals
             countLabel="完成轮次"
           />
 
@@ -957,13 +1279,106 @@ export function MartingaleView({
               label={active.label}
               count={trades.length}
               note={data.regimeNote}
-              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 100,000 USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
+              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 100,000 USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : active.params.breakoutReversal ? '（突破止损时只收平空仓手续费，下一根按 M4 重新开仓时另收开仓费；持多同向不操作）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。平仓原因明确区分：止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（EMA20/60 金叉死叉，M4R）/ 突破止损（持空遇向上 / 持多遇向下突破，M6 C2 / M7 C6）；爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
             />
+            <div className="martingale-exit-summary" aria-label="离场与反手汇总">
+              <div className="martingale-exit-chip">
+                <span>完成轮次</span>
+                <b>{trades.length} 轮</b>
+                <small>
+                  {floating ? `另有 1 轮浮动持仓（${floating.layers} 层）` : '当前无浮动持仓'}
+                </small>
+              </div>
+              <div className="martingale-exit-chip up">
+                <span>止盈离场</span>
+                <b>{exitStats.tp} 轮</b>
+                <small>
+                  占完成轮次{' '}
+                  {fixed(
+                    trades.length ? (exitStats.tp / trades.length) * 100 : 0,
+                    1,
+                  )}
+                  %
+                </small>
+              </div>
+              {exitStats.stop > 0 ? (
+                <div className="martingale-exit-chip warn">
+                  <span>硬止损</span>
+                  <b>{exitStats.stop} 轮</b>
+                  <small>
+                    占完成轮次{' '}
+                    {fixed(
+                      (exitStats.stop / Math.max(1, trades.length)) * 100,
+                      1,
+                    )}
+                    %
+                  </small>
+                </div>
+              ) : null}
+              <div
+                className={`martingale-exit-chip ${exitStats.liquidation > 0 ? 'down' : ''}`}
+              >
+                <span>爆仓强平</span>
+                <b>{exitStats.liquidation} 轮</b>
+                <small>
+                  占完成轮次{' '}
+                  {fixed(
+                    trades.length
+                      ? (exitStats.liquidation / trades.length) * 100
+                      : 0,
+                    1,
+                  )}
+                  %
+                </small>
+              </div>
+              {reversalLabel ? (
+                <div className="martingale-exit-chip warn">
+                  <span>{reversalLabel}</span>
+                  <b>{exitStats.reverse} 次</b>
+                  <small>
+                    占总轮次{' '}
+                    {fixed(
+                      stats.count
+                        ? (exitStats.reverse / stats.count) * 100
+                        : 0,
+                      1,
+                    )}
+                    % · {active.params.breakoutReversal ? '止损轮' : '反手轮'}合计盈亏{' '}
+                    {fixedSigned(exitStats.reversePnl, 2)} USDT ·
+                    盈利占比{' '}
+                    {fixed(
+                      exitStats.reverse
+                        ? (exitStats.reverseWins / exitStats.reverse) * 100
+                        : 0,
+                      1,
+                    )}
+                    %
+                  </small>
+                </div>
+              ) : null}
+              {active.breakout ? (
+                <div className="martingale-exit-chip">
+                  <span>突破信号</span>
+                  <b>{active.breakout.signals} 根</b>
+                  <small>
+                    {active.breakout.mode} 口径 · 向上 {active.breakout.upSignals} 根 / 向下 {active.breakout.downSignals} 根 · 仅反向持仓收盘止损，下一根按 M4 重判方向
+                  </small>
+                </div>
+              ) : null}
+            </div>
             {trades.length || floating ? (
               <MartingaleTradeTable
                 trades={trades}
                 floating={floating}
                 lastBarTs={activeResult.status?.barTs ?? data.barTs ?? null}
+                reversalKind={
+                  active.params.breakoutReversal
+                    ? 'breakout'
+                    : active.params.reversalOnTrend
+                      ? 'trend'
+                      : null
+                }
+                breakoutMode={active.params.breakoutMode ?? null}
               />
             ) : (
               <p className="empty-hint">该方案在全周期没有成交。</p>
@@ -983,9 +1398,9 @@ export function MartingaleView({
           {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单，用最高 / 最低价处理加仓、强平与止盈 / 止损。
         </li>
         <li>
-          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M4R 相对持仓均价每 1% 固定间距加仓（最多 5
+          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M4R / M6 / M7 相对持仓均价每 1% 固定间距加仓（最多 5
           层），M3 按上一根 15m 的 1×ATR(14) 动态间距（最多 5 层），M5 盈利方向每 2% 顺势加仓（最多 4
-          层）；M4R 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓，反手与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层）仅为展示层示意，不改变回测算法。
+          层）；M4R 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层）仅为展示层示意，不改变回测算法。
         </li>
         <li>
           固定本金 100,000 USDT，{marginLabel} 10x，每轮保证金预算 10,000 USDT（满层名义上限 100,000

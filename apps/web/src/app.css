@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
 
 @theme inline {
   --font-sans:
@@ -10,6 +11,10 @@
 /* 默认：深色盘面 #111111 + 绿涨红跌 */
 :root {
   color-scheme: dark;
+  /* 数字专用等宽字体：只用于数值 / 百分比 / 刻度，不作用于中文正文 */
+  --font-num:
+    "JetBrains Mono Variable", "Geist Variable", ui-monospace, SFMono-Regular,
+    Menlo, "PingFang SC", "Microsoft YaHei", monospace;
   --bg: #111111;
   --panel: #111111;
   --panel-alt: #161616;
@@ -80,6 +85,42 @@ button {
 .ui-icon {
   flex: none;
   vertical-align: -0.15em;
+}
+
+/* ---------- 数字字体工具类：只作用于数字，不改变中文正文 ---------- */
+.num-font {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格数值列：右对齐 + 等宽数字，保证小数位对齐 */
+.num-head {
+  text-align: right;
+}
+
+.num-cell {
+  text-align: right;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格时间 / 代码等纯数字文本列：保持左对齐，仅换等宽数字字体 */
+.mono-cell {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.trades-table th.num-head,
+.summary-table th.num-head,
+.trades-table td.num-cell,
+.summary-table td.num-cell {
+  text-align: right;
+}
+
+.trades-table td.num-cell,
+.summary-table td.num-cell {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
 }
 
 .app {
@@ -179,6 +220,7 @@ button {
   font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.4px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -207,6 +249,7 @@ button {
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 3px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -248,6 +291,7 @@ button {
 
 .stat-value {
   font-size: 12px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -434,6 +478,7 @@ button {
   padding: 2px 7px;
   border: 1px solid var(--border);
   border-radius: 3px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -697,6 +742,7 @@ button {
 
 .legend-pair b {
   font-weight: 500;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
@@ -721,6 +767,7 @@ button {
   align-items: center;
   z-index: 7;
   pointer-events: none;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -850,6 +897,85 @@ button {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+.view-group-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.view-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.view-help-btn:hover,
+.view-help-btn:focus-visible {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.strategy-desc-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.strategy-desc-dialog-body {
+  gap: 14px;
+  padding: 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--text);
+}
+
+.strategy-desc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.strategy-desc-section h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.strategy-desc-list {
+  margin: 0;
+  padding: 0 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: disc;
+}
+
+.strategy-desc-list li {
+  padding-left: 2px;
+}
+
+.strategy-desc-list li::marker {
+  color: var(--muted);
+}
+
+.strategy-desc-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.strategy-desc-label::after {
+  content: '：';
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .view-subtabs {
   display: flex;
   align-items: center;
@@ -866,6 +992,12 @@ button {
   height: auto;
   padding: 8px 14px;
   background: var(--bg);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.martingale-subtabs .segmented-control {
+  flex: none;
 }
 
 .segmented-control {
@@ -960,6 +1092,13 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
+.level-price,
+.level-dist,
+.level-score {
+  font-family: var(--font-num);
+  text-align: right;
+}
+
 .level-kind {
   font-size: 10.5px;
   text-align: center;
@@ -1046,6 +1185,14 @@ button {
   border-radius: 4px;
 }
 
+/* 折叠后的策略标题栏吸顶在顶部页签下方（与策略汇总表头同一套 sticky 方式） */
+.strategy-head.stuck {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: 0 6px 16px color-mix(in srgb, #000 24%, transparent);
+}
+
 .strategy-title {
   display: flex;
   flex-wrap: wrap;
@@ -1061,13 +1208,24 @@ button {
   margin-top: 8px;
 }
 
-/* 离场口径切换与折叠按钮成组固定在标题行最右侧 */
+/* 离场口径切换 / 杠杆选择与折叠按钮成组固定在标题行最右侧 */
 .strategy-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
   flex: none;
+}
+
+.strategy-leverage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strategy-leverage-label {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .strategy-collapse-btn {
@@ -1314,6 +1472,7 @@ button {
 .stat-card-value {
   font-size: 15px;
   font-weight: 600;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1413,6 +1572,7 @@ button {
 .status-value {
   font-size: 12.5px;
   font-weight: 600;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -1475,6 +1635,7 @@ button {
   gap: 14px;
   font-size: 10.5px;
   color: var(--muted);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1534,6 +1695,7 @@ button {
 
 .equity-tip b {
   font-size: 11.5px;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1548,6 +1710,7 @@ button {
   font-size: 10px;
   color: var(--muted);
   white-space: nowrap;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1586,6 +1749,7 @@ button {
   font-size: 16px;
   font-weight: 600;
   line-height: 1.35;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1657,6 +1821,7 @@ button {
   font-size: 10px;
   color: var(--muted);
   text-align: right;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1777,6 +1942,7 @@ button {
 .pulse-tip b {
   font-size: 11.5px;
   color: var(--text);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1797,6 +1963,7 @@ button {
   font-size: 10px;
   color: var(--muted);
   white-space: nowrap;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1939,6 +2106,45 @@ button {
 .trades-table td {
   padding: 4px 6px;
   border-bottom: 1px solid var(--border);
+}
+
+/* ---------- 子策略统计 / 对比表：与策略汇总页一致的吸顶表头 ---------- */
+.sticky-table-box {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.sticky-table-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--panel-alt);
+  border-bottom: 1px solid var(--border);
+  border-radius: 3px 3px 0 0;
+}
+
+.sticky-table-wrap {
+  overflow-x: auto;
+  border-radius: 0 0 3px 3px;
+}
+
+.trades-table.sticky-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.sticky-table thead th {
+  background: var(--panel-alt);
+  white-space: nowrap;
+}
+
+.sticky-table-sticky .sticky-table thead tr:last-child th {
+  border-bottom: none;
+}
+
+.sticky-table-wrap .sticky-table tbody tr:last-child > * {
+  border-bottom: none;
 }
 
 /* 表头文字 + 说明图标：行内 flex 居中，不撑高表头行 */
@@ -2208,6 +2414,7 @@ button {
 .marker-tip-pnl {
   margin-left: auto;
   font-weight: 600;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2224,6 +2431,7 @@ button {
   align-items: baseline;
   gap: 6px;
   color: var(--muted);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2312,6 +2520,7 @@ button {
   margin-left: auto;
   font-size: 10px;
   color: var(--muted);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2671,6 +2880,7 @@ button {
   flex: none;
   font-size: 11px;
   color: var(--muted);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   min-width: 18px;
 }
@@ -2969,6 +3179,7 @@ button {
 .summary-pipeline-index {
   font-size: 10px;
   color: var(--accent);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2982,15 +3193,31 @@ button {
   color: var(--muted);
 }
 
-.summary-table-wrap {
-  overflow-x: auto;
+.summary-table-box {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
 
+/* 表头放在表体横向滚动容器之外，才能相对 .chart-area 吸顶并紧贴顶部页签下方 */
+.summary-table-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--panel-alt);
+  border-bottom: 1px solid var(--border);
+  border-radius: 3px 3px 0 0;
+}
+
+.summary-table-wrap {
+  overflow-x: auto;
+  border-radius: 0 0 3px 3px;
+}
+
 .summary-table {
+  table-layout: fixed;
   width: 100%;
-  min-width: 960px;
+  min-width: 1513px;
   border-collapse: collapse;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -3028,9 +3255,6 @@ button {
 }
 
 .summary-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
@@ -3259,6 +3483,7 @@ button {
 
 .summary-metric b {
   font-weight: 600;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
@@ -3283,13 +3508,7 @@ button {
 }
 
 /* ---------- 八、合约马丁格尔：候选对比 / 方案卡片 / 风险明细 ---------- */
-.martingale-table-wrap {
-  overflow-x: auto;
-  border-radius: 4px;
-}
-
 .martingale-compare-table {
-  min-width: 1240px;
   white-space: nowrap;
 }
 
@@ -3300,6 +3519,18 @@ button {
 .martingale-compare-table td {
   vertical-align: top;
   line-height: 1.45;
+}
+
+/* 候选方案对比表：第 3–26 列为数值列（倍数/层数 → 突破信号），统一右对齐 + 等宽数字；
+   第 1 列方案名、第 2 列类型、第 27 列风险结论保持左对齐与正文字体 */
+.martingale-compare-table tr:not(.martingale-group-row) > th:nth-child(n + 3):nth-child(-n + 26) {
+  text-align: right;
+}
+
+.martingale-compare-table tr:not(.martingale-group-row) > td:nth-child(n + 3):nth-child(-n + 26) {
+  text-align: right;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
 }
 
 .martingale-compare-table td:first-child {
@@ -3399,13 +3630,105 @@ button {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
+.martingale-trade-table tr.reverse-row {
+  background: color-mix(in srgb, #f0a020 7%, transparent);
+}
+
+/* 平仓原因徽标：明确区分趋势反转反手、突破止损、爆仓与硬止损 */
+.trade-reason-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.trade-reason-badge.tp {
+  color: var(--up);
+  background: color-mix(in srgb, var(--up) 12%, transparent);
+}
+
+.trade-reason-badge.reverse {
+  color: #f0a020;
+  background: color-mix(in srgb, #f0a020 16%, transparent);
+  border-color: color-mix(in srgb, #f0a020 45%, transparent);
+}
+
+.trade-reason-badge.stop {
+  color: #e08a3c;
+  background: color-mix(in srgb, #e08a3c 14%, transparent);
+  border-color: color-mix(in srgb, #e08a3c 40%, transparent);
+}
+
+.trade-reason-badge.liquidation {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 14%, transparent);
+  border-color: color-mix(in srgb, var(--down) 45%, transparent);
+}
+
+.martingale-exit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.martingale-exit-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 132px;
+  max-width: 320px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.martingale-exit-chip span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.martingale-exit-chip b {
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.martingale-exit-chip small {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.martingale-exit-chip.up b {
+  color: var(--up);
+}
+
+.martingale-exit-chip.down b {
+  color: var(--down);
+}
+
+.martingale-exit-chip.warn {
+  border-color: color-mix(in srgb, #f0a020 40%, var(--border));
+}
+
+.martingale-exit-chip.warn b {
+  color: #f0a020;
+}
+
 @media (max-width: 700px) {
   .martingale-scheme-grid {
     grid-template-columns: 1fr;
   }
 }
 
-.summary-risk-note {
+.summary-table td.summary-risk-note {
   max-width: 360px;
   font-size: 11px;
   line-height: 1.55;

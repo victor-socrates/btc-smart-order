@@ -11,10 +11,10 @@ export class CustomController {
     private readonly martingale: MartingaleService,
   ) {}
 
-  /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 两种离场口径） */
+  /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 仅反手；leverage=3|5|8|10，默认 5） */
   @Get('kdj-resonance')
-  run() {
-    return this.kdjResonance.run();
+  run(@Query('leverage') leverage?: string) {
+    return this.kdjResonance.run(leverage);
   }
 
   /** 七、恐惧指数极值确认（两年窗口，6 档阈值候选 × 两种离场口径） */

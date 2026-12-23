@@ -22,12 +22,35 @@ export type TradeReason =
 export const START_BALANCE = 100_000;
 /** 每笔开仓名义固定 1 万 USDT */
 export const NOTIONAL_PER_TRADE = 10_000;
-/** 固定 1 倍杠杆（不额外乘杠杆倍数） */
+/** 默认 1 倍杠杆（不额外乘杠杆倍数）；KDJ 双周期拐点共振可单独传入 3x / 5x / 8x / 10x */
 export const LEVERAGE = 1;
-/** 手续费按 1 万名义的 taker 0.05% 单边收取，开仓 + 平仓各一次 */
+/** 逐仓维持保证金率：用于推导强平价（与马丁格尔同一口径） */
+export const MAINTENANCE_MARGIN_RATE = 0.005;
+/** 手续费按开仓名义的 taker 0.05% 单边收取，开仓 + 平仓各一次 */
 export const FEE_RATE = 0.0005;
 export const FEE_PER_SIDE = NOTIONAL_PER_TRADE * FEE_RATE;
 export const ROUND_TRIP_FEE = FEE_PER_SIDE * 2;
+
+/**
+ * 逐仓强平价：亏到初始保证金扣掉维持保证金时触发（忽略强平手续费、滑点与阶梯维持保证金）。
+ * 开仓名义 = 保证金 × 杠杆，因此强平价与保证金绝对值无关，只取决于杠杆与维持保证金率。
+ */
+export function isolatedLiquidationPrice(
+  side: Side,
+  entryPrice: number,
+  leverage: number,
+  maintenanceMarginRate: number = MAINTENANCE_MARGIN_RATE,
+): number {
+  if (!(entryPrice > 0) || !(leverage > 0)) return 0;
+  if (side === 'long') {
+    return (
+      (entryPrice * (1 - 1 / leverage)) / (1 - maintenanceMarginRate)
+    );
+  }
+  return (
+    (entryPrice * (1 + 1 / leverage)) / (1 + maintenanceMarginRate)
+  );
+}
 /** 永续合约资金费结算周期：每 8 小时一次（UTC 00:00 / 08:00 / 16:00） */
 export const FUNDING_INTERVAL_MS = 8 * 60 * 60_000;
 const BAR_MS = 15 * 60_000;
@@ -70,8 +93,14 @@ export interface SimTrade {
   entryPrice: number;
   /** 开仓时的已实现净值（余额），用来核算开仓名义 */
   equityAtEntry: number;
-  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 */
+  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 = 每笔保证金 × 杠杆 */
   notional: number;
+  /** 每笔占用的保证金（USDT）= 开仓名义 ÷ 杠杆 */
+  marginUsed: number;
+  /** 本笔使用的杠杆倍数 */
+  leverage: number;
+  /** 开仓时按逐仓维持保证金率推导的强平价；1x 口径未启用强平，为 null */
+  liquidationPrice: number | null;
   /** 开仓 BTC 数量 */
   qty: number;
   exitTs: number;
@@ -103,8 +132,14 @@ export interface SimFloatingPosition {
   entryPrice: number;
   /** 开仓时的已实现净值（余额） */
   equityAtEntry: number;
-  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 */
+  /** 开仓名义金额（USDT）= BTC 数量 × 开仓价 = 每笔保证金 × 杠杆 */
   notional: number;
+  /** 每笔占用的保证金（USDT） */
+  marginUsed: number;
+  /** 本次回测使用的杠杆倍数 */
+  leverage: number;
+  /** 当前持仓的逐仓强平价；1x 口径未启用强平，为 null */
+  liquidationPrice: number | null;
   /** 开仓 BTC 数量 */
   qty: number;
   lastPrice: number;
@@ -139,6 +174,13 @@ export interface SimStatusHolding {
   bars: number;
   stopLoss: number;
   takeProfit: number;
+  marginUsed?: number;
+  leverage?: number;
+  liquidationPrice?: number | null;
+  notional?: number;
+  fundingCost?: number;
+  fundingPeriods?: number;
+  fundingMissingPeriods?: number;
   pnl: number;
   pnlPct: number;
   notes: string[];
@@ -236,6 +278,13 @@ export interface SimResult {
   equityValue: number;
   /** 反手次数：平旧仓 + 反向开仓记一次，ATR 口径恒为 0 */
   reversals: number;
+  /** 本次回测使用的杠杆与仓位口径 */
+  leverage: number;
+  marginUsedPerTrade: number;
+  notionalPerTrade: number;
+  maintenanceMarginRate: number;
+  feePerSide: number;
+  roundTripFee: number;
   floating: SimFloatingPosition | null;
   /** 当前状态（按最后一根已收盘 K 线） */
   status: SimStatus | null;
@@ -253,6 +302,7 @@ interface OpenPosition {
   qty: number;
   stopLoss: number;
   takeProfit: number;
+  liquidationPrice: number;
   barsHeld: number;
   notes: string[];
 }
@@ -286,6 +336,10 @@ export function runSimulation(input: {
   /** 信号没给离场价时，按这两个 ATR 倍数现算 */
   stopAtr?: number;
   takeAtr?: number;
+  /** 杠杆倍数：默认 1x（不启用强平）；传入 >1 时每笔保证金固定 1 万、名义 = 1 万 × 杠杆并检查逐仓强平 */
+  leverage?: number;
+  /** 逐仓维持保证金率，默认 0.5% */
+  maintenanceMarginRate?: number;
   /** 补齐后的资金费率历史结算点（仅反手模式用于逐期扣费；缺失的时间段按 0 未计并标注） */
   funding?: FundingRatePoint[];
   signalAt: (index: number) => SimSignal | null;
@@ -300,9 +354,20 @@ export function runSimulation(input: {
     maxBars = 24,
     stopAtr = 1.5,
     takeAtr = 3,
+    leverage = LEVERAGE,
+    maintenanceMarginRate = MAINTENANCE_MARGIN_RATE,
     funding = [],
     signalAt,
   } = input;
+
+  const effectiveLeverage =
+    Number.isFinite(leverage) && leverage > 0 ? leverage : LEVERAGE;
+  /** 每笔保证金固定 10,000 USDT，开仓名义 = 保证金 × 杠杆 */
+  const marginPerTrade = NOTIONAL_PER_TRADE;
+  const notional = marginPerTrade * effectiveLeverage;
+  const feePerSide = notional * FEE_RATE;
+  const roundTripFee = feePerSide * 2;
+  const liquidationEnabled = effectiveLeverage > 1;
 
   const start = Math.max(0, Math.min(startIndex, candles.length - 1));
   const trades: SimTrade[] = [];
@@ -356,7 +421,7 @@ export function runSimulation(input: {
         missing += 1;
         continue;
       }
-      const amount = direction * NOTIONAL_PER_TRADE * rate;
+      const amount = direction * notional * rate;
       cost += amount;
       if (amount >= 0) paid += amount;
       else received += -amount;
@@ -416,6 +481,27 @@ export function runSimulation(input: {
       }
     }
 
+    // 逐仓强平：高杠杆下价格触及强平价先于任何主动离场；1x 口径不启用
+    if (position && liquidationEnabled) {
+      const hitLiquidation =
+        position.side === 'long'
+          ? bar.low <= position.liquidationPrice
+          : bar.high >= position.liquidationPrice;
+      if (hitLiquidation) {
+        balance = closePosition(
+          trades,
+          equity,
+          position,
+          position.liquidationPrice,
+          bar.timestamp,
+          balance,
+          'liquidation',
+          i,
+        );
+        position = null;
+      }
+    }
+
     const signal = signalAt(i);
     if (i === lastIndex && signal) {
       lastBarSignal = { side: signal.side, notes: signal.notes };
@@ -430,7 +516,7 @@ export function runSimulation(input: {
         reversals += 1;
         position = null;
       }
-      const qty = NOTIONAL_PER_TRADE / bar.close;
+      const qty = notional / bar.close;
       if (!(qty > 0) || !Number.isFinite(qty)) continue;
       position = {
         side: signal.side,
@@ -441,6 +527,14 @@ export function runSimulation(input: {
         qty: Number(qty.toFixed(8)),
         stopLoss: 0,
         takeProfit: 0,
+        liquidationPrice: liquidationEnabled
+          ? isolatedLiquidationPrice(
+              signal.side,
+              bar.close,
+              effectiveLeverage,
+              maintenanceMarginRate,
+            )
+          : 0,
         barsHeld: 0,
         notes: signal.notes,
       };
@@ -463,8 +557,8 @@ export function runSimulation(input: {
       continue;
     }
 
-    // 固定本金模式：仓位与止损距离 / 账户盈亏无关，每笔名义固定 10,000 USDT
-    const qty = NOTIONAL_PER_TRADE / entry;
+    // 固定本金模式：每笔保证金固定 10,000 USDT，名义 = 保证金 × 杠杆
+    const qty = notional / entry;
     if (!(qty > 0) || !Number.isFinite(qty)) continue;
 
     position = {
@@ -476,6 +570,14 @@ export function runSimulation(input: {
       qty: Number(qty.toFixed(8)),
       stopLoss,
       takeProfit,
+      liquidationPrice: liquidationEnabled
+        ? isolatedLiquidationPrice(
+            signal.side,
+            entry,
+            effectiveLeverage,
+            maintenanceMarginRate,
+          )
+        : 0,
       barsHeld: 0,
       notes: signal.notes,
     };
@@ -486,19 +588,24 @@ export function runSimulation(input: {
   let holding: SimStatusHolding | null = null;
   if (position && lastBar) {
     const direction = position.side === 'long' ? 1 : -1;
-    // 浮动盈亏按最后收盘价估值，并预估扣除开 + 平两笔固定手续费与已发生的资金费
+    // 浮动盈亏按最后收盘价估值，并预估扣除开 + 平两笔手续费与已发生的资金费
     const gross =
-      (direction * (lastBar.close - position.entryPrice)) / position.entryPrice * NOTIONAL_PER_TRADE;
+      (direction * (lastBar.close - position.entryPrice)) / position.entryPrice * notional;
     const bars = Math.max(0, lastIndex - position.entryIndex);
     const floatingFunding = accrueFunding(position.side, position.entryTs, lastBar.timestamp);
-    const pnl = Number((gross - ROUND_TRIP_FEE - floatingFunding.cost).toFixed(2));
-    const pnlPct = Number(((pnl / NOTIONAL_PER_TRADE) * 100).toFixed(2));
+    const pnl = Number((gross - roundTripFee - floatingFunding.cost).toFixed(2));
+    const pnlPct = Number(((pnl / notional) * 100).toFixed(2));
     floating = {
       side: position.side,
       entryTs: position.entryTs,
       entryPrice: position.entryPrice,
       equityAtEntry: position.equityAtEntry,
-      notional: NOTIONAL_PER_TRADE,
+      notional,
+      marginUsed: marginPerTrade,
+      leverage: effectiveLeverage,
+      liquidationPrice: liquidationEnabled
+        ? position.liquidationPrice
+        : null,
       qty: position.qty,
       lastPrice: lastBar.close,
       bars,
@@ -517,6 +624,11 @@ export function runSimulation(input: {
       bars,
       stopLoss: position.stopLoss,
       takeProfit: position.takeProfit,
+      marginUsed: marginPerTrade,
+      leverage: effectiveLeverage,
+      liquidationPrice: liquidationEnabled
+        ? position.liquidationPrice
+        : null,
       pnl,
       pnlPct,
       notes: position.notes,
@@ -554,7 +666,11 @@ export function runSimulation(input: {
       Math.round(((coverageTo! - coverageFrom!) / (24 * 60 * 60_000)) * 10) / 10;
     fundingNote =
       `资金费：反手模式按 8 小时结算点逐期扣减（多头付正费率、空头收正费率），` +
-      `每期 = 10,000 USDT 名义 × 当期费率，已计入单笔盈亏。资金费率历史（OKX 近约 3 个月 + Binance 补齐 2025-01-01 起）覆盖 ` +
+      `每期 = ${
+        Number.isInteger(notional)
+          ? notional.toLocaleString('en-US')
+          : notional.toFixed(2)
+      } USDT 名义 × 当期费率，已计入单笔盈亏。资金费率历史（OKX 近约 3 个月 + Binance 补齐 2025-01-01 起）覆盖 ` +
       `${formatFundingTime(coverageFrom!)} → ${formatFundingTime(coverageTo!)}（${coveragePoints} 个结算点，约 ${coverageDays} 天）；` +
       `本次回测区间 ${windowFrom !== null ? formatFundingTime(windowFrom) : '--'} → ${
         windowTo !== null ? formatFundingTime(windowTo) : '--'
@@ -583,6 +699,12 @@ export function runSimulation(input: {
     balance: Number((START_BALANCE + total).toFixed(2)),
     equityValue: Number((START_BALANCE + total + (floating?.pnl ?? 0)).toFixed(2)),
     reversals,
+    leverage: effectiveLeverage,
+    marginUsedPerTrade: marginPerTrade,
+    notionalPerTrade: notional,
+    maintenanceMarginRate,
+    feePerSide: Number(feePerSide.toFixed(4)),
+    roundTripFee: Number(roundTripFee.toFixed(4)),
     floating,
     status,
     trades,
@@ -600,10 +722,10 @@ export function runSimulation(input: {
     barIndex: number,
   ): number {
     const direction = open.side === 'long' ? 1 : -1;
-    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 10,000 − 固定双边手续费 10 USDT − 持仓期间资金费
+    // 单笔盈亏 = 方向 × (平仓价 − 开仓价) / 开仓价 × 开仓名义 − 双边手续费 − 持仓期间资金费
     const gross =
-      (direction * (exitPrice - open.entryPrice)) / open.entryPrice * NOTIONAL_PER_TRADE;
-    const fee = ROUND_TRIP_FEE;
+      (direction * (exitPrice - open.entryPrice)) / open.entryPrice * notional;
+    const fee = roundTripFee;
     const accrued = accrueFunding(open.side, open.entryTs, exitTs);
     totalFundingCost += accrued.cost;
     totalFundingPaid += accrued.paid;
@@ -611,7 +733,6 @@ export function runSimulation(input: {
     totalChargedPeriods += accrued.periods;
     totalMissingPeriods += accrued.missing;
     const pnl = gross - fee - accrued.cost;
-    const notional = NOTIONAL_PER_TRADE;
     const next = Number((current + pnl).toFixed(4));
     const market = regimes[open.entryIndex] ?? null;
 
@@ -622,6 +743,11 @@ export function runSimulation(input: {
       entryPrice: open.entryPrice,
       equityAtEntry: open.equityAtEntry,
       notional,
+      marginUsed: marginPerTrade,
+      leverage: effectiveLeverage,
+      liquidationPrice: liquidationEnabled
+        ? open.liquidationPrice
+        : null,
       qty: open.qty,
       exitTs,
       exitPrice,

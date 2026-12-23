@@ -16,53 +16,75 @@ const ROW_HEIGHT = 27;
 const OVERSCAN = 8;
 
 /** 列宽百分比合计 100%，与其它策略页的成交明细一样固定列宽 */
-const COLUMNS: { label: string; width: string; tip?: string }[] = [
-  { label: '开仓', width: '8.5%', tip: '本轮首单开仓时间（第一层成交）' },
+interface MartingaleColumn {
+  label: string;
+  width: string;
+  tip?: string;
+  /** 数值列：右对齐 + 等宽数字字体 */
+  numeric?: boolean;
+  /** 时间列：保持左对齐，仅使用等宽数字字体 */
+  mono?: boolean;
+}
+
+const COLUMNS: MartingaleColumn[] = [
+  { label: '开仓', width: '8.5%', mono: true, tip: '本轮首单开仓时间（第一层成交）' },
   {
     label: '平仓',
     width: '6.5%',
-    tip: '整轮止盈 / 止损 / 爆仓强平 / 趋势反转反手的时间；未平仓显示「持仓中」',
+    mono: true,
+    tip: '整轮止盈 / 硬止损 / 爆仓强平 / 趋势反转反手 / 突破止损的平仓时间；未平仓显示「持仓中」',
   },
   { label: '方向', width: '3.2%' },
-  { label: '首单价', width: '5.6%', tip: '第一层开仓成交价' },
+  { label: '首单价', width: '5.6%', numeric: true, tip: '第一层开仓成交价' },
   {
     label: '持仓均价',
     width: '5.8%',
+    numeric: true,
     tip: '各层 BTC 数量加权后的持仓均价；悬停可看逐层加仓价格',
   },
-  { label: '出场价', width: '5.4%', tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按确认交叉的当根 15m 收盘价' },
-  { label: 'BTC 数量', width: '5.4%', tip: '各层 BTC 数量合计' },
+  { label: '出场价', width: '5.4%', numeric: true, tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按 EMA 交叉确认当根 15m 收盘价，突破止损按突破信号确认当根 15m 收盘价' },
+  { label: 'BTC 数量', width: '5.4%', numeric: true, tip: '各层 BTC 数量合计' },
   {
     label: '名义 / 保证金',
     width: '7.2%',
+    numeric: true,
     tip: '名义 = 各层开仓名义合计；保证金 = 各层名义 ÷ 杠杆（初始保证金，逐仓下为本轮占用，全仓下由整个账户权益共同担保）',
   },
   {
     label: '强平价',
     width: '5.6%',
+    numeric: true,
     tip: '按所选保证金模式（逐仓按最终持仓均价，全仓按账户整体权益）、10x 杠杆与维持保证金率 0.5% 计算的强平价；悬停可看首单强平价与期间最小强平缓冲',
   },
   {
     label: '最大浮亏',
     width: '6.4%',
+    numeric: true,
     tip: '本轮持仓期间相对本轮起始权益的最大浮亏（含已付手续费与资金费），正数展示为 −金额；百分比相对本轮起始权益',
   },
   {
     label: '盈亏',
     width: '6.8%',
+    numeric: true,
     tip: '整轮净盈亏 = 方向 × (出场价 − 持仓均价) × 总数量 − 手续费（开仓 + 加仓 + 平仓）− 资金费',
   },
   {
     label: '资金费',
     width: '5.4%',
+    numeric: true,
     tip: '按 8 小时结算点对当前持仓逐期计费：每期 = 持仓 BTC 数量 × 结算时价格 × 当期费率；多头付正费率、空头收正费率，正数 = 净支付，负数 = 净收取',
   },
   {
     label: '盈亏净值',
     width: '6.2%',
+    numeric: true,
     tip: '整轮平仓后的账户盈亏净值 = 固定本金 100,000 + 截至本轮的累计已实现盈亏',
   },
-  { label: '原因', width: '4.2%' },
+  {
+    label: '平仓原因',
+    width: '8.2%',
+    tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M4R：EMA20/60 金叉死叉）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）',
+  },
   {
     label: '持仓时长',
     width: '5.8%',
@@ -70,8 +92,8 @@ const COLUMNS: { label: string; width: string; tip?: string }[] = [
   },
   {
     label: '开仓依据',
-    width: '12%',
-    tip: '首单依据、逐层加仓记录、持仓均价、强平价与浮亏记录；悬停查看完整内容',
+    width: '8%',
+    tip: '首单依据、逐层加仓记录、持仓均价、强平价、反手触发与浮亏记录；悬停查看完整内容',
   },
 ];
 
@@ -218,22 +240,84 @@ function fundingTip(cost: number, periods: number, missing: number) {
   };
 }
 
+type ReversalKind = 'trend' | 'breakout';
+
 const REASON_LABEL_MG: Record<string, string> = {
   ...REASON_LABEL,
   tp: '止盈',
-  liquidation: '爆仓',
-  stop: '止损',
+  liquidation: '爆仓强平',
+  stop: '硬止损',
 };
 
-/** 合约马丁格尔成交明细：样式与其它策略页一致，额外展示强平价 / 最大浮亏 / 保证金占用 */
+/** 把「反手」拆成趋势反转反手 / 突破止损，并给出可读的触发说明 */
+function exitReasonInfo(
+  trade: MartingaleTrade,
+  reversalKind: ReversalKind | null,
+  breakoutMode: string | null,
+): { label: string; tone: 'tp' | 'stop' | 'liquidation' | 'reverse'; tip: string } {
+  if (trade.reason === 'reverse') {
+    if (reversalKind === 'breakout') {
+      const modeLabel = breakoutMode ? ` ${breakoutMode} 口径` : '';
+      return {
+        label: '突破止损',
+        tone: 'reverse',
+        tip: `突破止损（${modeLabel.trim() || '突破止损'}）：双向放量突破止损。持空仓遇到放量向上突破信号（方向相反），或持多仓遇到放量向下突破信号（方向相反），在信号确认的当根 15m 收盘立即按收盘价平掉当前轮止损（只收平仓费）；不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。`,
+      };
+    }
+    if (reversalKind === 'trend') {
+      return {
+        label: '趋势反转反手',
+        tone: 'reverse',
+        tip: '趋势反转反手：持仓期间 EMA20 与 EMA60 出现金叉 / 死叉，在确认当根 15m 收盘立即按收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费。',
+      };
+    }
+    return {
+      label: '反手',
+      tone: 'reverse',
+      tip: '主动平掉旧仓并在同一收盘价反向开新一轮，平旧仓与开新仓分别收手续费。',
+    };
+  }
+  if (trade.reason === 'liquidation') {
+    return {
+      label: '爆仓强平',
+      tone: 'liquidation',
+      tip: '价格触及强平价，按强平价整轮强平（若当根跳空越过强平价则按开盘价成交）；手续费与资金费照计。',
+    };
+  }
+  if (trade.reason === 'stop') {
+    return {
+      label: '硬止损',
+      tone: 'stop',
+      tip: '价格触及相对持仓均价反向的固定止损比例，整轮按止损价平仓（跳空按开盘价）。',
+    };
+  }
+  if (trade.reason === 'tp') {
+    return {
+      label: '止盈',
+      tone: 'tp',
+      tip: '价格触及相对持仓均价的固定止盈档位，整轮止盈平仓。',
+    };
+  }
+  return {
+    label: REASON_LABEL_MG[trade.reason] ?? trade.reason,
+    tone: 'tp',
+    tip: '按该方案的离场条件整轮平仓。',
+  };
+}
+
+/** 合约马丁格尔成交明细：样式与其它策略页一致，额外展示强平价 / 最大浮亏 / 保证金占用与明确的反手止损原因 */
 export function MartingaleTradeTable({
   trades,
   floating,
   lastBarTs,
+  reversalKind = null,
+  breakoutMode = null,
 }: {
   trades: MartingaleTrade[];
   floating?: MartingaleFloating | null;
   lastBarTs?: number | null;
+  reversalKind?: ReversalKind | null;
+  breakoutMode?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLTableSectionElement>(null);
@@ -283,7 +367,7 @@ export function MartingaleTradeTable({
         <thead ref={headRef}>
           <tr>
             {COLUMNS.map((column) => (
-              <th key={column.label}>
+              <th key={column.label} className={column.numeric ? 'num-head' : undefined}>
                 {column.tip ? (
                   <Tooltip
                     title={column.label}
@@ -309,23 +393,29 @@ export function MartingaleTradeTable({
           {virtualRows.map((virtualRow) => {
             const trade = trades[virtualRow.index];
             const liquidated = trade.reason === 'liquidation';
+            const reasonInfo = exitReasonInfo(trade, reversalKind, breakoutMode);
             return (
-              <tr key={virtualRow.key} className="trade-row" data-index={virtualRow.index}>
-                <td>{formatDateTime(trade.entryTs)}</td>
-                <td>{formatDateTime(trade.exitTs)}</td>
+              <tr
+                key={virtualRow.key}
+                className={`trade-row ${trade.reason === 'reverse' ? 'reverse-row' : ''}`}
+                data-index={virtualRow.index}
+                data-reason={trade.reason}
+              >
+                <td className="mono-cell">{formatDateTime(trade.entryTs)}</td>
+                <td className="mono-cell">{formatDateTime(trade.exitTs)}</td>
                 <td>
                   <span className={`side-badge ${trade.side}`}>
                     {SIDE_LABEL[trade.side]}
                   </span>
                 </td>
-                <td>{fixed(trade.firstEntryPrice, 1)}</td>
-                <td>
+                <td className="num-cell">{fixed(trade.firstEntryPrice, 1)}</td>
+                <td className="num-cell">
                   <Tooltip {...avgTip(trade)} focusable>
                     <span>{fixed(trade.entryPrice, 1)}</span>
                   </Tooltip>
                 </td>
-                <td>{fixed(trade.exitPrice, 1)}</td>
-                <td>
+                <td className="num-cell">{fixed(trade.exitPrice, 1)}</td>
+                <td className="num-cell">
                   <Tooltip
                     title="BTC 数量"
                     meta={`${qtyText(trade.qty)} BTC`}
@@ -338,12 +428,12 @@ export function MartingaleTradeTable({
                     <span>{qtyText(trade.qty)}</span>
                   </Tooltip>
                 </td>
-                <td>
+                <td className="num-cell">
                   <Tooltip {...marginTip(trade)} focusable>
                     <span>{fixed(trade.notional, 0)}</span>
                   </Tooltip>
                 </td>
-                <td className={liquidated ? 'down' : ''}>
+                <td className={`num-cell ${liquidated ? 'down' : ''}`}>
                   <Tooltip {...liqTip(trade)} focusable>
                     <span>
                       {fixed(trade.liquidationPrice, 1)}
@@ -351,7 +441,7 @@ export function MartingaleTradeTable({
                     </span>
                   </Tooltip>
                 </td>
-                <td className={trade.maxFloatingLoss > 0 ? 'down' : ''}>
+                <td className={`num-cell ${trade.maxFloatingLoss > 0 ? 'down' : ''}`}>
                   <Tooltip
                     title="最大浮亏"
                     meta={`−${fixed(trade.maxFloatingLoss, 2)} USDT（${fixed(
@@ -371,17 +461,17 @@ export function MartingaleTradeTable({
                     </span>
                   </Tooltip>
                 </td>
-                <td className={trade.pnl >= 0 ? 'up' : 'down'}>
+                <td className={`num-cell ${trade.pnl >= 0 ? 'up' : 'down'}`}>
                   {fixedSigned(trade.pnl, 2)}
                 </td>
                 <td
-                  className={
+                  className={`num-cell ${
                     trade.fundingCost > 0
                       ? 'down'
                       : trade.fundingCost < 0
                         ? 'up'
                         : ''
-                  }
+                  }`}
                 >
                   <Tooltip
                     {...fundingTip(
@@ -394,9 +484,18 @@ export function MartingaleTradeTable({
                     <span>{fixedSigned(trade.fundingCost, 2)}</span>
                   </Tooltip>
                 </td>
-                <td>{fixed(trade.balanceAfter, 2)}</td>
-                <td className={liquidated ? 'down' : ''}>
-                  {REASON_LABEL_MG[trade.reason] ?? trade.reason}
+                <td className="num-cell">{fixed(trade.balanceAfter, 2)}</td>
+                <td>
+                  <Tooltip
+                    title="平仓原因"
+                    meta={reasonInfo.label}
+                    content={reasonInfo.tip}
+                    focusable
+                  >
+                    <span className={`trade-reason-badge ${reasonInfo.tone}`}>
+                      {reasonInfo.label}
+                    </span>
+                  </Tooltip>
                 </td>
                 <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td className="trade-basis">
@@ -416,7 +515,7 @@ export function MartingaleTradeTable({
           ) : null}
           {floating ? (
             <tr className="trade-row floating-row" data-floating="true">
-              <td>{formatDateTime(floating.entryTs)}</td>
+              <td className="mono-cell">{formatDateTime(floating.entryTs)}</td>
               <td>
                 <Tooltip
                   title="浮动持仓"
@@ -432,8 +531,8 @@ export function MartingaleTradeTable({
                   {SIDE_LABEL[floating.side]}
                 </span>
               </td>
-              <td>{fixed(floating.firstEntryPrice, 1)}</td>
-              <td>
+              <td className="num-cell">{fixed(floating.firstEntryPrice, 1)}</td>
+              <td className="num-cell">
                 <Tooltip
                   title="持仓均价"
                   meta={`${floating.layers} 层 · 加仓 ${floating.addCount} 次`}
@@ -462,8 +561,8 @@ export function MartingaleTradeTable({
                   <span>{fixed(floating.entryPrice, 1)}</span>
                 </Tooltip>
               </td>
-              <td>{fixed(floating.lastPrice, 1)}</td>
-              <td>
+              <td className="num-cell">{fixed(floating.lastPrice, 1)}</td>
+              <td className="num-cell">
                 <Tooltip
                   title="BTC 数量"
                   meta={`${qtyText(floating.qty)} BTC`}
@@ -476,7 +575,7 @@ export function MartingaleTradeTable({
                   <span>{qtyText(floating.qty)}</span>
                 </Tooltip>
               </td>
-              <td>
+              <td className="num-cell">
                 <Tooltip
                   title="名义与保证金占用"
                   meta={`${fixed(floating.notional, 2)} USDT 名义`}
@@ -495,7 +594,7 @@ export function MartingaleTradeTable({
                   <span>{fixed(floating.notional, 0)}</span>
                 </Tooltip>
               </td>
-              <td>
+              <td className="num-cell">
                 <Tooltip
                   title="强平价（当前浮仓）"
                   meta={`${fixed(floating.liquidationPrice, 1)}`}
@@ -518,7 +617,7 @@ export function MartingaleTradeTable({
                   <span>{fixed(floating.liquidationPrice, 1)}</span>
                 </Tooltip>
               </td>
-              <td className={floating.maxFloatingLoss > 0 ? 'down' : ''}>
+              <td className={`num-cell ${floating.maxFloatingLoss > 0 ? 'down' : ''}`}>
                 <Tooltip
                   title="最大浮亏（本轮至今）"
                   meta={`−${fixed(floating.maxFloatingLoss, 2)} USDT（${fixed(
@@ -535,17 +634,17 @@ export function MartingaleTradeTable({
                   </span>
                 </Tooltip>
               </td>
-              <td className={floating.pnl >= 0 ? 'up' : 'down'}>
+              <td className={`num-cell ${floating.pnl >= 0 ? 'up' : 'down'}`}>
                 {fixedSigned(floating.pnl, 2)}
               </td>
               <td
-                className={
+                className={`num-cell ${
                   floating.fundingCost > 0
                     ? 'down'
                     : floating.fundingCost < 0
                       ? 'up'
                       : ''
-                }
+                }`}
               >
                 <Tooltip
                   {...fundingTip(
@@ -558,7 +657,7 @@ export function MartingaleTradeTable({
                   <span>{fixedSigned(floating.fundingCost, 2)}</span>
                 </Tooltip>
               </td>
-              <td>—</td>
+              <td className="num-cell">—</td>
               <td>未平仓</td>
               <td>
                 {lastBarTs != null

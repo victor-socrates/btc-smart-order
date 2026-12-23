@@ -220,7 +220,7 @@ export function StrategyPanel({
   const title = FALLBACK[strategy];
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // 技术项来自 views.ts，与后端 strategies.ts 实际计算的指标一一对应
   const tabMeta = VIEW_TABS.find((tab) => tab.id === strategy);
   const tech = tabMeta?.tech ?? [];
@@ -272,7 +272,7 @@ export function StrategyPanel({
 
   return (
     <div className="strategy-page">
-      <header className="strategy-head">
+      <header className={`strategy-head${detailsOpen ? '' : ' stuck'}`}>
         <div className="strategy-title">
           <h2>
             {StrategyIcon ? <StrategyIcon className="ui-icon" size={16} /> : null}

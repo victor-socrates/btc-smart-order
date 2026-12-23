@@ -11,9 +11,11 @@ import {
   LoaderCircle,
   LogIn,
   LogOut,
+  ShieldAlert,
   Sparkles,
   TriangleAlert,
 } from 'lucide-react';
+import { StickyTable } from '@/components/StickyTable';
 import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
@@ -26,16 +28,26 @@ import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techUsage } from '@/features/signals/techInfo';
 import {
-  ExitModeControl,
+  ANNUALIZED_RETURN_TIP,
   REGIME_LABEL,
   StatsCards,
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
+  computeAnnualizedReturnPct,
+  computeYearlyPnl,
   dayOf,
+  formatAnnualizedReturn,
+  formatYearPnl,
+  yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
-import type { KdjAlignment, KdjVariant } from '@/types/custom';
+import type {
+  KdjAlignment,
+  KdjLeverage,
+  KdjRiskSummary,
+  KdjVariant,
+} from '@/types/custom';
 import { useKdjResonance } from './hooks/useKdjResonance';
 
 interface Props {
@@ -54,42 +66,98 @@ const VARIANT_COLOR: Record<string, string> = {
   wide: '#4a9eff',
 };
 
-/** 与后端 rules/exits/exitsReverse 对应的兜底文案，请求未回来时也能看到规则 */
-const FALLBACK_RULES = [
-  '全周期单段回测：不做训练/验证切分，每笔开仓只用当时及之前已收盘的数据',
-  '15m KDJ(9,3,3)：K 上穿 D 为金叉（做多），K 下穿 D 为死叉（做空）',
-  '1h KDJ(9,3,3)：同向拐点才算共振，只用已收盘的 1h K 线',
-  '口径 A 严格同小时：15m 拐点收盘时间与 1h 拐点收盘时间相同（差 0 根 15m）',
-  '口径 B 放宽一根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~1 根 15m（15 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
-  '口径 C 放宽两根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~2 根 15m（30 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
-  '口径 A / B / C 是同一段历史里比较挑出来的口径，存在过拟合风险；C 样本量是否足够按 30 笔门槛标注',
-  'J 同向拐头（硬性条件）：15m 的 J 由降转升配多、由升转降配空',
-  '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；趋势市里该次共振直接作废（反手模式只拦开仓/反手，不强制平仓，仍保持始终在场）',
-];
+const LEVERAGE_OPTIONS: KdjLeverage[] = [3, 5, 8, 10];
 
-const FALLBACK_SIZING_EXITS = [
-  '每笔开仓名义固定 10,000 USDT，BTC 数量 = 10,000 USDT ÷ 开仓价',
-  '本金与杠杆：固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT，1 倍杠杆（不加杠杆倍数）；不按盈亏复利，仓位不随账户盈亏放大或缩小',
-  '手续费：开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取，单笔往返合计 10 USDT；反手时平旧仓与开新仓分别计费',
-  '单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费 10 USDT；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动',
-];
+function fmtMoney(value: number): string {
+  return Number.isInteger(value)
+    ? value.toLocaleString('en-US')
+    : value.toFixed(2);
+}
 
-const FALLBACK_ATR_EXITS = [
-  '止损：多头 开仓价 − 1.5×ATR(14)，空头 开仓价 + 1.5×ATR(14)',
-  '止盈：多头 开仓价 + 3×ATR(14)，空头 开仓价 − 3×ATR(14)',
-  '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
-  '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-  ...FALLBACK_SIZING_EXITS,
-];
+function fallbackRisk(leverage: KdjLeverage): KdjRiskSummary {
+  const mmr = 0.005;
+  const longFactor = (1 - 1 / leverage) / (1 - mmr);
+  const shortFactor = (1 + 1 / leverage) / (1 + mmr);
+  const notional = 10_000 * leverage;
+  return {
+    leverage,
+    marginPerTrade: 10_000,
+    notionalPerTrade: notional,
+    maintenanceMarginRate: mmr,
+    feePerSide: Number((notional * 0.0005).toFixed(2)),
+    roundTripFee: Number((notional * 0.0005 * 2).toFixed(2)),
+    longLiquidationFactor: Number(longFactor.toFixed(6)),
+    shortLiquidationFactor: Number(shortFactor.toFixed(6)),
+    longLiquidationMovePct: Number(((longFactor - 1) * 100).toFixed(2)),
+    shortLiquidationMovePct: Number(((shortFactor - 1) * 100).toFixed(2)),
+  };
+}
 
-const FALLBACK_REVERSE_EXITS = [
-  '只在出现反向共振信号时平仓，成交价 = 该根 15m 收盘价',
-  '平仓与反向开仓同一时点完成，按「平 + 开」两笔成本各收一次手续费',
-  '资金费：仅反手模式按 OKX 8 小时结算点逐期扣减（多头付正费率、空头收正费率），每期 = 10,000 USDT 名义 × 当期费率；覆盖不到的结算点按 0 未计并标注',
-  ...FALLBACK_SIZING_EXITS,
-  '数据末尾未平仓位记为浮动持仓，按最后收盘价计浮动，不计入已平仓统计',
-  '不因 KDJ 反向拐头、浮亏扩大或持有时间过长而离场',
-];
+/** 与后端 rules/exitsReverse 对应的兜底文案，请求未回来时也能看到规则 */
+function fallbackRules(leverage: KdjLeverage, risk: KdjRiskSummary): string[] {
+  return [
+    '全周期单段回测：不做训练/验证切分，每笔开仓只用当时及之前已收盘的数据',
+    '15m KDJ(9,3,3)：K 上穿 D 为金叉（做多），K 下穿 D 为死叉（做空）',
+    '1h KDJ(9,3,3)：同向拐点才算共振，只用已收盘的 1h K 线',
+    '口径 A 严格同小时：15m 拐点收盘时间与 1h 拐点收盘时间相同（差 0 根 15m）',
+    '口径 B 放宽一根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~1 根 15m（15 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
+    '口径 C 放宽两根：15m 拐点收盘时间比 1h 拐点收盘时间晚 0~2 根 15m（30 分钟）；1h 拐点收盘晚于 15m 拐点一律不匹配',
+    '口径 A / B / C 是同一段历史里比较挑出来的口径，存在过拟合风险；C 样本量是否足够按 30 笔门槛标注',
+    'J 同向拐头（硬性条件）：15m 的 J 由降转升配多、由升转降配空',
+    `杠杆与仓位：${LEVERAGE_OPTIONS.join('x / ')}x 可选（当前 ${leverage}x）；每笔保证金固定 ${fmtMoney(
+      risk.marginPerTrade,
+    )} USDT，开仓名义 = 保证金 × 杠杆 = ${fmtMoney(
+      risk.notionalPerTrade,
+    )} USDT，BTC 数量 = 开仓名义 ÷ 开仓价；不按盈亏复利`,
+    `逐仓强平：维持保证金率 ${(risk.maintenanceMarginRate * 100).toFixed(
+      1,
+    )}%，多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+      4,
+    )}（约 ${risk.longLiquidationMovePct.toFixed(
+      2,
+    )}%），空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(
+      4,
+    )}（约 +${risk.shortLiquidationMovePct.toFixed(
+      2,
+    )}%）；15m 最低/最高价触及时按强平价强平，强平价随杠杆变化，杠杆越高越容易触发`,
+    '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；趋势市里该次共振直接作废（反手模式只拦开仓/反手，不强制平仓，仍保持始终在场）',
+  ];
+}
+
+function fallbackReverseExits(
+  leverage: KdjLeverage,
+  risk: KdjRiskSummary,
+): string[] {
+  return [
+    '没有止损、没有止盈、没有超时，任何情况下都不强制离场（逐仓强平除外）',
+    '持多期间出现做空共振 → 当根 15m 收盘价平多并立刻开空，反之同理（反手）',
+    '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
+    `逐仓强平：多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+      4,
+    )}（约 ${risk.longLiquidationMovePct.toFixed(
+      2,
+    )}%），空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(
+      4,
+    )}（约 +${risk.shortLiquidationMovePct.toFixed(
+      2,
+    )}%）；15m 最低/最高价触及时按强平价强平`,
+    `仓位与保证金：每笔保证金固定 ${fmtMoney(
+      risk.marginPerTrade,
+    )} USDT，开仓名义 = 保证金 × ${leverage}x = ${fmtMoney(
+      risk.notionalPerTrade,
+    )} USDT，BTC 数量 = 开仓名义 ÷ 开仓价；同一时刻只持一个方向、不加仓`,
+    `资金费：反手模式按 OKX 8 小时结算点逐期扣减（多头付正费率、空头收正费率），每期 = ${fmtMoney(
+      risk.notionalPerTrade,
+    )} USDT 名义 × 当期费率；覆盖不到的结算点按 0 未计并标注`,
+    `单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × ${fmtMoney(
+      risk.notionalPerTrade,
+    )} USDT − 手续费（开、平各 ${fmtMoney(
+      risk.feePerSide,
+    )} USDT）− 资金费；盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另计浮动`,
+    '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜率',
+    '不因 KDJ 反向拐头、浮亏扩大或持有时间过长而离场（除逐仓强平外）',
+  ];
+}
 
 export function KdjResonanceView({
   candles,
@@ -100,14 +168,14 @@ export function KdjResonanceView({
   theme,
   colorMode,
 }: Props) {
-  const backtest = useKdjResonance();
+  const leverage = usePreferences((state) => state.kdjLeverage);
+  const setLeverage = usePreferences((state) => state.setKdjLeverage);
+  const backtest = useKdjResonance(leverage);
   const data = backtest.data ?? null;
   const days = data?.days ?? null;
 
   const [alignment, setAlignment] = useState<KdjAlignment>('strict');
-  const mode = usePreferences((state) => state.exitMode);
-  const setMode = usePreferences((state) => state.setExitMode);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const tech = VIEW_TABS.find((tab) => tab.id === 'K1')?.tech ?? [];
 
@@ -134,14 +202,16 @@ export function KdjResonanceView({
     };
   };
 
+  const risk = data?.risk ?? fallbackRisk(leverage);
   const variants = data?.variants ?? [];
   const active =
-    variants.find((variant) => variant.alignment === alignment && variant.mode === mode) ??
+    variants.find((variant) => variant.alignment === alignment) ??
     variants[0] ??
     null;
-  const activeMode = active?.result ?? null;
-  const sameAlignment = variants.filter((variant) => variant.mode === mode);
-  const wideVariant = sameAlignment.find((variant) => variant.alignment === 'wide') ?? null;
+  const activeResult = active?.result ?? null;
+  const sameAlignment = variants;
+  const wideVariant =
+    sameAlignment.find((variant) => variant.alignment === 'wide') ?? null;
   const history = useChartHistory({
     candles,
     dataVersion,
@@ -150,37 +220,44 @@ export function KdjResonanceView({
     targetTs: data?.from ?? null,
   });
 
-  const markers: ChartMarker[] | undefined = activeMode
+  const markers: ChartMarker[] | undefined = activeResult
     ? buildChartMarkers(
-        activeMode.trades,
-        activeMode.floating,
-        activeMode.status?.barTs ?? data?.barTs ?? null,
+        activeResult.trades,
+        activeResult.floating,
+        activeResult.status?.barTs ?? data?.barTs ?? null,
       )
     : undefined;
 
   // 成交明细按时间正序展示（最新一行在最后），与当前状态、K 线最新标记对齐
-  const trades = activeMode ? activeMode.trades : [];
+  const trades = activeResult ? activeResult.trades : [];
   const select = (variant: KdjVariant) => setAlignment(variant.alignment);
+  const floatingLiquidation = activeResult?.floating?.liquidationPrice ?? null;
 
   return (
     <div className="strategy-page">
-      <header className="strategy-head">
+      <header className={`strategy-head${detailsOpen ? '' : ' stuck'}`}>
         <div className="strategy-title">
           <h2>
             <Sparkles className="ui-icon" size={16} />
             KDJ 双周期拐点共振
           </h2>
           <div className="strategy-actions">
-            <ExitModeControl
-              value={mode}
-              onChange={setMode}
-              modes={
-                data?.modes ?? {
-                  atr: { label: 'ATR 止损止盈', note: 'ATR 止损 + ATR 止盈 + 超时' },
-                  reverse: { label: '反手模式', note: '无止损止盈，反向信号即反手' },
-                }
-              }
-            />
+            <div className="strategy-leverage" role="group" aria-label="杠杆倍数">
+              <span className="strategy-leverage-label">杠杆</span>
+              <div className="switch">
+                {LEVERAGE_OPTIONS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className={leverage === option ? 'active' : ''}
+                    aria-pressed={leverage === option}
+                    onClick={() => setLeverage(option)}
+                  >
+                    {option}x
+                  </button>
+                ))}
+              </div>
+            </div>
             <button
               type="button"
               className={`strategy-collapse-btn ${detailsOpen ? '' : 'collapsed'}`}
@@ -204,7 +281,12 @@ export function KdjResonanceView({
             </span>
             <span className="strategy-tag">
               <ArrowUpDown className="ui-icon" size={11} />
-              多空双向
+              多空双向 · 仅反手模式
+            </span>
+            <span className="strategy-tag">
+              <ShieldAlert className="ui-icon" size={11} />
+              逐仓 {leverage}x · 保证金 {fmtMoney(risk.marginPerTrade)} USDT · 名义{' '}
+              {fmtMoney(risk.notionalPerTrade)} USDT
             </span>
             <span className="strategy-tag regime-range">
               <Gauge className="ui-icon" size={11} />
@@ -224,7 +306,9 @@ export function KdjResonanceView({
             <p className="strategy-desc">
               15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认：只有两边同时出现金叉 / 死叉才动手。
               市况闸门只拦开仓与反手：判定为趋势市时该次共振作废，反手模式保持原仓位不动，因此仍然是
-              「始终在场、不主动平仓」的语义。整段两年（2025-01-01 起{days ? `，共 ${days} 天` : ''}）连续回测、
+              「始终在场、不主动平仓」的语义。唯一离场口径为反手模式；当前 {leverage}x 逐仓下每笔保证金
+              占用 {fmtMoney(risk.marginPerTrade)} USDT、开仓名义 {fmtMoney(risk.notionalPerTrade)} USDT，
+              按公式逐笔计算强平价并检查强平。整段两年（2025-01-01 起{days ? `，共 ${days} 天` : ''}）连续回测、
               不做训练/验证切分，每笔开仓只用当时及之前已收盘的 15m 与 1h K 线，不使用未来数据。
             </p>
             <div className="strategy-tech">
@@ -266,7 +350,7 @@ export function KdjResonanceView({
                     开仓依据
                   </span>
                   <ul className="rule-list">
-                    {(data?.rules ?? FALLBACK_RULES).map((rule) => (
+                    {(data?.rules ?? fallbackRules(leverage, risk)).map((rule) => (
                       <li key={rule}>{rule}</li>
                     ))}
                   </ul>
@@ -277,12 +361,11 @@ export function KdjResonanceView({
                     平仓依据
                   </span>
                   <ul className="rule-list">
-                    {(mode === 'atr'
-                      ? data?.exits ?? FALLBACK_ATR_EXITS
-                      : data?.exitsReverse ?? FALLBACK_REVERSE_EXITS
-                    ).map((rule) => (
-                      <li key={rule}>{rule}</li>
-                    ))}
+                    {(data?.exitsReverse ?? fallbackReverseExits(leverage, risk)).map(
+                      (rule) => (
+                        <li key={rule}>{rule}</li>
+                      ),
+                    )}
                   </ul>
                 </section>
               </div>
@@ -310,16 +393,18 @@ export function KdjResonanceView({
                 </button>
               </div>
             </div>
-            {data ? (
-              <p className="chart-hint">
-                参数：KDJ({data.params.kdj.n}, {data.params.kdj.k}, {data.params.kdj.d}) · 固定本金{' '}
-                {data.params.principal} USDT · 每笔开仓名义固定 {data.params.notionalPerTrade} USDT（
-                {data.params.leverage}x 杠杆）· ATR 口径 止损 {data.params.atrStop} ATR / 止盈{' '}
-                {data.params.atrTake} ATR / 超时 {data.params.atrMaxBars} 根 · 手续费开平各按 10,000
-                名义 × {(data.params.feeRate * 100).toFixed(2)}% = 5 USDT（反手 = 平 + 开 两笔）· 全周期
-                单段统计，少于 {data.params.minTrades} 笔标注样本不足。
-              </p>
-            ) : null}
+            <p className="chart-hint">
+              参数：KDJ({data?.params.kdj.n ?? 9}, {data?.params.kdj.k ?? 3},{' '}
+              {data?.params.kdj.d ?? 3}) · 固定本金 {fmtMoney(data?.params.principal ?? 100_000)}{' '}
+              USDT · 每笔保证金占用 {fmtMoney(risk.marginPerTrade)} USDT · 杠杆 {leverage}x →
+              开仓名义 {fmtMoney(risk.notionalPerTrade)} USDT · 维持保证金率{' '}
+              {(risk.maintenanceMarginRate * 100).toFixed(1)}% · 多头强平价 = 开仓价 ×{' '}
+              {risk.longLiquidationFactor.toFixed(4)}（{risk.longLiquidationMovePct.toFixed(2)}%）·
+              空头强平价 = 开仓价 × {risk.shortLiquidationFactor.toFixed(4)}（+
+              {risk.shortLiquidationMovePct.toFixed(2)}%）· 手续费开/平各{' '}
+              {fmtMoney(risk.feePerSide)} USDT（往返 {fmtMoney(risk.roundTripFee)} USDT）· 全周期
+              单段统计，少于 {data?.params.minTrades ?? 30} 笔标注样本不足。
+            </p>
           </>
         ) : null}
       </header>
@@ -328,8 +413,8 @@ export function KdjResonanceView({
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在拉取 2025-01-01 至今的两年 15m 与 1h 已收盘历史并逐根回放，首次约 20–60 秒；之后每根新
-            K 线收盘自动重算…
+            正在拉取 2025-01-01 至今的两年 15m 与 1h 已收盘历史，并按 {leverage}x 杠杆逐根回放（含逐仓强平检查），首次约
+            20–60 秒；之后每根新 K 线收盘自动重算…
           </span>
         </div>
       ) : null}
@@ -344,13 +429,15 @@ export function KdjResonanceView({
       {data ? (
         <>
           <section className="panel-block">
-            <h3>三档共振口径对照 · 当前离场口径：{data.modes[mode].label}</h3>
-            <table className="trades-table">
-              <thead>
+            <h3>三档共振口径对照 · 仅反手模式 · 逐仓 {data.risk.leverage}x</h3>
+            <StickyTable
+              className="kdj-compare-table"
+              colWidths={[108, 46, 64, 79, 119, 119, 96, 118, 88, 75, 75, 75, 81, 100, 56]}
+              head={
                 <tr>
                   <th>共振口径</th>
-                  <th>笔数</th>
-                  <th>
+                  <th className="num-head">笔数</th>
+                  <th className="num-head">
                     <span className="th-tip-label">
                       胜率
                       <Tooltip
@@ -362,7 +449,7 @@ export function KdjResonanceView({
                       </Tooltip>
                     </span>
                   </th>
-                  <th>
+                  <th className="num-head">
                     <span className="th-tip-label">
                       盈亏比
                       <Tooltip
@@ -374,75 +461,137 @@ export function KdjResonanceView({
                       </Tooltip>
                     </span>
                   </th>
-                  <th>净盈亏</th>
-                  <th>盈亏净值</th>
-                  <th>累计资金费</th>
-                  <th>最大回撤</th>
-                  <th>反手次数</th>
-                  <th>浮动持仓</th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      2025 年盈亏
+                      <Tooltip {...yearPnlMethodTipProps(2025)} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="2025 年盈亏说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      2026 年盈亏
+                      <Tooltip {...yearPnlMethodTipProps(2026)} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="2026 年盈亏说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">净盈亏</th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      平均年化收益率
+                      <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="平均年化收益率说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">累计资金费</th>
+                  <th className="num-head">强平次数</th>
+                  <th className="num-head">最大回撤</th>
+                  <th className="num-head">反手次数</th>
+                  <th className="num-head">浮动持仓</th>
                   <th>样本量</th>
                   <th>备注</th>
                 </tr>
-              </thead>
-              <tbody>
-                {sameAlignment.map((variant) => {
-                  const result = variant.result;
-                  const flag = result.stats.netPnl <= 0 ? '全周期亏损' : '';
-                  return (
-                    <tr
-                      key={variant.id}
-                      className={`combo-row ${active?.id === variant.id ? 'selected' : ''}`}
-                      onClick={() => select(variant)}
+              }
+            >
+              {sameAlignment.map((variant) => {
+                const result = variant.result;
+                const flag = result.stats.netPnl <= 0 ? '全周期亏损' : '';
+                const yearlyPnl = computeYearlyPnl(result, data.from, data.to);
+                const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+                return (
+                  <tr
+                    key={variant.id}
+                    className={`combo-row ${active?.id === variant.id ? 'selected' : ''}`}
+                    onClick={() => select(variant)}
+                  >
+                    <td>{variant.alignmentLabel}</td>
+                    <td className="num-cell">{result.stats.count}</td>
+                    <td className="num-cell">{fixed(result.stats.winRate, 1)}%</td>
+                    <td className="num-cell">{fixed(result.stats.profitFactor, 2)}</td>
+                    {yearlyPnl.map((item) => (
+                      <td
+                        key={item.year}
+                        className={`num-cell ${
+                          item.pnl === null
+                            ? ''
+                            : item.pnl >= 0
+                              ? 'up'
+                              : 'down'
+                        }`}
+                      >
+                        {formatYearPnl(item)}
+                      </td>
+                    ))}
+                    <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
+                      {fixedSigned(result.stats.netPnl, 2)}
+                    </td>
+                    <td
+                      className={`num-cell ${
+                        annualizedPct === null
+                          ? ''
+                          : annualizedPct >= 0
+                            ? 'up'
+                            : 'down'
+                      }`}
                     >
-                      <td>{variant.alignmentLabel}</td>
-                      <td>{result.stats.count}</td>
-                      <td>{fixed(result.stats.winRate, 1)}%</td>
-                      <td>{fixed(result.stats.profitFactor, 2)}</td>
-                      <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
-                        {fixedSigned(result.stats.netPnl, 2)}
-                      </td>
-                      <td className={result.balance >= 100_000 ? 'up' : 'down'}>
-                        {fixed(result.balance, 2)}
-                      </td>
-                      <td
-                        className={
-                          result.funding?.applied
-                            ? result.funding.totalCost > 0
-                              ? 'down'
-                              : result.funding.totalCost < 0
-                                ? 'up'
-                                : ''
-                            : ''
-                        }
-                      >
-                        {result.funding?.applied
-                          ? fixedSigned(result.funding.totalCost, 2)
-                          : '—'}
-                      </td>
-                      <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
-                      <td>{mode === 'reverse' ? `${result.reversals} 次` : '—'}</td>
-                      <td
-                        className={
-                          result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : ''
-                        }
-                      >
-                        {result.floating ? fixedSigned(result.floating.pnl, 2) : '无'}
-                      </td>
-                      <td className={variant.enough ? '' : 'down'}>
-                        {variant.enough
-                          ? `足够（≥${data.params.minTrades} 笔）`
-                          : `不足（<${data.params.minTrades} 笔）`}
-                      </td>
-                      <td className={flag ? 'down' : ''}>{flag || '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      {formatAnnualizedReturn(annualizedPct)}
+                    </td>
+                    <td
+                      className={`num-cell ${
+                        result.funding?.applied
+                          ? result.funding.totalCost > 0
+                            ? 'down'
+                            : result.funding.totalCost < 0
+                              ? 'up'
+                              : ''
+                          : ''
+                      }`}
+                    >
+                      {result.funding?.applied
+                        ? fixedSigned(result.funding.totalCost, 2)
+                        : '—'}
+                    </td>
+                    <td className={`num-cell ${variant.liquidationCount > 0 ? 'down' : ''}`}>
+                      {variant.liquidationCount} 次
+                    </td>
+                    <td className="num-cell">{fixed(result.stats.maxDrawdown, 2)}%</td>
+                    <td className="num-cell">{result.reversals} 次</td>
+                    <td
+                      className={`num-cell ${
+                        result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : ''
+                      }`}
+                    >
+                      {result.floating ? fixedSigned(result.floating.pnl, 2) : '无'}
+                    </td>
+                    <td className={variant.enough ? '' : 'down'}>
+                      {variant.enough
+                        ? `足够（≥${data.params.minTrades} 笔）`
+                        : `不足（<${data.params.minTrades} 笔）`}
+                    </td>
+                    <td className={flag ? 'down' : ''}>{flag || '—'}</td>
+                  </tr>
+                );
+              })}
+            </StickyTable>
             {wideVariant ? (
               <p className={`chart-hint ${wideVariant.enough ? '' : 'down'}`}>
-                C 放宽两根（当前{mode === 'atr' ? 'ATR 止损止盈' : '反手模式'}）：共{' '}
-                {wideVariant.result.stats.count} 笔，
+                C 放宽两根（反手模式 · {leverage}x）：共 {wideVariant.result.stats.count} 笔，其中强平{' '}
+                {wideVariant.liquidationCount} 次（{wideVariant.liquidationRatePct}%），
                 {wideVariant.enough
                   ? `达到 ${data.params.minTrades} 笔统计门槛，样本量足够`
                   : `不足 ${data.params.minTrades} 笔，样本量不足，结论仅作参考`}
@@ -453,22 +602,105 @@ export function KdjResonanceView({
             <p className="chart-hint">
               点击行切换下方统计卡 / 图表标记 / 成交明细；回测区间 {dayOf(data.from)} →{' '}
               {dayOf(data.to)}（{data.bars} 根 15m，连续单段）。平均开仓间隔{' '}
-              {activeMode
-                ? openInterval(data.from, data.to, activeMode.stats.count).value
+              {activeResult
+                ? openInterval(data.from, data.to, activeResult.stats.count).value
                 : '--'}
               。
             </p>
           </section>
 
-          {activeMode ? (
+          {activeResult ? (
             <>
+              <section className="panel-block">
+                <h3>杠杆与强平 · {data.risk.leverage}x 逐仓</h3>
+                <div className="stats-grid">
+                  <div className="stat-card">
+                    <span className="stat-card-label">当前杠杆</span>
+                    <span className="stat-card-value">{data.risk.leverage}x</span>
+                    <span className="stat-card-hint">3x / 5x / 8x / 10x · 选择已记住</span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">每笔保证金占用</span>
+                    <span className="stat-card-value">
+                      {fmtMoney(data.risk.marginPerTrade)} USDT
+                    </span>
+                    <span className="stat-card-hint">固定，不随杠杆变化</span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">开仓名义</span>
+                    <span className="stat-card-value">
+                      {fmtMoney(data.risk.notionalPerTrade)} USDT
+                    </span>
+                    <span className="stat-card-hint">= 保证金 × {data.risk.leverage}</span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">多头强平价</span>
+                    <span className="stat-card-value">
+                      开仓价 × {data.risk.longLiquidationFactor.toFixed(4)}
+                    </span>
+                    <span className="stat-card-hint">
+                      约 {data.risk.longLiquidationMovePct.toFixed(2)}% · 维持保证金率{' '}
+                      {(data.risk.maintenanceMarginRate * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">空头强平价</span>
+                    <span className="stat-card-value">
+                      开仓价 × {data.risk.shortLiquidationFactor.toFixed(4)}
+                    </span>
+                    <span className="stat-card-hint">
+                      约 +{data.risk.shortLiquidationMovePct.toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">双边手续费</span>
+                    <span className="stat-card-value">
+                      {fmtMoney(data.risk.roundTripFee)} USDT
+                    </span>
+                    <span className="stat-card-hint">
+                      开 / 平各 {fmtMoney(data.risk.feePerSide)} USDT
+                    </span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">本口径强平次数</span>
+                    <span
+                      className={`stat-card-value ${
+                        active.liquidationCount > 0 ? 'down' : ''
+                      }`}
+                    >
+                      {active.liquidationCount} 次
+                    </span>
+                    <span className="stat-card-hint">
+                      占已平仓 {active.liquidationRatePct}%
+                    </span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-card-label">当前持仓强平价</span>
+                    <span className="stat-card-value">
+                      {floatingLiquidation ? fixed(floatingLiquidation, 1) : '空仓'}
+                    </span>
+                    <span className="stat-card-hint">
+                      {activeResult.floating
+                        ? `${
+                            activeResult.floating.side === 'long' ? '多' : '空'
+                          }头 · 开仓 ${fixed(activeResult.floating.entryPrice, 1)}`
+                        : '当前没有未平仓位'}
+                    </span>
+                  </div>
+                </div>
+                <p className="chart-hint muted">
+                  逐仓强平价按「(1 ± 1/杠杆) ÷ (1 ± 维持保证金率)」推导：杠杆越高强平价越接近开仓价，越容易触发强平；
+                  强平按强平价成交、未计滑点与强平费，亏损基本等于该笔保证金。
+                </p>
+              </section>
+
               <StatusPanel
-                status={activeMode.status}
+                status={activeResult.status}
                 refreshing={backtest.isFetching}
                 modeLabel={active?.label}
               />
 
-              <StatsCards result={activeMode} from={data.from} to={data.to} />
+              <StatsCards result={activeResult} from={data.from} to={data.to} />
 
               <section className="strategy-chart-wrap">
                 <div className="strategy-chart">
@@ -481,7 +713,7 @@ export function KdjResonanceView({
                     dataVersion={history.dataVersion}
                     markers={markers}
                     markerColor={VARIANT_COLOR[active?.alignment ?? 'strict'] ?? '#4a9eff'}
-                    equity={activeMode.equity}
+                    equity={activeResult.equity}
                     onLoadOlder={history.loadOlder}
                     loadingOlder={history.loadingOlder}
                     hasOlder={history.hasOlder}
@@ -491,8 +723,8 @@ export function KdjResonanceView({
               </section>
 
               <section className="panel-block">
-                <h3>按日盈亏净值走势 · {activeMode.label}</h3>
-                <DailyEquityChart points={activeMode.equity} />
+                <h3>按日盈亏净值走势 · {activeResult.label}</h3>
+                <DailyEquityChart points={activeResult.equity} />
               </section>
 
               <section className="panel-block">
@@ -500,13 +732,22 @@ export function KdjResonanceView({
                   label={active?.label ?? ''}
                   count={trades.length}
                   note={data.regimeNote}
+                  hint={`杠杆 ${data.risk.leverage}x 逐仓：每笔保证金 ${fmtMoney(
+                    data.risk.marginPerTrade,
+                  )} USDT，开仓名义 ${fmtMoney(
+                    data.risk.notionalPerTrade,
+                  )} USDT；多头强平价 = 开仓价 × ${data.risk.longLiquidationFactor.toFixed(
+                    4,
+                  )}，空头强平价 = 开仓价 × ${data.risk.shortLiquidationFactor.toFixed(
+                    4,
+                  )}；逐仓强平按强平价成交，成交明细的原因列显示为「强平」。`}
                 />
-                {trades.length || activeMode.floating ? (
+                {trades.length || activeResult.floating ? (
                   <TradeTable
                     trades={trades}
-                    floating={activeMode.floating}
-                    lastBarTs={activeMode.status?.barTs ?? data.barTs ?? null}
-                    fundingApplied={activeMode.funding?.applied ?? false}
+                    floating={activeResult.floating}
+                    lastBarTs={activeResult.status?.barTs ?? data.barTs ?? null}
+                    fundingApplied={activeResult.funding?.applied ?? false}
                   />
                 ) : (
                   <p className="empty-hint">该变体在全周期没有成交。</p>
@@ -519,16 +760,19 @@ export function KdjResonanceView({
 
       <ul className="disclaimer disclaimer-list">
         <li>
-          全周期单段回测（两年：2025-01-01 起{days ? `，共 ${days} 天` : ''}连续，不做训练/验证切分）：交易所历史 15m 与 1h 已收盘 K 线逐根回放，按收盘价成交
+          全周期单段回测（两年：2025-01-01 起{days ? `，共 ${days} 天` : ''}连续，不做训练/验证切分）：交易所历史 15m 与 1h 已收盘 K 线逐根回放，按收盘价成交；唯一离场口径为反手模式（无止损、无止盈、无超时，反向共振信号即平旧仓并反手），另按所选杠杆逐根检查逐仓强平
         </li>
         <li>
-          固定本金 100,000 USDT，每笔开仓名义固定 10,000 USDT（1 倍杠杆，不加杠杆倍数，不按盈亏复利），单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 10,000 − 手续费
+          固定本金 100,000 USDT，每笔保证金固定 10,000 USDT（不按盈亏复利）；开仓名义 = 10,000 USDT × 当前杠杆（{leverage}x → {fmtMoney(risk.notionalPerTrade)} USDT），BTC 数量 = 开仓名义 ÷ 开仓价，单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 开仓名义 − 手续费 − 资金费
         </li>
         <li>
-          开仓、平仓各按 10,000 USDT 名义 × 0.05% = 5 USDT 收取（双边共 10 USDT，反手按平仓 + 开仓两笔分别计费）
+          逐仓强平：维持保证金率 {(risk.maintenanceMarginRate * 100).toFixed(1)}%，多头强平价 = 开仓价 × (1 − 1/杠杆) ÷ (1 − 维持保证金率)，空头强平价 = 开仓价 × (1 + 1/杠杆) ÷ (1 + 维持保证金率)；15m 最低 / 最高价触及时按强平价强平，未计滑点、强平费与阶梯维持保证金；杠杆越高强平价越近、越容易触发强平
         </li>
         <li>
-          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点；反手模式按 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率），费率历史从 2025-01-01 起（OKX 近期 + Binance U 本位 BTCUSDT 永续补齐早期），仍覆盖不到的结算点没有编造费率、按 0 未计并逐笔标注；ATR 口径不计资金费
+          开仓、平仓各按开仓名义 × 0.05% 收取，{leverage}x 下开 / 平各 {fmtMoney(risk.feePerSide)} USDT（双边共 {fmtMoney(risk.roundTripFee)} USDT，反手按平仓 + 开仓两笔分别计费）
+        </li>
+        <li>
+          盈亏净值 = 100,000 + 累计已实现盈亏，末尾未平仓位另标浮动，不含滑点；反手模式按 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率），每期 = 当前开仓名义 × 当期费率；费率历史从 2025-01-01 起（OKX 近期 + Binance U 本位 BTCUSDT 永续补齐早期），仍覆盖不到的结算点没有编造费率、按 0 未计并逐笔标注
         </li>
         <li>
           每笔只用当时及之前已收盘的数据；数据末尾未平的仓位按最后收盘价计浮动，不计入已平仓笔数与胜率

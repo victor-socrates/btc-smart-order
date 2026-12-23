@@ -31,7 +31,9 @@ export type View =
   | 'M3'
   | 'M4'
   | 'M4R'
-  | 'M5';
+  | 'M5'
+  | 'M6'
+  | 'M7';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -169,19 +171,19 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M1',
-    label: 'M1 · 经典等距 2x',
+    label: 'M1 · 经典等距马丁 2x',
     icon: ShieldAlert,
     tech: [{ label: 'K 线主图（仅已收盘）', id: 'kline' }],
   },
   {
     id: 'M2',
-    label: 'M2 · 温和 1.5x 等距',
+    label: 'M2 · 软马丁等距 1.5x',
     icon: ShieldAlert,
     tech: [{ label: 'K 线主图（仅已收盘）', id: 'kline' }],
   },
   {
     id: 'M3',
-    label: 'M3 · ATR 间距 2x',
+    label: 'M3 · ATR 动态间距马丁 2x',
     icon: ShieldAlert,
     tech: [
       { label: 'ATR(14)', id: 'atr' },
@@ -190,7 +192,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M4',
-    label: 'M4 · 趋势过滤 2x',
+    label: 'M4 · 趋势过滤马丁 2x',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
@@ -199,7 +201,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M4R',
-    label: 'M4R · 趋势反转反手',
+    label: 'M4R · EMA 交叉反手马丁',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
@@ -208,10 +210,30 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M5',
-    label: 'M5 · 反马丁盈利加仓',
+    label: 'M5 · 反马丁盈利金字塔',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M6',
+    label: 'M6 · M4 突破止损 C2',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'KDJ(9,3,3) · 突破过滤', id: 'kdj', indicator: 'kdj' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M7',
+    label: 'M7 · M4 突破止损 C6',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'KDJ(9,3,3) · 突破过滤', id: 'kdj', indicator: 'kdj' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -256,7 +278,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'],
+    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7'],
   },
 ];
 

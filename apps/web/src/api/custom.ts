@@ -7,8 +7,11 @@ import type {
 } from '@/types/custom';
 
 /** 首次要翻页取两年 15m + 1h 历史，给足超时时间 */
-export async function fetchKdjResonance(): Promise<KdjResonanceResult> {
+export async function fetchKdjResonance(
+  leverage: number,
+): Promise<KdjResonanceResult> {
   const { data } = await api.get<KdjResonanceResult>('/custom/kdj-resonance', {
+    params: { leverage },
     timeout: 300_000,
   });
   return data;

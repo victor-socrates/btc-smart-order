@@ -1,6 +1,6 @@
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { ExitMode } from '@/types/backtest';
-import type { MartingaleScheme } from '@/types/custom';
+import type { KdjRiskSummary, MartingaleScheme } from '@/types/custom';
 
 /** 策略总流程的阶段：数据 → 过滤 → 开仓 → 平仓 → 执行口径 */
 export type FlowStage = '数据' | '过滤' | '开仓' | '平仓' | '执行';
@@ -30,7 +30,7 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    keys: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5'],
+    keys: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7'],
   },
 ];
 
@@ -144,10 +144,11 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
     label: 'KDJ 双周期拐点共振',
     regime: 'range',
     description:
-      '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；只在震荡市开仓，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）与 ATR / 反手两套离场口径回测。',
+      '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；只在震荡市开仓与反手，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）回测。仅保留反手模式（无止损止盈超时，反向共振即反手），并支持 3x / 5x / 8x / 10x 逐仓杠杆（默认 5x、选择本地记忆）：每笔保证金固定 10,000 USDT，开仓名义 = 10,000 × 杠杆，按维持保证金率 0.5% 逐笔计算强平价，杠杆越高越容易触发强平。',
     data: [
       '15m 已收盘 K 线（交易） + 1h 已收盘 K 线（确认）',
       'KDJ(9,3,3)：两端只用收盘时间不晚于开仓时刻的 K 线',
+      '杠杆 3x / 5x / 8x / 10x（默认 5x，选择保存在浏览器本地）',
     ],
   },
   K2: {
@@ -216,6 +217,32 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
     data: [
       '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
       'EMA20 / EMA60：开首单判方向 + 持仓期间每根收盘检测金叉 / 死叉反手',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M6: {
+    key: 'M6',
+    label: 'M6 · M4 突破止损 C2',
+    regime: 'both',
+    description:
+      'M4 子策略变体：基础策略与 M4 完全一致（EMA20/60 趋势过滤开首单、1% 固定间距、2x、最多 5 层、固定止盈、无硬止损），只额外叠加 C2 双向放量突破止损（向上：量比 ≥4× + KDJ K<80 + 突破前 20/50 根高点 + ATR% 扩张；向下：量比 ≥4× + KDJ K>20 + 跌破前 20/50 根低点 + ATR% 扩张）。持同向仓不动作，持反向仓（空遇向上 / 多遇向下）当根 15m 收盘立即按收盘价止损；不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'EMA20 / EMA60：开首单判方向；持仓期间每根收盘判定是否触发突破止损',
+      'KDJ(9,3,3)、量比、唐奇安 20/50、ATR%：全部只用当根及之前已收盘 15m 数据',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M7: {
+    key: 'M7',
+    label: 'M7 · M4 突破止损 C6',
+    regime: 'both',
+    description:
+      'M4 子策略变体：基础策略与 M4 完全一致，突破信号换成 C6 强档口径（量比 ≥6× + KDJ 过滤 + 向上突破前 20/50 根高点 / 向下跌破前 20/50 根低点，无 ATR% 条件）。同样只在方向相反时止损：向上突破只平空仓、向下突破只平多仓，信号当根 15m 收盘止损；下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
+      'EMA20 / EMA60：开首单判方向；持仓期间每根收盘判定是否触发突破止损',
+      'KDJ(9,3,3)、量比、唐奇安 20/50：全部只用当根及之前已收盘 15m 数据',
       '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
     ],
   },
@@ -371,18 +398,46 @@ export function buildComboSteps(input: {
   ];
 }
 
-/** KDJ 双周期拐点共振：开仓流程固定为 15m 方向 + 1h 确认 + J 拐头，离场取接口文案 */
+/** KDJ 双周期拐点共振：开仓流程固定为 15m 方向 + 1h 确认 + J 拐头；唯一离场口径为反手，另计逐仓强平 */
 export function buildKdjSteps(input: {
-  mode: ExitMode;
-  exits: string[];
   exitsReverse: string[];
+  risk?: KdjRiskSummary;
   loading?: boolean;
 }): FlowStep[] {
-  const { mode, exits, exitsReverse, loading } = input;
-  const close = (mode === 'atr' ? exits : exitsReverse).filter(
+  const { exitsReverse, risk, loading } = input;
+  const close = exitsReverse.filter(
     (rule) => !NOISE_EXIT.test(rule) && !DATA_RULE.test(rule),
   );
   const placeholder = loading ? '正在加载规则…' : '暂无规则说明';
+  const leverage = risk?.leverage;
+  const money = (value: number) =>
+    Number.isInteger(value) ? value.toLocaleString('en-US') : value.toFixed(2);
+  const execution = risk
+    ? [
+        `固定本金 100,000 USDT，每笔保证金固定 ${money(
+          risk.marginPerTrade,
+        )} USDT；当前 ${risk.leverage}x 杠杆下开仓名义 ${money(
+          risk.notionalPerTrade,
+        )} USDT（= 保证金 × 杠杆），不按盈亏复利`,
+        `开仓、平仓各按开仓名义 × 0.05% 收取（当前开 / 平各 ${money(
+          risk.feePerSide,
+        )} USDT，往返 ${money(risk.roundTripFee)} USDT）；反手按平 + 开两笔计费`,
+        `逐仓强平：维持保证金率 ${(risk.maintenanceMarginRate * 100).toFixed(
+          1,
+        )}%，多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+          4,
+        )}（约 ${risk.longLiquidationMovePct.toFixed(
+          2,
+        )}%）；空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(
+          4,
+        )}（约 +${risk.shortLiquidationMovePct.toFixed(
+          2,
+        )}%）；15m 最低 / 最高价触及即按强平价强平，杠杆越高越容易触发`,
+        `单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 当前开仓名义 − 手续费 − 资金费；盈亏净值 = 100,000 + 累计已实现盈亏`,
+        '唯一离场口径为反手模式：无止损、无止盈、无超时（逐仓强平除外）',
+        '15m 已收盘 K 线逐根回放，按收盘价成交；末尾未平仓位单列浮动',
+      ]
+    : EXECUTION_ITEMS;
 
   return [
     {
@@ -403,6 +458,15 @@ export function buildKdjSteps(input: {
         'J 同向拐头（硬性）：15m 的 J 由降转升配多、由升转降配空',
         '共振口径（单向）：A 差 0 根 · B 15m 收盘晚 0~1 根（≤15 分钟）· C 晚 0~2 根（≤30 分钟）；1h 拐点收盘晚于 15m 拐点不匹配',
         '同一时刻只持一个方向，不加仓也不减仓',
+        leverage
+          ? `逐仓 ${leverage}x：每笔保证金占用 ${money(
+              risk.marginPerTrade,
+            )} USDT，开仓名义 ${money(
+              risk.notionalPerTrade,
+            )} USDT；多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+              4,
+            )}，空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(4)}`
+          : '杠杆可选 3x / 5x / 8x / 10x（默认 5x，选择本地记忆）',
       ],
     },
     {
@@ -411,7 +475,7 @@ export function buildKdjSteps(input: {
     },
     {
       stage: '执行',
-      items: EXECUTION_ITEMS,
+      items: execution,
     },
   ];
 }
@@ -445,7 +509,9 @@ export function buildMartingaleSteps(input: {
       ? [
           p.reversalOnTrend
             ? 'EMA20 / EMA60：开首单判方向，持仓期间每根收盘检测金叉 / 死叉并立即反手'
-            : 'EMA20 / EMA60：只在开首单那根收盘判定方向',
+            : p.breakoutReversal
+              ? 'EMA20 / EMA60：开首单判方向；持仓期间每根收盘检查双向放量突破信号（持同向仓不操作，持反向仓才收盘止损，下一根按 EMA20/60 重判方向）'
+              : 'EMA20 / EMA60：只在开首单那根收盘判定方向',
         ]
       : []),
     ...(p.spacingType === 'atr'
@@ -461,7 +527,9 @@ export function buildMartingaleSteps(input: {
         p.trendFilter
           ? p.reversalOnTrend
             ? '趋势过滤 + 交叉反手：EMA20 ≥ EMA60 只做多、EMA20 < EMA60 只做空；持仓期间出现金叉 / 死叉时当根收盘立即平掉当前轮并反向开新一轮'
-            : '趋势过滤：EMA20 ≥ EMA60 只做多、EMA20 < EMA60 只做空；一轮中途 EMA 翻转不改变方向'
+            : p.breakoutReversal
+              ? `基础策略与 M4 相同：EMA20 ≥ EMA60 做多、EMA20 < EMA60 做空，1% 固定间距、2x、最多 ${p.maxLayers} 层与固定止盈；只叠加 ${p.breakoutMode ?? ''} 双向放量突破止损。持同向仓不操作，持反向仓（空遇向上突破 / 多遇向下突破）才在信号当根收盘止损；不在同一收盘价强制开仓，下一根按 M4 的 EMA20/60 重新判断开仓方向`
+              : '趋势过滤：EMA20 ≥ EMA60 只做多、EMA20 < EMA60 只做空；一轮中途 EMA 翻转不改变方向'
           : '无趋势过滤：固定做多',
         ...scheme.riskNotes,
       ],
@@ -485,7 +553,12 @@ export function buildMartingaleSteps(input: {
               '趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根 15m 收盘立即以收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费',
               '若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不再反手',
             ]
-          : []),
+          : p.breakoutReversal
+            ? [
+                '突破止损：持仓期间当根 15m 收盘确认放量向上突破信号时，持多仓同向不动作、继续按 M4 执行，持空仓反向立即按收盘价平空止损（只收平仓费）；确认放量向下突破信号时，持空仓同向不动作，持多仓反向立即按收盘价平多止损（只收平仓费）',
+                '止损后不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机（EMA 未转向时可能继续原方向开仓）；空仓时出现突破不额外开仓；若突破当根已先触发止盈 / 强平，则按原有离场结束，不再止损',
+              ]
+            : []),
         '平仓 / 爆仓后下一根 15m 收盘重新开初始订单；同一根 K 线先沿不利方向处理加仓与强平，再检查止盈 / 止损',
       ],
     },

@@ -14,6 +14,7 @@ import {
   Sparkles,
   TriangleAlert,
 } from 'lucide-react';
+import { StickyTable } from '@/components/StickyTable';
 import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
@@ -26,6 +27,7 @@ import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techUsage } from '@/features/signals/techInfo';
 import {
+  ANNUALIZED_RETURN_TIP,
   ExitModeControl,
   PAYOFF_RATIO_TIP,
   REGIME_LABEL,
@@ -34,7 +36,12 @@ import {
   TradeSectionTitle,
   TradeTable,
   WIN_RATE_TIP,
+  computeAnnualizedReturnPct,
+  computeYearlyPnl,
   dayOf,
+  formatAnnualizedReturn,
+  formatYearPnl,
+  yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
 import type { ExitMode } from '@/types/backtest';
@@ -106,7 +113,7 @@ export function FearGreedView({
   });
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const tech = VIEW_TABS.find((tab) => tab.id === 'K2')?.tech ?? [];
 
@@ -164,7 +171,7 @@ export function FearGreedView({
 
   return (
     <div className="strategy-page">
-      <header className="strategy-head">
+      <header className={`strategy-head${detailsOpen ? '' : ' stuck'}`}>
         <div className="strategy-title">
           <h2>
             <Sparkles className="ui-icon" size={16} />
@@ -338,12 +345,14 @@ export function FearGreedView({
             <p className={`chart-hint ${data.selectionEnough[mode] ? '' : 'down'}`}>
               {data.selectionNote[mode]}
             </p>
-            <table className="trades-table">
-              <thead>
+            <StickyTable
+              className="fear-greed-compare-table"
+              colWidths={[130, 52, 64, 78, 106, 106, 96, 122, 88, 74, 74, 74, 108, 128]}
+              head={
                 <tr>
                   <th>恐惧指数阈值</th>
-                  <th>笔数</th>
-                  <th>
+                  <th className="num-head">笔数</th>
+                  <th className="num-head">
                     <span className="th-tip-label">
                       胜率
                       <Tooltip title="胜率" content={WIN_RATE_TIP} focusable>
@@ -351,7 +360,7 @@ export function FearGreedView({
                       </Tooltip>
                     </span>
                   </th>
-                  <th>
+                  <th className="num-head">
                     <span className="th-tip-label">
                       盈亏比
                       <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
@@ -359,83 +368,143 @@ export function FearGreedView({
                       </Tooltip>
                     </span>
                   </th>
-                  <th>净盈亏</th>
-                  <th>盈亏净值</th>
-                  <th>累计资金费</th>
-                  <th>最大回撤</th>
-                  <th>反手次数</th>
-                  <th>浮动持仓</th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      2025 年盈亏
+                      <Tooltip {...yearPnlMethodTipProps(2025)} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="2025 年盈亏说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      2026 年盈亏
+                      <Tooltip {...yearPnlMethodTipProps(2026)} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="2026 年盈亏说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">净盈亏</th>
+                  <th className="num-head">
+                    <span className="th-tip-label">
+                      平均年化收益率
+                      <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
+                        <Info
+                          className="ui-icon th-tip-icon"
+                          size={11}
+                          aria-label="平均年化收益率说明"
+                        />
+                      </Tooltip>
+                    </span>
+                  </th>
+                  <th className="num-head">累计资金费</th>
+                  <th className="num-head">最大回撤</th>
+                  <th className="num-head">反手次数</th>
+                  <th className="num-head">浮动持仓</th>
                   <th>样本量</th>
                   <th>备注</th>
                 </tr>
-              </thead>
-              <tbody>
-                {data.candidates.map((candidate) => {
-                  const result = candidate.modes[mode];
-                  const enough = result.stats.count >= data.params.minTrades;
-                  const isBest = candidate.id === bestId;
-                  const flag =
-                    result.stats.count === 0
-                      ? '无成交'
-                      : result.stats.netPnl <= 0
-                        ? '全周期亏损'
-                        : '';
-                  return (
-                    <tr
-                      key={candidate.id}
-                      className={`combo-row ${active?.id === candidate.id ? 'selected' : ''}`}
-                      onClick={() => select(candidate)}
+              }
+            >
+              {data.candidates.map((candidate) => {
+                const result = candidate.modes[mode];
+                const enough = result.stats.count >= data.params.minTrades;
+                const isBest = candidate.id === bestId;
+                const yearlyPnl = computeYearlyPnl(result, data.from, data.to);
+                const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+                const flag =
+                  result.stats.count === 0
+                    ? '无成交'
+                    : result.stats.netPnl <= 0
+                      ? '全周期亏损'
+                      : '';
+                return (
+                  <tr
+                    key={candidate.id}
+                    className={`combo-row ${active?.id === candidate.id ? 'selected' : ''}`}
+                    onClick={() => select(candidate)}
+                  >
+                    <td title={candidate.note}>
+                      {isBest ? '★ ' : ''}
+                      {candidate.label}
+                    </td>
+                    <td className="num-cell">{result.stats.count}</td>
+                    <td className="num-cell">{fixed(result.stats.winRate, 1)}%</td>
+                    <td className="num-cell">{fixed(result.stats.profitFactor, 2)}</td>
+                    {yearlyPnl.map((item) => (
+                      <td
+                        key={item.year}
+                        className={`num-cell ${
+                          item.pnl === null
+                            ? ''
+                            : item.pnl >= 0
+                              ? 'up'
+                              : 'down'
+                        }`}
+                      >
+                        {formatYearPnl(item)}
+                      </td>
+                    ))}
+                    <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
+                      {fixedSigned(result.stats.netPnl, 2)}
+                    </td>
+                    <td
+                      className={`num-cell ${
+                        annualizedPct === null
+                          ? ''
+                          : annualizedPct >= 0
+                            ? 'up'
+                            : 'down'
+                      }`}
                     >
-                      <td title={candidate.note}>
-                        {isBest ? '★ ' : ''}
-                        {candidate.label}
-                      </td>
-                      <td>{result.stats.count}</td>
-                      <td>{fixed(result.stats.winRate, 1)}%</td>
-                      <td>{fixed(result.stats.profitFactor, 2)}</td>
-                      <td className={result.stats.netPnl >= 0 ? 'up' : 'down'}>
-                        {fixedSigned(result.stats.netPnl, 2)}
-                      </td>
-                      <td className={result.balance >= 100_000 ? 'up' : 'down'}>
-                        {fixed(result.balance, 2)}
-                      </td>
-                      <td
-                        className={
-                          result.funding?.applied
-                            ? result.funding.totalCost > 0
-                              ? 'down'
-                              : result.funding.totalCost < 0
-                                ? 'up'
-                                : ''
-                            : ''
-                        }
-                      >
-                        {result.funding?.applied
-                          ? fixedSigned(result.funding.totalCost, 2)
-                          : '—'}
-                      </td>
-                      <td>{fixed(result.stats.maxDrawdown, 2)}%</td>
-                      <td>{mode === 'reverse' ? `${result.reversals} 次` : '—'}</td>
-                      <td
-                        className={
-                          result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : ''
-                        }
-                      >
-                        {result.floating ? fixedSigned(result.floating.pnl, 2) : '无'}
-                      </td>
-                      <td className={enough ? '' : 'down'}>
-                        {enough
-                          ? `足够（≥${data.params.minTrades} 笔）`
-                          : `不足（<${data.params.minTrades} 笔）`}
-                      </td>
-                      <td className={flag ? 'down' : ''}>
-                        {flag || (isBest ? '当前口径胜率最高' : '—')}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      {formatAnnualizedReturn(annualizedPct)}
+                    </td>
+                    <td
+                      className={`num-cell ${
+                        result.funding?.applied
+                          ? result.funding.totalCost > 0
+                            ? 'down'
+                            : result.funding.totalCost < 0
+                              ? 'up'
+                              : ''
+                          : ''
+                      }`}
+                    >
+                      {result.funding?.applied
+                        ? fixedSigned(result.funding.totalCost, 2)
+                        : '—'}
+                    </td>
+                    <td className="num-cell">{fixed(result.stats.maxDrawdown, 2)}%</td>
+                    <td className="num-cell">
+                      {mode === 'reverse' ? `${result.reversals} 次` : '—'}
+                    </td>
+                    <td
+                      className={`num-cell ${
+                        result.floating ? (result.floating.pnl >= 0 ? 'up' : 'down') : ''
+                      }`}
+                    >
+                      {result.floating ? fixedSigned(result.floating.pnl, 2) : '无'}
+                    </td>
+                    <td className={enough ? '' : 'down'}>
+                      {enough
+                        ? `足够（≥${data.params.minTrades} 笔）`
+                        : `不足（<${data.params.minTrades} 笔）`}
+                    </td>
+                    <td className={flag ? 'down' : ''}>
+                      {flag || (isBest ? '当前口径胜率最高' : '—')}
+                    </td>
+                  </tr>
+                );
+              })}
+            </StickyTable>
             <p className="chart-hint muted">{data.overfitNote}。</p>
             <p className="chart-hint">
               点击行切换下方统计卡 / 图表标记 / 成交明细；回测区间 {dayOf(data.from)} →{' '}
