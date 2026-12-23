@@ -112,9 +112,10 @@ export function createOkxLikeProvider(config: OkxLikeConfig): MarketProvider {
         1_200,
       );
       const rows: string[][] = [];
-      // 时间锚点：给了 endTime 就从该时刻向前回溯，否则从最新一根开始
+      // 时间锚点：给了 endTime 就从该时刻向前回溯，否则从最新一根开始。
+      // 带锚点翻历史页时直接走深度历史接口，避免每页先打一次必然为空的 /market/candles。
       let after = endTime;
-      let deep = false;
+      let deep = endTime !== undefined;
 
       // 单次最多 300 根，用 after 向前翻页
       while (rows.length < needed) {

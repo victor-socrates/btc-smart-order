@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { Tooltip } from '@/components/Tooltip';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import {
@@ -10,6 +11,9 @@ import type {
   MartingaleFloating,
   MartingaleTrade,
 } from '@/types/custom';
+
+const ROW_HEIGHT = 27;
+const OVERSCAN = 8;
 
 /** 列宽百分比合计 100%，与其它策略页的成交明细一样固定列宽 */
 const COLUMNS: { label: string; width: string; tip?: string }[] = [
@@ -232,6 +236,16 @@ export function MartingaleTradeTable({
   lastBarTs?: number | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLTableSectionElement>(null);
+  const [headHeight, setHeadHeight] = useState(0);
+
+  // 表头在滚动容器内吸顶，虚拟列表起点需要向下偏移表头高度
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    if (!head) return;
+    const next = head.getBoundingClientRect().height;
+    setHeadHeight((prev) => (Math.abs(prev - next) > 0.5 ? next : prev));
+  }, [trades]);
 
   // 默认滚到最新一行，与其它策略页的成交明细一致
   useEffect(() => {
@@ -243,6 +257,21 @@ export function MartingaleTradeTable({
     return () => window.clearTimeout(timer);
   }, [trades, floating?.entryTs]);
 
+  const virtualizer = useVirtualizer({
+    count: trades.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: OVERSCAN,
+    scrollMargin: headHeight,
+  });
+
+  const virtualRows = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const firstRow = virtualRows[0];
+  const lastRow = virtualRows[virtualRows.length - 1];
+  const topPad = firstRow ? Math.max(0, firstRow.start - headHeight) : 0;
+  const bottomPad = lastRow ? Math.max(0, totalSize - lastRow.end + headHeight) : 0;
+
   return (
     <div className="trades-scroll martingale-scroll" ref={scrollRef}>
       <table className="trades-table trade-table martingale-trade-table">
@@ -251,7 +280,7 @@ export function MartingaleTradeTable({
             <col key={column.label} style={{ width: column.width }} />
           ))}
         </colgroup>
-        <thead>
+        <thead ref={headRef}>
           <tr>
             {COLUMNS.map((column) => (
               <th key={column.label}>
@@ -272,10 +301,16 @@ export function MartingaleTradeTable({
           </tr>
         </thead>
         <tbody>
-          {trades.map((trade) => {
+          {topPad > 0 ? (
+            <tr aria-hidden="true">
+              <td colSpan={COLUMNS.length} className="trade-spacer" style={{ height: topPad }} />
+            </tr>
+          ) : null}
+          {virtualRows.map((virtualRow) => {
+            const trade = trades[virtualRow.index];
             const liquidated = trade.reason === 'liquidation';
             return (
-              <tr key={trade.id} className="trade-row">
+              <tr key={virtualRow.key} className="trade-row" data-index={virtualRow.index}>
                 <td>{formatDateTime(trade.entryTs)}</td>
                 <td>{formatDateTime(trade.exitTs)}</td>
                 <td>
@@ -374,6 +409,11 @@ export function MartingaleTradeTable({
               </tr>
             );
           })}
+          {bottomPad > 0 ? (
+            <tr aria-hidden="true">
+              <td colSpan={COLUMNS.length} className="trade-spacer" style={{ height: bottomPad }} />
+            </tr>
+          ) : null}
           {floating ? (
             <tr className="trade-row floating-row" data-floating="true">
               <td>{formatDateTime(floating.entryTs)}</td>

@@ -17,3 +17,63 @@ model MarketWatch {
   @@unique([symbol, timeframe])
   @@map("market_watches")
 }
+
+/// 已收盘 K 线：所有策略回测共用的历史行情
+model MarketCandle {
+  id        BigInt   @id @default(autoincrement())
+  symbol    String
+  timeframe String
+  ts        DateTime @db.Timestamptz(3)
+  open      Float
+  high      Float
+  low       Float
+  close     Float
+  volume    Float
+  source    String
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, timeframe, ts])
+  @@map("market_candles")
+}
+
+/// 资金费率历史：8 小时结算点，保留 OKX / Binance 来源
+model FundingRate {
+  id        BigInt   @id @default(autoincrement())
+  symbol    String
+  ts        DateTime @db.Timestamptz(3)
+  rate      Float
+  source    String
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, ts, source])
+  @@map("funding_rates")
+}
+
+/// 其他公共时间序列：恐惧贪婪、多空比、持仓量
+model MetricPoint {
+  id        BigInt   @id @default(autoincrement())
+  metric    String
+  ts        DateTime @db.Timestamptz(3)
+  value     Float
+  label     String?
+  source    String
+  updatedAt DateTime @updatedAt
+
+  @@unique([metric, ts, source])
+  @@map("metric_points")
+}
+
+/// 各数据集同步状态，便于排查覆盖区间与增量同步
+model SyncState {
+  id         BigInt    @id @default(autoincrement())
+  dataset    String
+  symbol     String
+  fromTs     DateTime? @db.Timestamptz(3)
+  toTs       DateTime? @db.Timestamptz(3)
+  lastSyncAt DateTime  @default(now())
+  status     String    @default("ok")
+  note       String?
+
+  @@unique([dataset, symbol])
+  @@map("sync_states")
+}

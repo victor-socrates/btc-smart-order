@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { MarketDataStoreService } from '../market/market-data-store.service';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 
 export interface FearGreedSnapshot {
@@ -156,7 +157,57 @@ export class PulseService {
   >();
   private historyPending = new Map<PulseMetric, Promise<PulseHistory>>();
 
-  constructor(private readonly metricsService: OkxMetricsService) {}
+  constructor(
+    private readonly metricsService: OkxMetricsService,
+    private readonly dataStore: MarketDataStoreService,
+  ) {}
+
+  /**
+   * 定时任务调用：恐惧贪婪指数按 UTC 日线补最新点，多空账户比按小时补最新档。
+   * 已有最新数据时只查数据库，不访问交易所。
+   */
+  async syncLatest(): Promise<{
+    fearGreed: number | null;
+    longShortHourly: number | null;
+  }> {
+    const dayStart = Math.floor(Date.now() / (24 * 60 * 60_000)) * 24 * 60 * 60_000;
+    let fearGreed =
+      (await this.loadStoredMetric('fear_greed', 'alternative.me'))?.at(-1)?.ts ??
+      null;
+    if (!fearGreed || fearGreed < dayStart) {
+      try {
+        const fresh = await this.fetchFearGreedSeries();
+        await this.persistMetric('fear_greed', 'alternative.me', fresh);
+        fearGreed = fresh[fresh.length - 1]?.ts ?? null;
+        this.fngCache = null;
+        this.fngSeriesCache = null;
+        this.historyCache.delete('fear-greed');
+      } catch (error) {
+        this.logger.warn(
+          `恐惧贪婪指数定时刷新失败，保留旧数据：${(error as Error).message}`,
+        );
+      }
+    }
+
+    const hourStart = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    let longShortHourly =
+      (await this.loadStoredMetric('long_short_hourly', 'OKX'))?.at(-1)?.ts ??
+      null;
+    if (!longShortHourly || longShortHourly < hourStart) {
+      try {
+        const fresh = await this.fetchLongShortHistory(true);
+        longShortHourly = fresh[fresh.length - 1]?.ts ?? null;
+        this.ratioCache = null;
+        this.historyCache.delete('long-short');
+      } catch (error) {
+        this.logger.warn(
+          `多空账户比定时刷新失败，保留旧数据：${(error as Error).message}`,
+        );
+      }
+    }
+
+    return { fearGreed, longShortHourly };
+  }
 
   /** 三个来源互相独立：任一失败只留空对应位置，不抛错整页 */
   async get(): Promise<MarketPulse> {
@@ -181,7 +232,7 @@ export class PulseService {
       return this.fngSeriesCache.value;
     }
     if (!this.fngSeriesPending) {
-      this.fngSeriesPending = this.fetchFearGreedSeries()
+      this.fngSeriesPending = this.loadFearGreedSeries()
         .then((value) => {
           this.fngSeriesCache = { at: Date.now(), value };
           return value;
@@ -400,8 +451,45 @@ export class PulseService {
     };
   }
 
+  private async loadFearGreedSeries(): Promise<PulseHistoryPoint[]> {
+    const stored = await this.loadStoredMetric('fear_greed', 'alternative.me');
+    // 策略回测需要覆盖 2025-01-01 起，只有顶栏 365 天时仍需补全量历史
+    const coversBacktestWindow = Boolean(
+      stored?.length && stored[0].ts <= Date.UTC(2024, 11, 31, 16, 0, 0),
+    );
+    if (
+      stored &&
+      stored.length &&
+      coversBacktestWindow &&
+      this.isFresh(stored, 36 * 60 * 60_000)
+    ) {
+      return stored;
+    }
+    try {
+      const fresh = await this.fetchFearGreedSeries();
+      await this.persistMetric('fear_greed', 'alternative.me', fresh);
+      return fresh;
+    } catch (error) {
+      if (stored && stored.length) {
+        this.logger.warn(
+          `恐惧贪婪指数刷新失败，先返回本地历史库数据：${(error as Error).message}`,
+        );
+        return stored;
+      }
+      throw error;
+    }
+  }
+
   /** 恐惧贪婪历史：按天，接口倒序返回，这里统一升序 */
   private async fetchFearGreedHistory(): Promise<PulseHistoryPoint[]> {
+    const stored = await this.loadStoredMetric('fear_greed', 'alternative.me');
+    if (
+      stored &&
+      stored.length >= FNG_HISTORY_LIMIT &&
+      this.isFresh(stored, 36 * 60 * 60_000)
+    ) {
+      return stored.slice(-FNG_HISTORY_LIMIT);
+    }
     const body = await this.requestJson<{
       data?: {
         value?: string;
@@ -409,7 +497,9 @@ export class PulseService {
         timestamp?: string;
       }[];
     }>(`${FNG_URL}?limit=${FNG_HISTORY_LIMIT}`);
-    return this.parseFearGreed(body);
+    const points = this.parseFearGreed(body);
+    await this.persistMetric('fear_greed', 'alternative.me', points);
+    return points;
   }
 
   /** 恐惧贪婪全量历史：limit=0 返回 2018 年至今全部日线 */
@@ -449,18 +539,75 @@ export class PulseService {
   }
 
   /** 多空账户比 1H 历史：OKX 直接返回最近约 30 天 */
-  private async fetchLongShortHistory(): Promise<PulseHistoryPoint[]> {
-    const body = await this.requestJson<OkxEnvelope<string[][]>>(OKX_RATIO_URL);
-    if (body.code !== '0') throw new Error(`OKX code ${body.code} ${body.msg ?? ''}`);
+  private async fetchLongShortHistory(
+    force = false,
+  ): Promise<PulseHistoryPoint[]> {
+    const stored = await this.loadStoredMetric('long_short_hourly', 'OKX');
+    if (
+      !force &&
+      stored &&
+      stored.length &&
+      this.isFresh(stored, 2 * 60 * 60_000)
+    ) {
+      return stored;
+    }
+    try {
+      const body = await this.requestJson<OkxEnvelope<string[][]>>(OKX_RATIO_URL);
+      if (body.code !== '0') throw new Error(`OKX code ${body.code} ${body.msg ?? ''}`);
 
-    const byTs = new Map<number, PulseHistoryPoint>();
-    (body.data ?? []).forEach((row) => {
-      const ts = Number(row?.[0]);
-      const ratio = Number(row?.[1]);
-      if (!Number.isFinite(ts) || !Number.isFinite(ratio) || ratio <= 0) return;
-      byTs.set(ts, { ts, value: ratio });
-    });
-    return [...byTs.values()].sort((a, b) => a.ts - b.ts);
+      const byTs = new Map<number, PulseHistoryPoint>();
+      (body.data ?? []).forEach((row) => {
+        const ts = Number(row?.[0]);
+        const ratio = Number(row?.[1]);
+        if (!Number.isFinite(ts) || !Number.isFinite(ratio) || ratio <= 0) return;
+        byTs.set(ts, { ts, value: ratio });
+      });
+      const points = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+      await this.persistMetric('long_short_hourly', 'OKX', points);
+      return points;
+    } catch (error) {
+      if (stored && stored.length) {
+        this.logger.warn(
+          `多空账户比历史刷新失败，先返回本地历史库数据：${(error as Error).message}`,
+        );
+        return stored;
+      }
+      throw error;
+    }
+  }
+
+  private async loadStoredMetric(
+    metric: string,
+    source: string,
+  ): Promise<PulseHistoryPoint[] | null> {
+    const rows = await this.dataStore.loadMetricPoints(metric, source);
+    if (!rows) return null;
+    return rows.map((row) => ({
+      ts: row.ts,
+      value: row.value,
+      ...(row.label ? { label: row.label } : {}),
+    }));
+  }
+
+  private async persistMetric(
+    metric: string,
+    source: string,
+    points: PulseHistoryPoint[],
+  ): Promise<void> {
+    await this.dataStore.upsertMetricPoints(
+      metric,
+      source,
+      points.map((point) => ({
+        ts: point.ts,
+        value: point.value,
+        label: point.label ?? null,
+      })),
+    );
+  }
+
+  private isFresh(points: PulseHistoryPoint[], maxAgeMs: number): boolean {
+    const last = points[points.length - 1];
+    return Boolean(last && last.ts >= Date.now() - maxAgeMs);
   }
 
   private async requestJson<T>(url: string): Promise<T> {

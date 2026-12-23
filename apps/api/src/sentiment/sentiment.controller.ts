@@ -24,7 +24,7 @@ export class SentimentController {
     @Query(new ZodValidationPipe(levelsQuerySchema))
     query: { timeframe: (typeof TIMEFRAMES)[number]; limit: number },
   ) {
-    const { source, candles } = await this.marketService.getCandles(
+    const { source, candles } = await this.marketService.getClosedCandles(
       query.timeframe,
       query.limit,
     );
@@ -36,7 +36,7 @@ export class SentimentController {
     };
   }
 
-  /** 情绪策略回测：自然年窗口（当年 1 月 1 日至今），复用 15m 历史 K 线 */
+  /** 情绪策略回测：2025-01-01 至今，复用 15m 历史 K 线 */
   @Get('backtest')
   backtest() {
     return this.backtestService.run();

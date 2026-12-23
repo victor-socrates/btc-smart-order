@@ -27,7 +27,7 @@ import {
   MARKET_REGIME_RULE,
   type RegimeEvidence,
 } from '../backtest/regime';
-import { naturalYearStart, windowDays } from '../backtest/window';
+import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 
 const HOUR_MS = 60 * 60_000;
@@ -198,7 +198,7 @@ export class KdjResonanceService {
 
   async run(): Promise<KdjResonanceResult> {
     // KDJ 双周期拐点共振成交笔数少，单独取两年：去年 1 月 1 日（当前即 2025-01-01）→ 今天
-    const start = naturalYearStart(Date.now(), 1);
+    const start = STRATEGY_START_TS;
     // 缓存只在「同一根最新已收盘 15m K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;

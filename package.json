@@ -11,7 +11,10 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "fmt": "pnpm --filter @btc-smart-order/web fmt",
+    "db:up": "docker compose up -d postgres redis",
+    "db:down": "docker compose down",
     "db:generate": "pnpm --filter @btc-smart-order/api prisma:generate",
+    "db:deploy": "pnpm --filter @btc-smart-order/api exec prisma migrate deploy",
     "db:migrate": "pnpm --filter @btc-smart-order/api prisma:migrate"
   }
 }

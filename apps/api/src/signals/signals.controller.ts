@@ -30,7 +30,7 @@ export class SignalsController {
     return this.signalsService.overview();
   }
 
-  /** 历史回测：自然年窗口（当年 1 月 1 日至今）15m，结果缓存 30 分钟 */
+  /** 历史回测：2025-01-01 至今 15m，结果缓存 30 分钟 */
   @Get('backtest')
   backtest() {
     return this.backtestService.run();

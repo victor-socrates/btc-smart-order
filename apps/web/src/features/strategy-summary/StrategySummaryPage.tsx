@@ -527,7 +527,7 @@ export function StrategySummaryPage() {
             策略汇总 · 总流程总览
           </h2>
           <span className="strategy-tag">
-            A–F / 情绪 回测自然年（1 月 1 日至今）· KDJ / 恐惧指数 / 合约马丁格尔两年（2025-01-01 起）
+            全部策略统一回测 2025-01-01 至今
           </span>
         </div>
         <p className="strategy-desc">

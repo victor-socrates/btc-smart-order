@@ -304,7 +304,7 @@ export function StrategyPanel({
           <div className="strategy-tags">
             <span className="strategy-tag">
               <Clock className="ui-icon" size={11} />
-              15m · 回测自然年{days ? ` ${days} 天` : '（1 月 1 日至今）'}
+              15m · 回测 2025-01-01 起{days ? ` ${days} 天` : ''}
             </span>
             <span className="strategy-tag">
               <ArrowUpDown className="ui-icon" size={11} />
@@ -390,7 +390,7 @@ export function StrategyPanel({
               </div>
               <div className="switch" role="group" aria-label="回测区间">
                 <button type="button" className="active">
-                  自然年
+                  2025-01-01 起
                 </button>
               </div>
             </div>
@@ -402,7 +402,7 @@ export function StrategyPanel({
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在拉取今年 1 月 1 日至今的 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
+            正在拉取 2025-01-01 至今的 15m 已收盘历史并逐根回放，首次约 15–40 秒；之后每根新 K
             线收盘自动重算…
           </span>
         </div>

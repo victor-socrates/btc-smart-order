@@ -26,7 +26,7 @@ import {
   type RegimeApplicability,
   type RegimeEvidence,
 } from '../backtest/regime';
-import { naturalYearStart, windowDays } from '../backtest/window';
+import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { analyzeLevels, type LevelAnalysis, type PriceLevel } from './levels';
 import { OkxMetricsService, type SentimentMetrics } from './okx-metrics.service';
 
@@ -473,8 +473,8 @@ export class SentimentBacktestService {
   ) {}
 
   async run(): Promise<SentimentBacktestResult> {
-    // 自然年窗口：当年 1 月 1 日 00:00 起算，每多一天自动追加
-    const start = naturalYearStart(Date.now());
+    // 全站统一窗口：2025-01-01 00:00 起算，每多一天自动追加
+    const start = STRATEGY_START_TS;
     // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
@@ -514,7 +514,7 @@ export class SentimentBacktestService {
     const result = this.simulate(start, source.label, candles, metrics);
     this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `情绪策略回测完成（自然年）：${result.days} 天 / ${candles.length} 根 / ` +
+      `情绪策略回测完成（2025-01-01 起）：${result.days} 天 / ${candles.length} 根 / ` +
         Object.values(result.strategies)
           .map(
             (strategy) =>

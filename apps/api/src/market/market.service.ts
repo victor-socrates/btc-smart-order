@@ -4,7 +4,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { MARKET_PROVIDERS } from './providers';
-import { closedCandles, timeframeMs } from './timeframes';
+import { MarketDataStoreService } from './market-data-store.service';
+import { RedisService } from '../redis/redis.service';
+import { closedCandles, getTimeframeSpec, timeframeMs } from './timeframes';
 import type {
   Candle,
   MarketProvider,
@@ -31,6 +33,15 @@ const TICKER_CACHE_TTL = 1_500;
 const HISTORY_PAGE = 300;
 /** 翻页次数上限，防止异常数据导致无限回溯 */
 const MAX_HISTORY_PAGES = 600;
+/** 单页历史请求失败时的重试次数与退避基数（429 单独放大退避） */
+const PAGE_RETRY_ATTEMPTS = 4;
+const PAGE_RETRY_BASE_MS = 300;
+const PAGE_RETRY_429_MS = 1_200;
+/** Redis 中的长历史 K 线缓存 TTL：每次增量补齐后刷新 */
+const CANDLE_REDIS_TTL_SECONDS = 12 * 60 * 60;
+const CANDLE_REDIS_PREFIX = 'bso:candles:v1';
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 @Injectable()
 export class MarketService {
@@ -48,6 +59,16 @@ export class MarketService {
    */
   private readonly historyCache = new Map<string, Candle[]>();
   private tickerCache: { at: number; ticker: Ticker } | null = null;
+
+  constructor(
+    private readonly dataStore: MarketDataStoreService,
+    private readonly redis: RedisService,
+  ) {}
+
+  /** 历史库统一使用永续合约标的，OKX 与 OKCoin 为同一合约 */
+  private get storeSymbol(): string {
+    return MARKET_PROVIDERS[0]?.instId ?? 'BTC-USDT-SWAP';
+  }
 
   /** 按优先级探测可用的行情源，第一个能返回行情的源生效 */
   async resolve(force = false): Promise<Selection> {
@@ -218,12 +239,39 @@ export class MarketService {
    * 历史分页：取早于 before（毫秒，不含）的 limit 根连续 K 线。
    * 交易所接口的 after 锚点本身是排他的，前端用当前最老一根的时间戳作为
    * 下一页 before，天然不会和已有数据重复或跳空。
+   * 优先读本地历史库，只有库内不足或存在断档时才回退交易所。
    */
   async getCandlesBefore(
     timeframe: Timeframe,
     limit: number,
     before: number,
   ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const count = Math.max(1, Math.floor(limit));
+    const span = timeframeMs(timeframe);
+    if (this.dataStore.available && !getTimeframeSpec(timeframe).calendar) {
+      const from = before - (count + 2) * span;
+      const stored = await this.dataStore.loadCandles(
+        this.storeSymbol,
+        timeframe,
+        from,
+      );
+      if (stored?.length) {
+        const rows = stored
+          .filter((candle) => candle.timestamp < before)
+          .slice(-count);
+        const contiguous =
+          rows.length >= count &&
+          rows[rows.length - 1].timestamp === before - span &&
+          rows.every(
+            (candle, index) =>
+              index === 0 || candle.timestamp - rows[index - 1].timestamp === span,
+          );
+        if (contiguous) {
+          return { source: await this.currentSourceInfo(), candles: rows };
+        }
+      }
+    }
+
     const { value, selection } = await this.withFallback((provider) =>
       provider.fetchCandles(timeframe, limit, before),
     );
@@ -234,13 +282,85 @@ export class MarketService {
     };
   }
 
+  /**
+   * 最近 limit 根已收盘 K 线：走共享历史库/Redis，避免每次向交易所拉上千根。
+   * 用于支撑压力线、信号预热和最新收盘 K 线判定。
+   */
+  async getClosedCandles(
+    timeframe: Timeframe,
+    limit: number,
+  ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const count = Math.max(1, Math.floor(limit));
+    const spec = getTimeframeSpec(timeframe);
+    if (!spec.calendar && spec.id !== '1M') {
+      const span = timeframeMs(timeframe);
+      const latest = Math.floor((Date.now() - span) / span) * span;
+      const from = latest - (count - 1) * span;
+      const stored = await this.loadHistorySinceFromStore(
+        timeframe,
+        from,
+        count,
+      );
+      if (stored?.length) {
+        return {
+          source: await this.currentSourceInfo(),
+          candles: stored.slice(-count),
+        };
+      }
+    }
+
+    const { value, selection } = await this.withFallback((provider) =>
+      this.backfill(provider, timeframe, count),
+    );
+    return {
+      source: this.toSourceInfo(selection.provider, selection.degraded),
+      candles: closedCandles(value, timeframe).slice(-count),
+    };
+  }
+
+  /** 定时任务调用：只补齐最近 lookback 根已收盘 K 线，并确保写入数据库 */
+  async syncLatestCandles(
+    timeframe: Timeframe,
+    lookback = 5,
+  ): Promise<Candle[]> {
+    const count = Math.max(1, Math.floor(lookback));
+    const spec = getTimeframeSpec(timeframe);
+    if (spec.calendar || spec.id === '1M') return [];
+    const span = timeframeMs(timeframe);
+    const latest = Math.floor((Date.now() - span) / span) * span;
+    const from = latest - (count - 1) * span;
+
+    const stored = await this.loadHistorySinceFromStore(timeframe, from, count);
+    if (stored?.length) return stored.slice(-count);
+
+    const { value, selection } = await this.withFallback((provider) =>
+      this.backfill(provider, timeframe, count),
+    );
+    const closed = closedCandles(value, timeframe).slice(-count);
+    await this.dataStore.upsertCandles(
+      this.storeSymbol,
+      timeframe,
+      selection.provider.label,
+      closed,
+    );
+    return closed;
+  }
+
+  private async currentSourceInfo(): Promise<SourceInfo> {
+    try {
+      const { provider, degraded } = await this.resolve();
+      return this.toSourceInfo(provider, degraded);
+    } catch {
+      return this.localSourceInfo();
+    }
+  }
+
   /** 最新一根已收盘 K 线（剔除交易所返回的盘中 K 线），用于判断缓存是否过期 */
   async getLatestClosedCandle(
     timeframe: Timeframe,
   ): Promise<{ source: SourceInfo; candle: Candle | null }> {
-    const { source, candles } = await this.getCandles(timeframe, 50);
-    const closed = closedCandles(candles, timeframe);
-    return { source, candle: closed[closed.length - 1] ?? null };
+    const { source, candles } = await this.getClosedCandles(timeframe, 50);
+    return { source, candle: candles[candles.length - 1] ?? null };
   }
 
   /**
@@ -267,7 +387,7 @@ export class MarketService {
   }
 
   /**
-   * 取 from（毫秒时间戳）之后直到最新已收盘的全部 K 线，用于自然年 / 两年这类固定起点窗口。
+   * 取 from（毫秒时间戳）之后直到最新已收盘的全部 K 线，用于 2025-01-01 起这类固定起点窗口。
    * 缓存按起点锚定（同一起点跨天复用），新 K 线收盘后只补最近一页再向前拼接。
    */
   async getHistorySince(
@@ -280,15 +400,192 @@ export class MarketService {
       Math.ceil((Date.now() - from) / span) + 2,
     );
     const key = `${timeframe}:since:${from}`;
-    const { value, selection } = await this.withFallback((provider) =>
-      this.loadHistorySince(provider, timeframe, target, from, key),
-    );
-    this.rememberHistory(key, value);
+    const redisKey = `${CANDLE_REDIS_PREFIX}:${this.storeSymbol}:${timeframe}:since:${from}`;
+    const expectedLatest = Math.floor((Date.now() - span) / span) * span;
 
+    // L1 内存缓存：最新已收盘 K 线已覆盖时直接返回
+    const cached = this.historyCache.get(key);
+    if (cached?.length && cached[cached.length - 1].timestamp >= expectedLatest) {
+      return {
+        source: this.localSourceInfo(),
+        candles: cached.slice(-target),
+      };
+    }
+
+    // L2 Redis 共享缓存：跨进程/重启复用，命中后回填内存缓存
+    const fromRedis = await this.readCandleRedis(redisKey);
+    if (fromRedis?.length && fromRedis[fromRedis.length - 1].timestamp >= expectedLatest) {
+      const candles = fromRedis.slice(-target);
+      this.rememberHistory(key, fromRedis);
+      return { source: this.localSourceInfo(), candles };
+    }
+
+    const fromStore = await this.loadHistorySinceFromStore(timeframe, from, target);
+    if (fromStore) {
+      this.rememberHistory(key, fromStore);
+      await this.writeCandleRedis(redisKey, fromStore);
+      return { source: this.localSourceInfo(), candles: fromStore };
+    }
+
+    try {
+      const { value, selection } = await this.withFallback((provider) =>
+        this.loadHistorySince(provider, timeframe, target, from, key),
+      );
+      this.rememberHistory(key, value);
+      await this.dataStore.upsertCandles(
+        this.storeSymbol,
+        timeframe,
+        selection.provider.label,
+        value,
+      );
+      await this.writeCandleRedis(redisKey, value);
+      return {
+        source: this.toSourceInfo(selection.provider, selection.degraded),
+        candles: value,
+      };
+    } catch (error) {
+      // 交易所也失败时，退回 Redis 中的旧快照，避免整页报错
+      if (fromRedis?.length) {
+        this.logger.warn(
+          `K 线全量拉取失败，先返回 Redis 历史快照：${(error as Error).message}`,
+        );
+        const candles = fromRedis.slice(-target);
+        this.rememberHistory(key, fromRedis);
+        return { source: this.localSourceInfo(), candles };
+      }
+      throw error;
+    }
+  }
+
+  private localSourceInfo(): SourceInfo {
     return {
-      source: this.toSourceInfo(selection.provider, selection.degraded),
-      candles: value,
+      id: 'local-cache',
+      label: '本地历史库',
+      instId: this.storeSymbol,
+      degraded: [],
     };
+  }
+
+  private async readCandleRedis(redisKey: string): Promise<Candle[] | null> {
+    const rows = await this.redis.getJson<number[][]>(redisKey);
+    if (!rows?.length) return null;
+    return rows
+      .filter((row) => Array.isArray(row) && row.length >= 6)
+      .map(([timestamp, open, high, low, close, volume]) => ({
+        timestamp,
+        open,
+        high,
+        low,
+        close,
+        volume,
+      }));
+  }
+
+  private async writeCandleRedis(
+    redisKey: string,
+    candles: Candle[],
+  ): Promise<void> {
+    if (!candles.length) return;
+    await this.redis.setJson(
+      redisKey,
+      candles.map((candle) => [
+        candle.timestamp,
+        candle.open,
+        candle.high,
+        candle.low,
+        candle.close,
+        candle.volume,
+      ]),
+      CANDLE_REDIS_TTL_SECONDS,
+    );
+  }
+
+  /**
+   * 优先从数据库读取已收盘 K 线：
+   * - 库为空 / 首尾不完整 / 有断档时返回 null，回退交易所全量并落库；
+   * - 只缺最新尾巴时仅向交易所补缺口，再把增量写回数据库。
+   */
+  private async loadHistorySinceFromStore(
+    timeframe: Timeframe,
+    from: number,
+    target: number,
+  ): Promise<Candle[] | null> {
+    if (!this.dataStore.available) return null;
+    const symbol = this.storeSymbol;
+    const span = timeframeMs(timeframe);
+    const stored = await this.dataStore.loadCandles(symbol, timeframe, from);
+    if (!stored || !stored.length) return null;
+    if (stored[0].timestamp > from + span) return null;
+
+    for (let index = 1; index < stored.length; index += 1) {
+      if (stored[index].timestamp - stored[index - 1].timestamp > span) {
+        return null;
+      }
+    }
+
+    const expectedLatest =
+      Math.floor((Date.now() - span) / span) * span;
+    const last = stored[stored.length - 1].timestamp;
+    if (last >= expectedLatest) {
+      return stored.slice(-target);
+    }
+
+    try {
+      const selection = await this.resolve();
+      const tail = await this.fetchCandleTail(
+        selection.provider,
+        timeframe,
+        last + span,
+      );
+      if (tail.length) {
+        await this.dataStore.upsertCandles(
+          symbol,
+          timeframe,
+          selection.provider.label,
+          tail,
+        );
+      }
+      const merged = new Map<number, Candle>();
+      stored.forEach((candle) => merged.set(candle.timestamp, candle));
+      tail.forEach((candle) => merged.set(candle.timestamp, candle));
+      return [...merged.values()]
+        .sort((a, b) => a.timestamp - b.timestamp)
+        .slice(-target);
+    } catch (error) {
+      this.logger.warn(
+        `K 线增量补齐失败，先返回本地历史库数据：${(error as Error).message}`,
+      );
+      return stored.slice(-target);
+    }
+  }
+
+  /** 从最新一页向前翻，直到覆盖 fromTs 之后的全部已收盘 K 线 */
+  private async fetchCandleTail(
+    provider: MarketProvider,
+    timeframe: Timeframe,
+    fromTs: number,
+  ): Promise<Candle[]> {
+    const span = timeframeMs(timeframe);
+    const collected = new Map<number, Candle>();
+    let anchor: number | undefined;
+    for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+      const batch = closedCandles(
+        await this.fetchHistoryPage(provider, timeframe, anchor),
+        timeframe,
+      );
+      if (!batch.length) break;
+      batch.forEach((candle) => {
+        if (candle.timestamp >= fromTs) collected.set(candle.timestamp, candle);
+      });
+      const oldest = batch[0].timestamp;
+      if (oldest <= fromTs) break;
+      if (!Number.isFinite(oldest) || oldest === anchor) break;
+      anchor = oldest;
+      if (batch.length && batch[batch.length - 1].timestamp - batch[0].timestamp < span) {
+        break;
+      }
+    }
+    return [...collected.values()].sort((a, b) => a.timestamp - b.timestamp);
   }
 
   private async loadHistorySince(
@@ -318,7 +615,7 @@ export class MarketService {
       if (joined) return [...older, ...recent];
     }
 
-    const raw = await this.backfill(provider, timeframe, target + 1);
+    const raw = await this.backfill(provider, timeframe, target + 1, recent);
     return closedCandles(raw, timeframe).filter(
       (candle) => candle.timestamp >= from,
     );
@@ -356,7 +653,7 @@ export class MarketService {
       }
     }
 
-    const raw = await this.backfill(provider, timeframe, target + 1);
+    const raw = await this.backfill(provider, timeframe, target + 1, recent);
     return closedCandles(raw, timeframe).slice(-target);
   }
 
@@ -370,11 +667,15 @@ export class MarketService {
     }
   }
 
-  /** 单页 300 根向前回溯，直到凑够 target 根或用尽交易所历史 */
+  /**
+   * 单页 300 根向前回溯，直到凑够 target 根或用尽交易所历史。
+   * seed 是调用方已经取到的最近一页，用来避免把最新一页再翻一遍。
+   */
   private async backfill(
     provider: MarketProvider,
     timeframe: Timeframe,
     totalBars: number,
+    seed?: Candle[],
   ): Promise<Candle[]> {
     const target = Math.max(1, Math.ceil(totalBars));
     // 目标区间的最早时刻：回溯到它之前就说明整段区间已经取全
@@ -382,12 +683,22 @@ export class MarketService {
     const unique = new Map<number, Candle>();
     let anchor: number | undefined;
 
+    if (seed?.length) {
+      seed.forEach((candle) => unique.set(candle.timestamp, candle));
+      anchor = seed.reduce(
+        (oldest, candle) => Math.min(oldest, candle.timestamp),
+        Number.POSITIVE_INFINITY,
+      );
+      if (!Number.isFinite(anchor)) anchor = undefined;
+    }
+
     for (
       let page = 0;
       page < MAX_HISTORY_PAGES && unique.size < target;
       page += 1
     ) {
-      const batch = await provider.fetchCandles(timeframe, HISTORY_PAGE, anchor);
+      if (anchor !== undefined && anchor <= floor) break;
+      const batch = await this.fetchHistoryPage(provider, timeframe, anchor);
       if (!batch.length) break;
 
       // 相邻两页在锚点处会重叠一根，用更早那一页的数据覆盖，保证聚合完整
@@ -402,6 +713,32 @@ export class MarketService {
     return [...unique.values()]
       .sort((a, b) => a.timestamp - b.timestamp)
       .slice(-target);
+  }
+
+  /** 单页历史拉取：瞬断 / 限流时原地退避重试，避免整段历史从第一页重翻 */
+  private async fetchHistoryPage(
+    provider: MarketProvider,
+    timeframe: Timeframe,
+    anchor: number | undefined,
+  ): Promise<Candle[]> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= PAGE_RETRY_ATTEMPTS; attempt += 1) {
+      try {
+        return await provider.fetchCandles(timeframe, HISTORY_PAGE, anchor);
+      } catch (error) {
+        lastError = error;
+        if (attempt === PAGE_RETRY_ATTEMPTS) break;
+        const message = (error as Error).message ?? '';
+        const rateLimited = message.includes('429');
+        const delay =
+          (rateLimited ? PAGE_RETRY_429_MS : PAGE_RETRY_BASE_MS) * attempt;
+        this.logger.warn(
+          `历史 K 线分页请求失败（第 ${attempt} 次），${delay} ms 后重试：${message}`,
+        );
+        await sleep(delay);
+      }
+    }
+    throw lastError;
   }
 
   /** 主源请求失败时立刻失效探测结果，重新择优并重试一次 */

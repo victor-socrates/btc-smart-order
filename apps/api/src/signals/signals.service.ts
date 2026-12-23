@@ -132,7 +132,7 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
 
   /** 只取已收盘的 K 线：交易所返回的最后一根是盘中数据，按收盘时间剔除 */
   private async loadClosed(): Promise<Candle[]> {
-    const { source, candles } = await this.marketService.getCandles(
+    const { source, candles } = await this.marketService.getClosedCandles(
       TIMEFRAME,
       WARMUP_BARS,
     );

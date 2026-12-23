@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
 import { adx, atr, ema } from '../signals/indicators';
 import { buildRegimes, MARKET_REGIME_RULE } from '../backtest/regime';
-import { naturalYearStart, windowDays } from '../backtest/window';
+import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import {
   MARTINGALE_START_BALANCE,
@@ -379,7 +379,7 @@ export class MartingaleService {
     layers = 5,
     takeProfitPct = 0.008,
   ): Promise<MartingaleResponse> {
-    const start = naturalYearStart(Date.now(), 1);
+    const start = STRATEGY_START_TS;
     const cacheKey = `${start}:${marginMode}:${layers}:${takeProfitPct}`;
     const cached = this.cache.get(cacheKey);
     let latestBarTs = 0;

@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { MarketDataStoreService } from '../market/market-data-store.service';
+import { RedisService } from '../redis/redis.service';
 
 /** 资金费率结算点（8 小时一次） */
 export interface FundingPoint {
@@ -58,6 +60,8 @@ const BINANCE_FUNDING_MAX_PAGES = 6;
 export const FUNDING_START_TS = Date.UTC(2024, 11, 31, 16, 0, 0);
 /** 8 小时结算周期，用于跨数据源去重 */
 const FUNDING_INTERVAL_MS = 8 * 60 * 60_000;
+const FUNDING_REDIS_PREFIX = 'bso:funding:v1';
+const FUNDING_REDIS_TTL_SECONDS = 12 * 60 * 60;
 
 interface OkxEnvelope<T> {
   code: string;
@@ -72,6 +76,15 @@ export class OkxMetricsService {
   private pending: Promise<SentimentMetrics> | null = null;
   private fundingCache: { at: number; value: FundingHistory } | null = null;
   private fundingPending: Promise<FundingHistory> | null = null;
+
+  constructor(
+    private readonly dataStore: MarketDataStoreService,
+    private readonly redis: RedisService,
+  ) {}
+
+  private get storeSymbol(): string {
+    return 'BTC-USDT-SWAP';
+  }
 
   /** 三个接口都是公开行情数据，失败时只降级对应片段，不阻塞回测 */
   async get(): Promise<SentimentMetrics> {
@@ -111,7 +124,7 @@ export class OkxMetricsService {
       return this.fundingCache.value;
     }
     if (!this.fundingPending) {
-      this.fundingPending = this.fetchMergedFunding()
+      this.fundingPending = this.loadFundingHistory()
         .then((value) => {
           this.fundingCache = { at: Date.now(), value };
           return value;
@@ -130,6 +143,28 @@ export class OkxMetricsService {
         });
     }
     return this.fundingPending;
+  }
+
+  /** 定时任务调用：资金费率按结算边界刷新，无新结算点时只读缓存/数据库 */
+  async syncLatestFunding(): Promise<{ latest: number | null }> {
+    this.fundingCache = null;
+    const history = await this.getFundingHistory();
+    return { latest: history.points[history.points.length - 1]?.ts ?? null };
+  }
+
+  /** 定时任务调用：持仓量/成交额/多空比日线，最新点不足 23 小时才访问交易所 */
+  async syncLatestDailyMetrics(): Promise<{
+    openInterest: number | null;
+    longShort: number | null;
+  }> {
+    const [openInterest, longShort] = await Promise.all([
+      this.fetchOpenInterest(),
+      this.fetchLongShort(),
+    ]);
+    return {
+      openInterest: openInterest[openInterest.length - 1]?.ts ?? null,
+      longShort: longShort[longShort.length - 1]?.ts ?? null,
+    };
   }
 
   private async collect(): Promise<SentimentMetrics> {
@@ -162,22 +197,121 @@ export class OkxMetricsService {
     };
   }
 
-  /** 合并 OKX 近期与 Binance 补齐的早期资金费率历史 */
-  private async fetchMergedFunding(): Promise<FundingHistory> {
-    const okx = await this.fetchOkxFunding();
-    const okxStart = okx[0]?.ts ?? null;
+  /** 资金费率历史：Redis → 数据库 → 交易所增量；逐级降级 */
+  private async loadFundingHistory(): Promise<FundingHistory> {
+    const redisKey = `${FUNDING_REDIS_PREFIX}:${this.storeSymbol}`;
+    const expectedLatest =
+      Math.floor(Date.now() / FUNDING_INTERVAL_MS) * FUNDING_INTERVAL_MS;
+    const fromRedis = await this.redis.getJson<FundingHistory>(redisKey);
+    if (
+      fromRedis?.points?.length &&
+      fromRedis.points[fromRedis.points.length - 1].ts >= expectedLatest
+    ) {
+      return fromRedis;
+    }
 
-    let binance: FundingPoint[] = [];
-    const endTs = okxStart ?? Date.now() + FUNDING_INTERVAL_MS;
-    if (!okx.length || endTs > FUNDING_START_TS) {
+    const stored = await this.loadFundingFromStore();
+    if (stored && stored.points.length) {
+      const lastTs = stored.points[stored.points.length - 1].ts;
+      if (lastTs >= expectedLatest) {
+        await this.writeFundingRedis(redisKey, stored);
+        return stored;
+      }
       try {
-        binance = await this.fetchBinanceFunding(endTs);
+        const fresh = await this.fetchMergedFunding();
+        await this.persistFunding(fresh);
+        await this.writeFundingRedis(redisKey, fresh);
+        return fresh;
       } catch (error) {
         this.logger.warn(
-          `Binance 资金费率历史补齐失败：${(error as Error).message}`,
+          `资金费率刷新失败，先返回本地历史库数据：${(error as Error).message}`,
         );
-        if (!okx.length) throw error;
+        return stored;
       }
+    }
+
+    const fresh = await this.fetchMergedFunding();
+    await this.persistFunding(fresh);
+    await this.writeFundingRedis(redisKey, fresh);
+    return fresh;
+  }
+
+  private async writeFundingRedis(
+    redisKey: string,
+    funding: FundingHistory,
+  ): Promise<void> {
+    if (!funding.points.length) return;
+    await this.redis.setJson(redisKey, funding, FUNDING_REDIS_TTL_SECONDS);
+  }
+
+  private async loadFundingFromStore(): Promise<FundingHistory | null> {
+    const rows = await this.dataStore.loadFundingRates(this.storeSymbol);
+    if (!rows) return null;
+    if (!rows.length) return { points: [], segments: [] };
+
+    const labels: Record<string, string> = {
+      OKX: 'OKX BTC-USDT-SWAP 永续',
+      Binance: 'Binance U 本位 BTCUSDT 永续',
+    };
+    const groups = new Map<string, { from: number; to: number; points: number }>();
+    rows.forEach((row) => {
+      const group = groups.get(row.source);
+      if (!group) {
+        groups.set(row.source, { from: row.ts, to: row.ts, points: 1 });
+      } else {
+        group.to = Math.max(group.to, row.ts);
+        group.points += 1;
+      }
+    });
+    const segments: FundingSegment[] = [...groups.entries()]
+      .map(([source, group]) => ({
+        source,
+        label: labels[source] ?? source,
+        from: group.from,
+        to: group.to,
+        points: group.points,
+      }))
+      .sort((a, b) => a.from - b.from);
+    return {
+      points: rows.map((row) => ({ ts: row.ts, rate: row.rate })),
+      segments,
+    };
+  }
+
+  private async persistFunding(funding: FundingHistory): Promise<void> {
+    if (!funding.points.length) return;
+    await this.dataStore.upsertFundingRates(
+      this.storeSymbol,
+      funding.points.map((point) => {
+        const segment = funding.segments.find(
+          (item) => point.ts >= item.from && point.ts <= item.to,
+        );
+        return {
+          ts: point.ts,
+          rate: point.rate,
+          source: segment?.source ?? 'OKX',
+        };
+      }),
+    );
+  }
+
+  /** 合并 OKX 近期与 Binance 补齐的早期资金费率历史（两源并行抓取，按结算桶去重，OKX 优先） */
+  private async fetchMergedFunding(): Promise<FundingHistory> {
+    const [okxResult, binanceResult] = await Promise.allSettled([
+      this.fetchOkxFunding(),
+      this.fetchBinanceFunding(Date.now() + FUNDING_INTERVAL_MS),
+    ]);
+    if (okxResult.status === 'rejected') throw okxResult.reason;
+    const okx = okxResult.value;
+
+    let binance: FundingPoint[] = [];
+    if (binanceResult.status === 'fulfilled') {
+      binance = binanceResult.value;
+    } else {
+      this.logger.warn(
+        `Binance 资金费率历史补齐失败：${(binanceResult.reason as Error).message}`,
+      );
+      if (!okx.length) throw binanceResult.reason;
     }
 
     const okxBuckets = new Set(
@@ -297,12 +431,41 @@ export class OkxMetricsService {
     return [...seen.values()].sort((a, b) => a.ts - b.ts);
   }
 
-  /** 持仓量 + 成交额日线，接口只给最近 180 天 */
+  /** 持仓量 + 成交额日线，接口只给最近 180 天；优先读数据库 */
   private async fetchOpenInterest(): Promise<OpenInterestPoint[]> {
+    const storedOi = await this.dataStore.loadMetricPoints(
+      'open_interest_daily',
+      'OKX',
+    );
+    const storedVolume = await this.dataStore.loadMetricPoints(
+      'volume_daily',
+      'OKX',
+    );
+    if (
+      storedOi?.length &&
+      storedVolume?.length &&
+      this.isMetricFresh(storedOi, 23 * 60 * 60_000)
+    ) {
+      const volumeByTs = new Map(storedVolume.map((row) => [row.ts, row.value]));
+      const merged = storedOi
+        .map((row) => ({
+          ts: row.ts,
+          oiUsd: row.value,
+          volumeUsd: volumeByTs.get(row.ts),
+        }))
+        .filter((row) => row.volumeUsd !== undefined)
+        .map((row) => ({
+          ts: row.ts,
+          oiUsd: row.oiUsd,
+          volumeUsd: row.volumeUsd as number,
+        }));
+      if (merged.length) return merged;
+    }
+
     const rows = await this.request<string[][]>(
       `${OKX_BASE}/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1D`,
     );
-    return rows
+    const points = rows
       .map(([ts, oiUsd, volumeUsd]) => ({
         ts: Number(ts),
         oiUsd: Number(oiUsd),
@@ -315,17 +478,52 @@ export class OkxMetricsService {
           Number.isFinite(row.volumeUsd),
       )
       .sort((a, b) => a.ts - b.ts);
+    await Promise.all([
+      this.dataStore.upsertMetricPoints(
+        'open_interest_daily',
+        'OKX',
+        points.map((row) => ({ ts: row.ts, value: row.oiUsd })),
+      ),
+      this.dataStore.upsertMetricPoints(
+        'volume_daily',
+        'OKX',
+        points.map((row) => ({ ts: row.ts, value: row.volumeUsd })),
+      ),
+    ]);
+    return points;
   }
 
-  /** 多空账户比日线，接口只给最近 180 天 */
+  /** 多空账户比日线，接口只给最近 180 天；优先读数据库 */
   private async fetchLongShort(): Promise<LongShortPoint[]> {
+    const stored = await this.dataStore.loadMetricPoints(
+      'long_short_daily',
+      'OKX',
+    );
+    if (stored?.length && this.isMetricFresh(stored, 23 * 60 * 60_000)) {
+      return stored.map((row) => ({ ts: row.ts, ratio: row.value }));
+    }
+
     const rows = await this.request<string[][]>(
       `${OKX_BASE}/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=1D`,
     );
-    return rows
+    const points = rows
       .map(([ts, ratio]) => ({ ts: Number(ts), ratio: Number(ratio) }))
       .filter((row) => Number.isFinite(row.ts) && Number.isFinite(row.ratio))
       .sort((a, b) => a.ts - b.ts);
+    await this.dataStore.upsertMetricPoints(
+      'long_short_daily',
+      'OKX',
+      points.map((row) => ({ ts: row.ts, value: row.ratio })),
+    );
+    return points;
+  }
+
+  private isMetricFresh(
+    rows: { ts: number }[],
+    maxAgeMs: number,
+  ): boolean {
+    const last = rows[rows.length - 1];
+    return Boolean(last && last.ts >= Date.now() - maxAgeMs);
   }
 
   private async request<T>(url: string): Promise<T> {

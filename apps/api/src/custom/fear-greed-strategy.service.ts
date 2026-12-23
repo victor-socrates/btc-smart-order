@@ -26,7 +26,7 @@ import {
   MARKET_REGIME_OVERFIT_NOTE,
   MARKET_REGIME_RULE,
 } from '../backtest/regime';
-import { naturalYearStart, windowDays } from '../backtest/window';
+import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import { PulseService, type PulseHistoryPoint } from '../pulse/pulse.service';
 
@@ -185,7 +185,7 @@ export class FearGreedStrategyService {
 
   async run(): Promise<FearGreedStrategyResult> {
     // 恐惧指数极值确认单独取两年：去年 1 月 1 日（当前即 2025-01-01）→ 今天
-    const start = naturalYearStart(Date.now(), 1);
+    const start = STRATEGY_START_TS;
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
     const cached = this.cache.get(start);

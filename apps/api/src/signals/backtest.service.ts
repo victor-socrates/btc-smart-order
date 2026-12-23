@@ -14,7 +14,7 @@ import {
   MARKET_REGIME_OVERFIT_NOTE,
   MARKET_REGIME_RULE,
 } from '../backtest/regime';
-import { naturalYearStart, windowDays } from '../backtest/window';
+import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type { StrategyId } from './types';
@@ -64,8 +64,8 @@ export class BacktestService {
   ) {}
 
   async run(): Promise<BacktestResult> {
-    // 自然年窗口：当年 1 月 1 日 00:00 起算，每多一天自动追加
-    const start = naturalYearStart(Date.now());
+    // 全站统一窗口：2025-01-01 00:00 起算，每多一天自动追加
+    const start = STRATEGY_START_TS;
     // 缓存只在「同一根最新已收盘 K 线」下复用；新 K 线收盘后立即失效重算
     const { candle } = await this.marketService.getLatestClosedCandle('15m');
     const latestBarTs = candle?.timestamp ?? 0;
@@ -108,7 +108,7 @@ export class BacktestService {
     const result = this.simulate(start, source.label, candles, metrics?.funding ?? []);
     this.cache.set(start, { at: Date.now(), barTs: latestBarTs, result });
     this.logger.log(
-      `回测完成（自然年 · 多空双向 · 两口径）：${result.days} 天 / ${candles.length} 根 / ` +
+      `回测完成（2025-01-01 起 · 多空双向 · 两口径）：${result.days} 天 / ${candles.length} 根 / ` +
         STRATEGIES.map(
           (id) =>
             `${id} ATR ${result.strategies[id].modes.atr.trades.length} 笔 / 反手 ${
