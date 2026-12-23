@@ -1,17 +1,22 @@
 import { api } from '@/api/appRequest';
 import type {
   FearGreedStrategyResult,
+  KdjMarginMode,
   KdjResonanceResult,
+  KdjRiskSchemeId,
   MartingaleMarginMode,
   MartingaleResponse,
+  MartingaleTrendRule,
 } from '@/types/custom';
 
 /** 首次要翻页取两年 15m + 1h 历史，给足超时时间 */
 export async function fetchKdjResonance(
   leverage: number,
+  marginMode: KdjMarginMode = 'isolated',
+  riskScheme: KdjRiskSchemeId = 'baseline',
 ): Promise<KdjResonanceResult> {
   const { data } = await api.get<KdjResonanceResult>('/custom/kdj-resonance', {
-    params: { leverage },
+    params: { leverage, margin: marginMode, risk: riskScheme },
     timeout: 300_000,
   });
   return data;
@@ -25,16 +30,22 @@ export async function fetchFearGreedStrategy(): Promise<FearGreedStrategyResult>
   return data;
 }
 
-/** 首次要翻页取 2025-01-01 起全部 15m 历史，再跑 5 套马丁方案，给足超时时间 */
+/** 首次要翻页取 2025-01-01 起全部 15m 历史，再跑 9 套马丁方案，给足超时时间 */
 export type MartingaleTakeProfitTier = 0.8 | 1 | 2 | 3;
 
 export async function fetchMartingale(
   marginMode: MartingaleMarginMode = 'isolated',
   layers: 5 | 8 | 10 = 5,
   takeProfitTier: MartingaleTakeProfitTier = 0.8,
+  m8Rule: MartingaleTrendRule = 'early',
 ): Promise<MartingaleResponse> {
   const { data } = await api.get<MartingaleResponse>('/custom/martingale', {
-    params: { margin: marginMode, layers, tp: takeProfitTier },
+    params: {
+      margin: marginMode,
+      layers,
+      tp: takeProfitTier,
+      rule: m8Rule,
+    },
     timeout: 420_000,
   });
   return data;

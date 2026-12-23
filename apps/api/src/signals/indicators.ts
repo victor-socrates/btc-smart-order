@@ -120,6 +120,66 @@ export function adx(candles: Candle[], period = 14): number[] {
   return out;
 }
 
+export interface DmiResult {
+  adx: number[];
+  /** +DI（多头方向动量） */
+  pdi: number[];
+  /** −DI（空头方向动量） */
+  mdi: number[];
+}
+
+/**
+ * DMI：与 adx() 同一套 Wilder 计算，额外返回 +DI / −DI 用于判断趋势方向。
+ * 不改变现有 adx() 的输出，供 M8 趋势市信号复用。
+ */
+export function dmi(candles: Candle[], period = 14): DmiResult {
+  const plusDm: number[] = [];
+  const minusDm: number[] = [];
+  candles.forEach((candle, i) => {
+    if (i === 0) {
+      plusDm.push(0);
+      minusDm.push(0);
+      return;
+    }
+    const up = candle.high - candles[i - 1].high;
+    const down = candles[i - 1].low - candle.low;
+    plusDm.push(up > down && up > 0 ? up : 0);
+    minusDm.push(down > up && down > 0 ? down : 0);
+  });
+
+  const tr = wilder(trueRange(candles), period);
+  const plus = wilder(plusDm, period);
+  const minus = wilder(minusDm, period);
+  const pdi = nan(candles.length);
+  const mdi = nan(candles.length);
+  for (let i = 0; i < candles.length; i += 1) {
+    if (!tr[i] || !Number.isFinite(tr[i])) continue;
+    if (!Number.isFinite(plus[i]) || !Number.isFinite(minus[i])) continue;
+    pdi[i] = (plus[i] / tr[i]) * 100;
+    mdi[i] = (minus[i] / tr[i]) * 100;
+  }
+
+  const dx = candles.map((_, i) => {
+    if (!Number.isFinite(pdi[i]) || !Number.isFinite(mdi[i])) {
+      return Number.NaN;
+    }
+    const sum = pdi[i] + mdi[i];
+    if (!sum) return 0;
+    return (Math.abs(pdi[i] - mdi[i]) / sum) * 100;
+  });
+
+  const valid = dx.filter((value) => Number.isFinite(value));
+  const smoothed = wilder(valid, period);
+  const adxOut = nan(candles.length);
+  let cursor = 0;
+  for (let i = 0; i < dx.length; i += 1) {
+    if (!Number.isFinite(dx[i])) continue;
+    adxOut[i] = smoothed[cursor];
+    cursor += 1;
+  }
+  return { adx: adxOut, pdi, mdi };
+}
+
 export interface BollResult {
   mid: number[];
   upper: number[];

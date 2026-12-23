@@ -5,32 +5,46 @@ import type { IndicatorConfig } from './indicators';
  * 策略页图表要展示的指标组合，来源是 apps/api/src/signals/strategies.ts
  * 里各 evaluateX 真正参与计算的指标与周期（buildSeries 里 RSI(14)、BOLL(20,2)、
  * KDJ(9,3,3)、MACD(12,26,9)、EMA/MA/均量周期）。
- * 只列图表画得出来的：CCI、ADX、BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
+ * 只列图表画得出来的：CCI、BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
  * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
  */
 const PRESETS: Record<
-  StrategyId | 'K1' | 'K2' | 'M1' | 'M2' | 'M3' | 'M4' | 'M4R' | 'M5' | 'M6' | 'M7',
+  | StrategyId
+  | 'K1'
+  | 'K2'
+  | 'M1'
+  | 'M2'
+  | 'M3'
+  | 'M4'
+  | 'M4R'
+  | 'M5'
+  | 'M6'
+  | 'M7'
+  | 'M8',
   Partial<IndicatorConfig>
 > = {
-  // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5
+  // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5 + ADX(14)
   A: {
     boll: { enabled: true, period: 20, mult: 2 },
     rsi: { enabled: true, periods: [14] },
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
     macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
+    adx: { enabled: true, period: 14 },
     volume: { enabled: true, maPeriods: [5] },
   },
-  // B：EMA(20,60) + MACD + KDJ + 量能 1.2×MA10
+  // B：EMA(20,60) + MACD + KDJ + 量能 1.2×MA10 + ADX(14)
   B: {
     ema: { enabled: true, periods: [20, 60] },
     macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
+    adx: { enabled: true, period: 14 },
     volume: { enabled: true, maPeriods: [10] },
   },
-  // C：MA(5,20) + EMA(12,26)
+  // C：MA(5,20) + EMA(12,26) + ADX(14)
   C: {
     ma: { enabled: true, periods: [5, 20] },
     ema: { enabled: true, periods: [12, 26] },
+    adx: { enabled: true, period: 14 },
   },
   // D：形态组合里只有 TD 有独立图表
   D: {
@@ -77,6 +91,12 @@ const PRESETS: Record<
     ema: { enabled: true, periods: [20, 60] },
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
   },
+  // M8：趋势市止损反手，主图保留 EMA(20,60)，ADX/RSI 参与趋势判定
+  M8: {
+    ema: { enabled: true, periods: [20, 60] },
+    adx: { enabled: true, period: 14 },
+    rsi: { enabled: true, periods: [14] },
+  },
 };
 
 /** 全部关闭的基底，保证策略页只出现该策略用到的指标 */
@@ -88,6 +108,7 @@ const ALL_OFF: IndicatorConfig = {
   macd: { enabled: false, fast: 12, slow: 26, signal: 9 },
   kdj: { enabled: false, n: 9, k: 3, d: 3 },
   rsi: { enabled: false, periods: [6, 12, 24] },
+  adx: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
 };
@@ -108,7 +129,8 @@ export function strategyIndicators(
     | 'M4R'
     | 'M5'
     | 'M6'
-    | 'M7',
+    | 'M7'
+    | 'M8',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

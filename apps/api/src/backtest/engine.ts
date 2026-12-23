@@ -9,6 +9,12 @@ import type { MarketRegime, RegimeEvidence } from './regime';
  */
 
 export type ExitMode = 'atr' | 'reverse';
+/** 保证金模式：逐仓（单笔保证金独立，亏损以该笔保证金为限）或全仓（账户权益共同担保） */
+export type MarginMode = 'isolated' | 'cross';
+/** 反手模式下的固定止损：按开仓价百分比，或按开仓那根的 ATR(14) × 倍数 */
+export type ReverseStopLoss =
+  | { type: 'pct'; value: number }
+  | { type: 'atr'; multiple: number };
 export type Side = 'long' | 'short';
 export type TradeReason =
   | 'tp'
@@ -49,6 +55,33 @@ export function isolatedLiquidationPrice(
   }
   return (
     (entryPrice * (1 + 1 / leverage)) / (1 + maintenanceMarginRate)
+  );
+}
+
+/**
+ * 全仓强平价：账户权益（已实现净值 + 未实现盈亏 − 已计资金费）跌到持仓维持保证金时触发。
+ * 对多头：balance + qty×(P − avg) − fundingCost = qty×P×MMR → P = (qty×avg − balance + fundingCost) / [qty×(1 − MMR)]
+ * 对空头：balance + qty×(avg − P) − fundingCost = qty×P×MMR → P = (balance + qty×avg − fundingCost) / [qty×(1 + MMR)]
+ * 多头解出 ≤0 时价格跌到 0 也触发不了强平，返回 0；未计平仓手续费、滑点与阶梯维持保证金。
+ */
+export function crossLiquidationPrice(
+  side: Side,
+  avgPrice: number,
+  qty: number,
+  walletBalance: number,
+  fundingCost: number,
+  maintenanceMarginRate: number = MAINTENANCE_MARGIN_RATE,
+): number {
+  if (!(qty > 0) || !(avgPrice > 0)) return 0;
+  if (side === 'long') {
+    const price =
+      (qty * avgPrice - walletBalance + fundingCost) /
+      (qty * (1 - maintenanceMarginRate));
+    return Math.max(0, price);
+  }
+  return (
+    (walletBalance + qty * avgPrice - fundingCost) /
+    (qty * (1 + maintenanceMarginRate))
   );
 }
 /** 永续合约资金费结算周期：每 8 小时一次（UTC 00:00 / 08:00 / 16:00） */
@@ -151,6 +184,9 @@ export interface SimFloatingPosition {
   pnl: number;
   pnlPct: number;
   entryNotes: string[];
+  /** 开仓那根 K 线的市场状态（震荡市 / 趋势市） */
+  regime: MarketRegime | null;
+  market: RegimeEvidence | null;
 }
 
 /** 最后一根已收盘 K 线上发生的动作：开仓 / 平仓（反手 = 平旧仓 + 反向开仓两条） */
@@ -340,6 +376,10 @@ export function runSimulation(input: {
   leverage?: number;
   /** 逐仓维持保证金率，默认 0.5% */
   maintenanceMarginRate?: number;
+  /** 保证金模式：isolated 逐仓（默认，按开仓价推导固定强平价）或 cross 全仓（账户权益共同担保，逐根按净值和已计资金费重算强平价） */
+  marginMode?: MarginMode;
+  /** 反手模式固定止损（仅 mode='reverse' 生效）：按开仓价百分比或开仓那根的 ATR(14) 倍数；未设置则沿用无止损反手 */
+  stopLoss?: ReverseStopLoss;
   /** 补齐后的资金费率历史结算点（仅反手模式用于逐期扣费；缺失的时间段按 0 未计并标注） */
   funding?: FundingRatePoint[];
   signalAt: (index: number) => SimSignal | null;
@@ -356,6 +396,8 @@ export function runSimulation(input: {
     takeAtr = 3,
     leverage = LEVERAGE,
     maintenanceMarginRate = MAINTENANCE_MARGIN_RATE,
+    marginMode = 'isolated',
+    stopLoss,
     funding = [],
     signalAt,
   } = input;
@@ -368,6 +410,32 @@ export function runSimulation(input: {
   const feePerSide = notional * FEE_RATE;
   const roundTripFee = feePerSide * 2;
   const liquidationEnabled = effectiveLeverage > 1;
+  const isCross = marginMode === 'cross';
+  /** 反手模式的固定止损价；返回 0 表示该笔不启用止损（参数无效或 ATR 不可用） */
+  const reverseStopPrice = (
+    side: Side,
+    entryPrice: number,
+    entryIndex: number,
+  ): number => {
+    if (mode !== 'reverse' || !stopLoss) return 0;
+    if (stopLoss.type === 'pct') {
+      if (!(stopLoss.value > 0) || !(stopLoss.value < 1)) return 0;
+      return side === 'long'
+        ? entryPrice * (1 - stopLoss.value)
+        : entryPrice * (1 + stopLoss.value);
+    }
+    const atrValue = atr[entryIndex];
+    if (
+      !(stopLoss.multiple > 0) ||
+      !Number.isFinite(atrValue) ||
+      !(atrValue > 0)
+    ) {
+      return 0;
+    }
+    return side === 'long'
+      ? entryPrice - stopLoss.multiple * atrValue
+      : entryPrice + stopLoss.multiple * atrValue;
+  };
 
   const start = Math.max(0, Math.min(startIndex, candles.length - 1));
   const trades: SimTrade[] = [];
@@ -457,6 +525,7 @@ export function runSimulation(input: {
 
   for (let i = start; i < candles.length; i += 1) {
     const bar = candles[i];
+    let stoppedThisBar = false;
 
     if (position && mode === 'atr') {
       position.barsHeld += 1;
@@ -481,27 +550,88 @@ export function runSimulation(input: {
       }
     }
 
-    // 逐仓强平：高杠杆下价格触及强平价先于任何主动离场；1x 口径不启用
-    if (position && liquidationEnabled) {
-      const hitLiquidation =
-        position.side === 'long'
-          ? bar.low <= position.liquidationPrice
-          : bar.high >= position.liquidationPrice;
-      if (hitLiquidation) {
+    // 反手模式的固定止损：先于强平检查；跳空越过止损按开盘价成交，当根不再处理反手信号
+    if (position && mode === 'reverse' && position.stopLoss > 0) {
+      const stop = position.stopLoss;
+      const hitStop =
+        position.side === 'long' ? bar.low <= stop : bar.high >= stop;
+      if (hitStop) {
+        const gapped =
+          position.side === 'long' ? bar.open <= stop : bar.open >= stop;
         balance = closePosition(
           trades,
           equity,
           position,
-          position.liquidationPrice,
+          gapped ? bar.open : stop,
           bar.timestamp,
           balance,
-          'liquidation',
+          'sl',
           i,
         );
         position = null;
+        stoppedThisBar = true;
       }
     }
 
+    // 强平：高杠杆下价格触及强平价先于任何主动离场；1x 口径不启用
+    if (position && liquidationEnabled) {
+      if (isCross) {
+        // 全仓：按当前已实现净值、未实现盈亏与截至本根的已计资金费逐根重算强平价
+        const accrued = accrueFunding(position.side, position.entryTs, bar.timestamp);
+        const crossLiquidation = crossLiquidationPrice(
+          position.side,
+          position.entryPrice,
+          position.qty,
+          balance,
+          accrued.cost,
+          maintenanceMarginRate,
+        );
+        position.liquidationPrice = crossLiquidation;
+        const hitCrossLiquidation =
+          crossLiquidation > 0 &&
+          (position.side === 'long'
+            ? bar.low <= crossLiquidation
+            : bar.high >= crossLiquidation);
+        if (hitCrossLiquidation) {
+          // 开盘价已跳空越过强平价时按开盘价成交，否则按强平价成交
+          const gapped =
+            position.side === 'long'
+              ? bar.open <= crossLiquidation
+              : bar.open >= crossLiquidation;
+          balance = closePosition(
+            trades,
+            equity,
+            position,
+            gapped ? bar.open : crossLiquidation,
+            bar.timestamp,
+            balance,
+            'liquidation',
+            i,
+          );
+          position = null;
+        }
+      } else {
+        const hitLiquidation =
+          position.side === 'long'
+            ? bar.low <= position.liquidationPrice
+            : bar.high >= position.liquidationPrice;
+        if (hitLiquidation) {
+          balance = closePosition(
+            trades,
+            equity,
+            position,
+            position.liquidationPrice,
+            bar.timestamp,
+            balance,
+            'liquidation',
+            i,
+          );
+          position = null;
+        }
+      }
+    }
+
+    if (stoppedThisBar) continue;
     const signal = signalAt(i);
     if (i === lastIndex && signal) {
       lastBarSignal = { side: signal.side, notes: signal.notes };
@@ -518,22 +648,32 @@ export function runSimulation(input: {
       }
       const qty = notional / bar.close;
       if (!(qty > 0) || !Number.isFinite(qty)) continue;
+      const roundedQty = Number(qty.toFixed(8));
       position = {
         side: signal.side,
         entryTs: bar.timestamp,
         entryIndex: i,
         entryPrice: bar.close,
         equityAtEntry: balance,
-        qty: Number(qty.toFixed(8)),
-        stopLoss: 0,
+        qty: roundedQty,
+        stopLoss: reverseStopPrice(signal.side, bar.close, i),
         takeProfit: 0,
         liquidationPrice: liquidationEnabled
-          ? isolatedLiquidationPrice(
-              signal.side,
-              bar.close,
-              effectiveLeverage,
-              maintenanceMarginRate,
-            )
+          ? isCross
+            ? crossLiquidationPrice(
+                signal.side,
+                bar.close,
+                roundedQty,
+                balance,
+                0,
+                maintenanceMarginRate,
+              )
+            : isolatedLiquidationPrice(
+                signal.side,
+                bar.close,
+                effectiveLeverage,
+                maintenanceMarginRate,
+              )
           : 0,
         barsHeld: 0,
         notes: signal.notes,
@@ -560,6 +700,7 @@ export function runSimulation(input: {
     // 固定本金模式：每笔保证金固定 10,000 USDT，名义 = 保证金 × 杠杆
     const qty = notional / entry;
     if (!(qty > 0) || !Number.isFinite(qty)) continue;
+    const roundedQty = Number(qty.toFixed(8));
 
     position = {
       side: signal.side,
@@ -567,16 +708,25 @@ export function runSimulation(input: {
       entryIndex: i,
       entryPrice: entry,
       equityAtEntry: balance,
-      qty: Number(qty.toFixed(8)),
+      qty: roundedQty,
       stopLoss,
       takeProfit,
       liquidationPrice: liquidationEnabled
-        ? isolatedLiquidationPrice(
-            signal.side,
-            entry,
-            effectiveLeverage,
-            maintenanceMarginRate,
-          )
+        ? isCross
+          ? crossLiquidationPrice(
+              signal.side,
+              entry,
+              roundedQty,
+              balance,
+              0,
+              maintenanceMarginRate,
+            )
+          : isolatedLiquidationPrice(
+              signal.side,
+              entry,
+              effectiveLeverage,
+              maintenanceMarginRate,
+            )
         : 0,
       barsHeld: 0,
       notes: signal.notes,
@@ -595,6 +745,18 @@ export function runSimulation(input: {
     const floatingFunding = accrueFunding(position.side, position.entryTs, lastBar.timestamp);
     const pnl = Number((gross - roundTripFee - floatingFunding.cost).toFixed(2));
     const pnlPct = Number(((pnl / notional) * 100).toFixed(2));
+    const finalLiquidationPrice = liquidationEnabled
+      ? isCross
+        ? crossLiquidationPrice(
+            position.side,
+            position.entryPrice,
+            position.qty,
+            balance,
+            floatingFunding.cost,
+            maintenanceMarginRate,
+          )
+        : position.liquidationPrice
+      : null;
     floating = {
       side: position.side,
       entryTs: position.entryTs,
@@ -603,9 +765,7 @@ export function runSimulation(input: {
       notional,
       marginUsed: marginPerTrade,
       leverage: effectiveLeverage,
-      liquidationPrice: liquidationEnabled
-        ? position.liquidationPrice
-        : null,
+      liquidationPrice: finalLiquidationPrice,
       qty: position.qty,
       lastPrice: lastBar.close,
       bars,
@@ -615,6 +775,8 @@ export function runSimulation(input: {
       pnl,
       pnlPct,
       entryNotes: position.notes,
+      regime: regimes[position.entryIndex]?.label ?? null,
+      market: regimes[position.entryIndex] ?? null,
     };
     holding = {
       side: position.side,
@@ -626,9 +788,7 @@ export function runSimulation(input: {
       takeProfit: position.takeProfit,
       marginUsed: marginPerTrade,
       leverage: effectiveLeverage,
-      liquidationPrice: liquidationEnabled
-        ? position.liquidationPrice
-        : null,
+      liquidationPrice: finalLiquidationPrice,
       pnl,
       pnlPct,
       notes: position.notes,

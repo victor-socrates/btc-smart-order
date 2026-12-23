@@ -15,6 +15,7 @@ import {
   type IndicatorFigure,
 } from 'klinecharts';
 import type { Candle, Timeframe } from '@/types/market';
+import type { RegimeEvidence } from '@/types/backtest';
 import {
   createChartStyles,
   createPalette,
@@ -25,6 +26,7 @@ import {
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { tdSequential } from '@/features/market/lib/td';
+import { adxSeries } from '@/features/market/lib/adx';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 
 /** 开仓订单阶梯的一档：初始订单 / 加仓单 #k */
@@ -46,6 +48,8 @@ export interface ChartMarker {
   pnl: number;
   /** 开仓依据（含当时数值），hover 卡片里逐条展示 */
   notes?: string[];
+  /** 开仓那根 K 线的市场状态（震荡市 / 趋势市与三项投票依据） */
+  market?: RegimeEvidence | null;
   /** 平仓原因 */
   reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
   /** 自定义平仓原因文案（如「趋势反转反手」「突破止损」），未提供时按 reason 映射 */
@@ -56,6 +60,15 @@ export interface ChartMarker {
   open?: boolean;
   /** 开仓订单阶梯（合约马丁）：hover 开仓标记时绘制水平虚线与价格标签 */
   orderLadder?: ChartOrderLevel[];
+}
+
+/** 策略信号单根 K 线标记：趋势市 / 趋势反转 / 突破信号，只标在对应 K 线高低点外侧 */
+export interface ChartSignalMarker {
+  id: string;
+  ts: number;
+  side: 'long' | 'short';
+  label: string;
+  note: string;
 }
 
 /** 智能撑压线：画在主图上的水平虚线，强度决定线与文字的透明度 */
@@ -75,6 +88,8 @@ interface Props {
   dataVersion: number | string;
   /** 回测成交标记，只有策略页会传 */
   markers?: ChartMarker[];
+  /** 策略信号 K 线标记（趋势反转 / 趋势市 / 突破信号），只有策略页会传 */
+  signalMarkers?: ChartSignalMarker[];
   /** 标记主色（按策略区分），默认与策略 A 同色 */
   markerColor?: string;
   /** 主图撑压线，只有情绪页会传 */
@@ -130,26 +145,42 @@ interface AxisTagState {
 }
 
 /** 覆盖层上可 hover 的标记热区 */
-interface MarkerHit {
-  x: number;
-  y: number;
-  radius: number;
-  marker: ChartMarker;
-  kind: 'entry' | 'exit';
-}
+type MarkerHit =
+  | {
+      kind: 'entry' | 'exit';
+      x: number;
+      y: number;
+      radius: number;
+      marker: ChartMarker;
+    }
+  | {
+      kind: 'signal';
+      x: number;
+      y: number;
+      radius: number;
+      signal: ChartSignalMarker;
+    };
 
-interface MarkerHover {
-  marker: ChartMarker;
-  kind: 'entry' | 'exit';
-  /** 相对图表容器的鼠标位置 */
-  x: number;
-  y: number;
-}
+type MarkerHover =
+  | {
+      kind: 'entry' | 'exit';
+      marker: ChartMarker;
+      /** 相对图表容器的鼠标位置 */
+      x: number;
+      y: number;
+    }
+  | {
+      kind: 'signal';
+      signal: ChartSignalMarker;
+      x: number;
+      y: number;
+    };
 
 const SUB_PANES = [
   'pane_rsi',
   'pane_macd',
   'pane_kdj',
+  'pane_adx',
   'pane_vol',
   'pane_mavol',
   'pane_td',
@@ -168,6 +199,7 @@ const SUB_PANE_HEIGHTS: Record<(typeof SUB_PANES)[number], number> = {
   pane_rsi: 120,
   pane_macd: 146,
   pane_kdj: 120,
+  pane_adx: 120,
   pane_vol: 146,
   pane_mavol: 110,
   pane_td: 110,
@@ -197,6 +229,8 @@ function enabledSubPanes(config: IndicatorConfig): (typeof SUB_PANES)[number][] 
         return config.macd.enabled;
       case 'pane_kdj':
         return config.kdj.enabled;
+      case 'pane_adx':
+        return config.adx.enabled;
       case 'pane_vol':
         return config.volume.enabled;
       case 'pane_mavol':
@@ -330,6 +364,22 @@ registerIndicator({
   },
 });
 /**
+ * ADX：自定义指标模板，算法与后端回测同源（lib/adx.ts）。
+ * 只输出 ADX 一条线，由实例 styles 跟随后端主题色。
+ */
+registerIndicator({
+  name: 'ADX',
+  shortName: 'ADX',
+  calcParams: [14],
+  figures: [{ key: 'adx', title: 'ADX: ', type: 'line' }],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 14;
+    const series = adxSeries(dataList, period);
+    return dataList.map((_, index) => ({ adx: series[index] }));
+  },
+});
+
+/**
  * 纵轴守卫：klinecharts 的副图纵轴按可见数据自适应，RSI 只在 20–80 波动时
  * 70 / 30 参考线和中性色带会被挤出画布。这里在副图里叠一个不可见的 0–100
  * 常量指标，把 KDJ / RSI 的纵轴固定在 AiCoin 的 0–100 口径上。
@@ -382,6 +432,8 @@ const KDJ_GUIDES = [80, 50, 20];
 /** AiCoin 的 RSI 副图：70 / 30 两条参考线，中间铺中性色带 */
 const RSI_GUIDES = [70, 30];
 const RSI_BAND: [number, number] = [30, 70];
+/** ADX 副图：25 为常见的趋势/震荡分界参考线 */
+const ADX_GUIDES = [25];
 
 /** 参考线：1px 长虚线（10 实 10 空），比网格亮一点、比指标线淡，画在指标线之下 */
 function drawGuideLines(
@@ -471,6 +523,7 @@ function drawGuideAxisTags(
   [
     { paneId: 'pane_kdj', values: KDJ_GUIDES },
     { paneId: 'pane_rsi', values: RSI_GUIDES },
+    { paneId: 'pane_adx', values: ADX_GUIDES },
   ].forEach(({ paneId, values }) => {
     const dom = chart.getDom(paneId);
     if (!dom) return;
@@ -683,6 +736,25 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
     );
     createRangeGuard(chart, 'pane_kdj');
   }
+  if (config.adx.enabled) {
+    chart.createIndicator(
+      {
+        name: 'ADX',
+        calcParams: [config.adx.period],
+        precision: 2,
+        styles: {
+          lines: palette.adx.map((color) => lineStyle(color)),
+        },
+        // 25 趋势分界参考线
+        draw: ({ ctx, bounding, yAxis }) => {
+          drawGuideLines(ctx, bounding, yAxis, ADX_GUIDES, palette);
+          return false;
+        },
+      },
+      false,
+      { id: 'pane_adx', height: SUB_PANE_HEIGHTS.pane_adx, minHeight: 56 },
+    );
+  }
   if (config.volume.enabled) {
     chart.createIndicator(
       {
@@ -794,6 +866,7 @@ export function ChartPanel({
   timeframe,
   dataVersion,
   markers,
+  signalMarkers,
   markerColor = '#f0a020',
   priceLines,
   onCrosshair,
@@ -825,8 +898,10 @@ export function ChartPanel({
   hasOlderRef.current = hasOlder;
 
   const markersRef = useRef<ChartMarker[]>(markers ?? []);
+  const signalMarkersRef = useRef<ChartSignalMarker[]>(signalMarkers ?? []);
   const markerColorRef = useRef(markerColor);
   markersRef.current = markers ?? [];
+  signalMarkersRef.current = signalMarkers ?? [];
   markerColorRef.current = markerColor;
 
   const priceLinesRef = useRef<ChartPriceLine[]>(priceLines ?? []);
@@ -856,7 +931,9 @@ export function ChartPanel({
   /** 当前 hover 标记的 key（kind:id），drawMarkers 画阶梯时读取 */
   const hoverKeyRef = useRef<string | null>(null);
   hoverKeyRef.current = markerHover
-    ? `${markerHover.kind}:${markerHover.marker.id}`
+    ? markerHover.kind === 'signal'
+      ? `signal:${markerHover.signal.id}`
+      : `${markerHover.kind}:${markerHover.marker.id}`
     : null;
   /**
    * 图表容器总高度 = 400 主图 + 各副图 + 分隔线 + 时间轴。
@@ -1087,10 +1164,11 @@ export function ChartPanel({
     drawGuideAxisTags(ctx, chart, width, paletteRef.current);
 
     const list = markersRef.current;
+    const signals = signalMarkersRef.current;
     const lines = priceLinesRef.current;
     // 每次重绘重建 hover 热区，跟随图表位置一起更新
     hitsRef.current = [];
-    if (!list.length && !lines.length) return;
+    if (!list.length && !signals.length && !lines.length) return;
 
     // 主图绘图区：标记不能越过右侧价格轴，也不能跑出主图
     const axisWidth = chart.getSize('candle_pane', DomPosition.YAxis)?.width ?? 60;
@@ -1202,6 +1280,56 @@ export function ChartPanel({
     ctx.beginPath();
     ctx.rect(0, paneTop, plotRight, Math.max(0, paneBottom - paneTop));
     ctx.clip();
+
+    // 策略信号 K 线：在 K 线高点上方 / 低点下方画小菱形，先画以让成交标记保持更突出
+    signals.forEach((signal) => {
+      const index = barIndexFor(signal.ts);
+      if (index < 0 || !indexVisible(index)) return;
+      const bar = data[index];
+      if (!bar) return;
+      const long = signal.side === 'long';
+      const anchorPrice = long ? bar.low : bar.high;
+      const anchor = project(index, anchorPrice);
+      if (
+        !anchor ||
+        typeof anchor.x !== 'number' ||
+        typeof anchor.y !== 'number'
+      ) {
+        return;
+      }
+      if (anchor.x < 0 || anchor.x > plotRight) return;
+      if (!inPane(anchor.y)) return;
+      const dir = long ? 1 : -1;
+      const y = anchor.y + dir * 12;
+      if (!inPane(y)) return;
+      const signalColor = long ? '#2fbd8f' : '#e2504f';
+      ctx.strokeStyle = signalColor;
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y + dir * 2);
+      ctx.lineTo(anchor.x, y - dir * 4.5);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, y - 4.5);
+      ctx.lineTo(anchor.x + 4.5, y);
+      ctx.lineTo(anchor.x, y + 4.5);
+      ctx.lineTo(anchor.x - 4.5, y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(9,12,18,0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = signalColor;
+      ctx.stroke();
+      hitsRef.current.push({
+        x: anchor.x,
+        y,
+        radius: 10,
+        signal,
+        kind: 'signal',
+      });
+    });
 
     list.forEach((marker) => {
       const entryIndex = barIndexFor(marker.entryTs);
@@ -1452,12 +1580,21 @@ export function ChartPanel({
 
       if (found) {
         cancelHide();
-        setMarkerHover({
-          marker: found.marker,
-          kind: found.kind,
-          x: px,
-          y: py,
-        });
+        if (found.kind === 'signal') {
+          setMarkerHover({
+            kind: 'signal',
+            signal: found.signal,
+            x: px,
+            y: py,
+          });
+        } else {
+          setMarkerHover({
+            marker: found.marker,
+            kind: found.kind,
+            x: px,
+            y: py,
+          });
+        }
         return;
       }
 
@@ -1768,7 +1905,7 @@ export function ChartPanel({
       refreshHover();
     });
     return () => cancelAnimationFrame(handle);
-  }, [drawMarkers, refreshHover, revision, dataVersion, markers, markerColor, priceLines]);
+  }, [drawMarkers, refreshHover, revision, dataVersion, markers, signalMarkers, markerColor, priceLines]);
 
   // 收盘倒计时
   useEffect(() => {
@@ -1923,6 +2060,15 @@ export function ChartPanel({
         2,
       );
     }
+    if (config.adx.enabled) {
+      pushSubPane(
+        'pane_adx',
+        'ADX',
+        palette.adx,
+        `ADX(${config.adx.period})`,
+        2,
+      );
+    }
     if (config.volume.enabled) {
       pushSubPane(
         'pane_vol',
@@ -2063,6 +2209,21 @@ export function ChartPanel({
                       </span>
                     </div>
                   ) : null}
+                  {signalMarkers && signalMarkers.length ? (
+                    <div className="marker-legend">
+                      <span className="marker-legend-item">
+                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+                          <polygon
+                            points="7,2 12,7 7,12 2,7"
+                            fill="#0b0e14"
+                            stroke="#f0a020"
+                            strokeWidth="1.6"
+                          />
+                        </svg>
+                        趋势/反转信号 K 线（绿多红空，hover 看说明）
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -2124,6 +2285,28 @@ export function ChartPanel({
           ref={cardRef}
           style={{ left: tipLeft.left, top: tipLeft.top, width: tipWidth }}
         >
+          {markerHover.kind === 'signal' ? (
+            <>
+              <div className="marker-tip-head">
+                <span
+                  className={`marker-tip-side ${markerHover.signal.side} signal`}
+                >
+                  {markerHover.signal.side === 'long' ? '趋势多' : '趋势空'}
+                </span>
+                <span className="marker-tip-title">
+                  {markerHover.signal.label}
+                </span>
+              </div>
+              <div className="marker-tip-row">
+                <span>信号 K 线</span>
+                <b>{legendTime(markerHover.signal.ts)}</b>
+              </div>
+              <p className="marker-tip-market-detail">
+                {markerHover.signal.note}
+              </p>
+            </>
+          ) : (
+            <>
           <div className="marker-tip-head">
             <span
               className={`marker-tip-side ${
@@ -2173,6 +2356,24 @@ export function ChartPanel({
               <em>{fixed(markerHover.marker.exitPrice, 1)}</em>
             </div>
           )}
+          {markerHover.marker.market ? (
+            <div className="marker-tip-row">
+              <span>市场</span>
+              <b
+                className={`marker-tip-market ${
+                  markerHover.marker.market.label === 'range' ? 'range' : 'trend'
+                }`}
+              >
+                {markerHover.marker.market.label === 'range' ? '震荡市' : '趋势市'}
+              </b>
+              <em>{markerHover.marker.market.votes}/3 票趋势</em>
+            </div>
+          ) : null}
+          {markerHover.marker.market ? (
+            <p className="marker-tip-market-detail">
+              {markerHover.marker.market.text}
+            </p>
+          ) : null}
           {markerHover.marker.reason ? (
             <div className="marker-tip-row">
               <span>平仓原因</span>
@@ -2195,6 +2396,8 @@ export function ChartPanel({
             </ul>
           ) : (
             <p className="marker-tip-empty">该笔成交没有记录开仓依据</p>
+          )}
+            </>
           )}
         </div>
       ) : null}

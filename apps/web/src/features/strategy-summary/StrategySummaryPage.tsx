@@ -23,6 +23,7 @@ import { useBacktest } from '@/features/signals/hooks/useBacktest';
 import { useSignals } from '@/features/signals/hooks/useSignals';
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { SimResult } from '@/types/backtest';
+import type { KdjRiskSchemeId } from '@/types/custom';
 import type { StrategyId } from '@/types/signals';
 import {
   STRATEGY_BASES,
@@ -43,7 +44,26 @@ const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 76, 62, 6
 
 const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
-const MARTINGALE_IDS = ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7'] as const;
+const MARTINGALE_IDS = [
+  'M1',
+  'M2',
+  'M3',
+  'M4',
+  'M4R',
+  'M5',
+  'M6',
+  'M7',
+  'M8',
+] as const;
+const KDJ_RISK_LABELS: Record<KdjRiskSchemeId, string> = {
+  baseline: '现状（反手无止损）',
+  atr20: 'ATR 2× 固定止损',
+  atr25: 'ATR 2.5× 固定止损',
+  pct5: '固定 5% 止损',
+  trend: '1h EMA200 趋势过滤',
+  trend_atr25: '趋势过滤 + ATR 2.5× 止损',
+  range0: '严格震荡（0 票趋势）',
+};
 
 const REGIME_TEXT: Record<GuideRegime, string> = {
   range: '震荡市',
@@ -394,6 +414,10 @@ export function StrategySummaryPage() {
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
   const kdjLeverage = usePreferences((state) => state.kdjLeverage);
+  const kdjMarginMode = usePreferences((state) => state.kdjMarginMode);
+  const kdjRiskScheme = usePreferences((state) => state.kdjRiskScheme);
+  const kdjMarginLabel = kdjMarginMode === 'cross' ? '全仓' : '逐仓';
+  const kdjRiskLabel = KDJ_RISK_LABELS[kdjRiskScheme];
   const martingaleMarginMode = usePreferences(
     (state) => state.martingaleMarginMode,
   );
@@ -401,16 +425,18 @@ export function StrategySummaryPage() {
   const martingaleTakeProfit = usePreferences(
     (state) => state.martingaleTakeProfit,
   );
+  const martingaleM8Rule = usePreferences((state) => state.martingaleM8Rule);
 
   const overview = useSignals();
   const signalsBacktest = useBacktest();
   const sentimentBacktest = useSentimentBacktest();
-  const kdjBacktest = useKdjResonance(kdjLeverage);
+  const kdjBacktest = useKdjResonance(kdjLeverage, kdjMarginMode, kdjRiskScheme);
   const fearGreedBacktest = useFearGreedStrategy();
   const martingaleBacktest = useMartingale(
     martingaleMarginMode,
     martingaleLayers,
     martingaleTakeProfit,
+    martingaleM8Rule,
   );
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
@@ -524,9 +550,9 @@ export function StrategySummaryPage() {
     const kdjVariants = kdj ? kdj.variants : [];
     cardMap.K1 = {
       key: 'K1',
-      label: `${STRATEGY_BASES.K1.label} · ${kdjLeverage}x 反手`,
+      label: `${STRATEGY_BASES.K1.label} · ${kdjMarginLabel} ${kdjLeverage}x 反手 · ${kdjRiskLabel}`,
       regime: 'range',
-      description: `${STRATEGY_BASES.K1.description} 杠杆选择会记忆在浏览器本地，汇总页与策略页共用同一档位；当前为 ${kdjLeverage}x（每笔保证金 10,000 USDT，开仓名义 ${(
+      description: `${STRATEGY_BASES.K1.description} 保证金模式、杠杆与风控方案会记忆在浏览器本地，汇总页与策略页共用同一份设置；当前为${kdjMarginLabel} ${kdjLeverage}x · ${kdjRiskLabel}（每笔保证金口径 10,000 USDT，开仓名义 ${(
         10_000 * kdjLeverage
       ).toLocaleString('en-US')} USDT）。`,
       steps: buildKdjSteps({
@@ -545,7 +571,7 @@ export function StrategySummaryPage() {
               variant.enough
                 ? ''
                 : `样本不足 ${kdj?.params.minTrades ?? 30} 笔，仅作参考；`
-            }逐仓 ${kdjLeverage}x，强平 ${variant.liquidationCount} 次（${variant.liquidationRatePct}%）`,
+            }${kdjMarginLabel} ${kdjLeverage}x · ${kdjRiskLabel}，强平 ${variant.liquidationCount} 次（${variant.liquidationRatePct}%），剔除前5大盈利后 ${fixedSigned(variant.netExTop5, 2)}`,
           }))
         : [{ key: 'K1', label: '三档共振口径', result: null }],
       loading: kdjBacktest.isLoading,
@@ -593,11 +619,13 @@ export function StrategySummaryPage() {
       const scheme = martingale?.schemes.find((item) => item.id === id) ?? null;
       const result = scheme?.result ?? null;
       const risk = result?.risk;
-      const reversalLabel = scheme?.params.breakoutReversal
-        ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
-        : scheme?.params.reversalOnTrend
-          ? '趋势反转反手'
-          : '反手';
+      const reversalLabel = scheme?.params.trendRegimeReversal
+        ? '趋势市反手'
+        : scheme?.params.breakoutReversal
+          ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
+          : scheme?.params.reversalOnTrend
+            ? '趋势反转反手'
+            : '反手';
       const riskNote = result && risk
         ? `风险：爆仓 ${risk.liquidations} 次（${fixed(risk.liquidationRatePct, 2)}%）${risk.reversals > 0 ? ` · ${reversalLabel} ${risk.reversals} 次` : ''} · 峰值保证金 ${fixed(
             risk.peakMarginUsed,
@@ -647,9 +675,14 @@ export function StrategySummaryPage() {
   }, [
     mode,
     kdjLeverage,
+    kdjMarginMode,
+    kdjMarginLabel,
+    kdjRiskScheme,
+    kdjRiskLabel,
     martingaleMarginMode,
     martingaleLayers,
     martingaleTakeProfit,
+    martingaleM8Rule,
     overview.data,
     overview.isLoading,
     signalsBacktest.data,

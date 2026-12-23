@@ -33,6 +33,7 @@ const GROUPS: BarGroup[] = [
       { key: 'ma', label: 'MA', kind: 'main' },
       { key: 'ema', label: 'EMA', kind: 'main' },
       { key: 'boll', label: 'BOLL', kind: 'main' },
+      { key: 'adx', label: 'ADX', kind: 'sub' },
     ],
   },
   {
@@ -65,13 +66,14 @@ const DOC_ID: Partial<Record<ItemKey, TechId>> = {
   macd: 'macd',
   kdj: 'kdj',
   rsi: 'rsi',
+  adx: 'adx',
   volume: 'volume',
   td: 'td',
 };
 
 /**
  * 盘面底部的指标栏：按类别分组，点一下即开/关对应指标。
- * 主图（MA / EMA / BOLL）可以同时叠多个，副图（MACD / KDJ / RSI / VOLUME / MAVOL / TD）
+ * 主图（MA / EMA / BOLL）可以同时叠多个，副图（MACD / KDJ / RSI / ADX / VOLUME / MAVOL / TD）
  * 各占一块独立副图，两组的选中状态互不影响。
  */
 export function IndicatorBar({ config, onChange }: Props) {
@@ -112,8 +114,10 @@ export function IndicatorBar({ config, onChange }: Props) {
                   title: doc.name,
                   meta: kindLabel,
                   description: doc.role,
+                  width: doc.detail ? 420 : undefined,
                   sections: [
                     { label: '计算方法', content: doc.formula },
+                    ...(doc.detail ?? []),
                     { label: '当前参数', content: doc.params(config) },
                   ],
                   footer: active ? '点击关闭该指标' : '点击开启该指标',

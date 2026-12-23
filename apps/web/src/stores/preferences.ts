@@ -11,8 +11,14 @@ import {
 } from '@/features/market/lib/timeframes';
 import { isView, type View } from '@/features/market/lib/views';
 import type { MartingaleTakeProfitTier } from '@/api/custom';
+import type { MartingaleTrendRule } from '@/types/custom';
 import type { ExitMode } from '@/types/backtest';
-import type { KdjLeverage, MartingaleMarginMode } from '@/types/custom';
+import type {
+  KdjLeverage,
+  KdjMarginMode,
+  KdjRiskSchemeId,
+  MartingaleMarginMode,
+} from '@/types/custom';
 import type { Timeframe } from '@/types/market';
 
 /** 视图 Tab 的记忆位置：刷新后回到上次停留的页面 */
@@ -33,15 +39,38 @@ const DEFAULT_EXIT_MODE: ExitMode = 'atr';
 const KDJ_LEVERAGE_STORAGE_KEY = 'btc-smart-order:kdj-leverage';
 const KDJ_LEVERAGE_OPTIONS: KdjLeverage[] = [3, 5, 8, 10];
 const DEFAULT_KDJ_LEVERAGE: KdjLeverage = 5;
+/** KDJ 保证金模式的记忆位置：逐仓 / 全仓，默认逐仓；策略页与汇总页共用 */
+const KDJ_MARGIN_STORAGE_KEY = 'btc-smart-order:kdj-margin';
+const DEFAULT_KDJ_MARGIN: KdjMarginMode = 'isolated';
+/** KDJ 风控方案的记忆位置：默认现状 baseline；策略页与汇总页共用 */
+const KDJ_RISK_STORAGE_KEY = 'btc-smart-order:kdj-risk';
+const KDJ_RISK_OPTIONS: KdjRiskSchemeId[] = [
+  'baseline',
+  'atr20',
+  'atr25',
+  'pct5',
+  'trend',
+  'trend_atr25',
+  'range0',
+];
+const DEFAULT_KDJ_RISK: KdjRiskSchemeId = 'baseline';
 /** 合约马丁格尔参数的记忆位置：策略页与汇总页共用，保证两处是同一份回测输出 */
 const MARTINGALE_MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
 const MARTINGALE_LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
 const MARTINGALE_TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
+const MARTINGALE_M8_RULE_STORAGE_KEY = 'btc-smart-order:martingale-m8-rule';
 const MARTINGALE_LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
 const MARTINGALE_TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const MARTINGALE_M8_RULE_OPTIONS: MartingaleTrendRule[] = [
+  'early',
+  'accurate',
+  'two_stage',
+  'steady',
+];
 const DEFAULT_MARTINGALE_MARGIN: MartingaleMarginMode = 'isolated';
 const DEFAULT_MARTINGALE_LAYERS: 5 | 8 | 10 = 5;
 const DEFAULT_MARTINGALE_TP: MartingaleTakeProfitTier = 0.8;
+const DEFAULT_MARTINGALE_M8_RULE: MartingaleTrendRule = 'early';
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
   '1s': '1m',
@@ -180,6 +209,44 @@ function saveKdjLeverage(leverage: KdjLeverage): void {
   }
 }
 
+function loadKdjMarginMode(): KdjMarginMode {
+  try {
+    const saved = window.localStorage.getItem(KDJ_MARGIN_STORAGE_KEY);
+    if (saved === 'isolated' || saved === 'cross') return saved;
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认逐仓
+  }
+  return DEFAULT_KDJ_MARGIN;
+}
+
+function saveKdjMarginMode(mode: KdjMarginMode): void {
+  try {
+    window.localStorage.setItem(KDJ_MARGIN_STORAGE_KEY, mode);
+  } catch {
+    // 同上
+  }
+}
+
+function loadKdjRiskScheme(): KdjRiskSchemeId {
+  try {
+    const saved = window.localStorage.getItem(KDJ_RISK_STORAGE_KEY);
+    if (KDJ_RISK_OPTIONS.includes(saved as KdjRiskSchemeId)) {
+      return saved as KdjRiskSchemeId;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认风控方案
+  }
+  return DEFAULT_KDJ_RISK;
+}
+
+function saveKdjRiskScheme(scheme: KdjRiskSchemeId): void {
+  try {
+    window.localStorage.setItem(KDJ_RISK_STORAGE_KEY, scheme);
+  } catch {
+    // 同上
+  }
+}
+
 function loadMartingaleMarginMode(): MartingaleMarginMode {
   try {
     const saved = window.localStorage.getItem(MARTINGALE_MARGIN_STORAGE_KEY);
@@ -238,6 +305,26 @@ function saveMartingaleTakeProfit(tier: MartingaleTakeProfitTier): void {
   }
 }
 
+function loadMartingaleM8Rule(): MartingaleTrendRule {
+  try {
+    const saved = window.localStorage.getItem(MARTINGALE_M8_RULE_STORAGE_KEY);
+    if (MARTINGALE_M8_RULE_OPTIONS.includes(saved as MartingaleTrendRule)) {
+      return saved as MartingaleTrendRule;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认早识别口径
+  }
+  return DEFAULT_MARTINGALE_M8_RULE;
+}
+
+function saveMartingaleM8Rule(rule: MartingaleTrendRule): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_M8_RULE_STORAGE_KEY, rule);
+  } catch {
+    // 同上
+  }
+}
+
 interface PreferencesState {
   /** 默认深色盘面 + 绿涨红跌，浅色与红涨绿跌为开关 */
   theme: Theme;
@@ -251,10 +338,15 @@ interface PreferencesState {
   exitMode: ExitMode;
   /** KDJ 双周期拐点共振的杠杆：默认 5x，刷新后恢复上次选择 */
   kdjLeverage: KdjLeverage;
+  /** KDJ 双周期拐点共振的保证金模式：逐仓 / 全仓，默认逐仓，刷新后恢复上次选择 */
+  kdjMarginMode: KdjMarginMode;
+  /** KDJ 双周期拐点共振的风控方案：默认现状 baseline，刷新后恢复上次选择 */
+  kdjRiskScheme: KdjRiskSchemeId;
   /** 合约马丁格尔参数：策略页与汇总页共用，保证两处展示同一份引擎输出 */
   martingaleMarginMode: MartingaleMarginMode;
   martingaleLayers: 5 | 8 | 10;
   martingaleTakeProfit: MartingaleTakeProfitTier;
+  martingaleM8Rule: MartingaleTrendRule;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
   setIndicators: (indicators: IndicatorConfig) => void;
@@ -262,9 +354,12 @@ interface PreferencesState {
   setView: (view: View) => void;
   setExitMode: (mode: ExitMode) => void;
   setKdjLeverage: (leverage: KdjLeverage) => void;
+  setKdjMarginMode: (mode: KdjMarginMode) => void;
+  setKdjRiskScheme: (scheme: KdjRiskSchemeId) => void;
   setMartingaleMarginMode: (mode: MartingaleMarginMode) => void;
   setMartingaleLayers: (layers: 5 | 8 | 10) => void;
   setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
+  setMartingaleM8Rule: (rule: MartingaleTrendRule) => void;
 }
 
 export const usePreferences = create<PreferencesState>((set) => ({
@@ -275,9 +370,12 @@ export const usePreferences = create<PreferencesState>((set) => ({
   view: loadView(),
   exitMode: loadExitMode(),
   kdjLeverage: loadKdjLeverage(),
+  kdjMarginMode: loadKdjMarginMode(),
+  kdjRiskScheme: loadKdjRiskScheme(),
   martingaleMarginMode: loadMartingaleMarginMode(),
   martingaleLayers: loadMartingaleLayers(),
   martingaleTakeProfit: loadMartingaleTakeProfit(),
+  martingaleM8Rule: loadMartingaleM8Rule(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
   setIndicators: (indicators) => {
@@ -300,6 +398,14 @@ export const usePreferences = create<PreferencesState>((set) => ({
     saveKdjLeverage(leverage);
     set({ kdjLeverage: leverage });
   },
+  setKdjMarginMode: (mode) => {
+    saveKdjMarginMode(mode);
+    set({ kdjMarginMode: mode });
+  },
+  setKdjRiskScheme: (scheme) => {
+    saveKdjRiskScheme(scheme);
+    set({ kdjRiskScheme: scheme });
+  },
   setMartingaleMarginMode: (mode) => {
     saveMartingaleMarginMode(mode);
     set({ martingaleMarginMode: mode });
@@ -311,5 +417,9 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setMartingaleTakeProfit: (tier) => {
     saveMartingaleTakeProfit(tier);
     set({ martingaleTakeProfit: tier });
+  },
+  setMartingaleM8Rule: (rule) => {
+    saveMartingaleM8Rule(rule);
+    set({ martingaleM8Rule: rule });
   },
 }));

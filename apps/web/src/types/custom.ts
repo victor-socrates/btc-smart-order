@@ -16,6 +16,20 @@ export type { ExitMode, FundingSummary, ModeMeta, SimResult, SimTrade };
 export type KdjSide = 'long' | 'short';
 export type KdjAlignment = 'strict' | 'loose' | 'wide';
 export type KdjLeverage = 3 | 5 | 8 | 10;
+/** 保证金模式：逐仓（单笔保证金独立）或全仓（账户本金 100,000 USDT 共同担保） */
+export type KdjMarginMode = 'isolated' | 'cross';
+export type KdjRiskSchemeId =
+  | 'baseline'
+  | 'atr20'
+  | 'atr25'
+  | 'pct5'
+  | 'trend'
+  | 'trend_atr25'
+  | 'range0';
+export type KdjReverseStopLoss =
+  | { type: 'pct'; value: number }
+  | { type: 'atr'; multiple: number };
+export type KdjTrendFilter = 'none' | 'ema200-1h';
 
 export type KdjTrade = SimTrade;
 
@@ -33,15 +47,51 @@ export interface KdjVariant {
   liquidationCount: number;
   /** 强平占已平仓笔数的比例（%） */
   liquidationRatePct: number;
+  /** 最差单笔盈亏（负数） */
+  maxSingleLoss: number;
+  /** 净盈亏 − 前 5 大盈利之和 */
+  netExTop5: number;
+  /** 前 5 大盈利之和 ÷ 全部盈利之和（%） */
+  top5ProfitSharePct: number;
+  /** 前 5 大盈利之和 ÷ 净盈亏（%，净盈亏 ≤ 0 时为 0） */
+  top5NetSharePct: number;
+}
+
+export interface KdjRiskSchemeAlignmentSummary {
+  alignment: KdjAlignment;
+  alignmentLabel: string;
+  count: number;
+  winRate: number;
+  profitFactor: number;
+  netPnl: number;
+  maxDrawdown: number;
+  maxSingleLoss: number;
+  liquidationCount: number;
+  netExTop5: number;
+  top5ProfitSharePct: number;
+  top5NetSharePct: number;
+  enough: boolean;
+}
+
+export interface KdjRiskSchemeSummary {
+  id: KdjRiskSchemeId;
+  label: string;
+  note: string;
+  stopLoss: KdjReverseStopLoss | null;
+  trendFilter: KdjTrendFilter;
+  strictRange: boolean;
+  byAlignment: KdjRiskSchemeAlignmentSummary[];
 }
 
 export interface KdjRiskSummary {
+  marginMode: KdjMarginMode;
   leverage: number;
   marginPerTrade: number;
   notionalPerTrade: number;
   maintenanceMarginRate: number;
   feePerSide: number;
   roundTripFee: number;
+  /** 逐仓强平价因子；全仓为初始净值 100,000 USDT、零资金费的参考因子 */
   longLiquidationFactor: number;
   shortLiquidationFactor: number;
   longLiquidationMovePct: number;
@@ -60,6 +110,12 @@ export interface KdjResonanceResult {
   /** 本次回测使用的最后一根已收盘 K 线时间 */
   barTs: number;
   generatedAt: number;
+  /** 本次回测使用的保证金模式 */
+  marginMode: KdjMarginMode;
+  /** 本次回测使用的风控方案 */
+  riskScheme: KdjRiskSchemeId;
+  /** 全部风控方案的统计摘要（用于横向对比，不含成交明细） */
+  riskSchemes: KdjRiskSchemeSummary[];
   /** 本次回测使用的杠杆 */
   leverage: number;
   leverageOptions: number[];
@@ -77,6 +133,8 @@ export interface KdjResonanceResult {
   params: {
     kdj: { n: number; k: number; d: number };
     principal: number;
+    marginMode: KdjMarginMode;
+    riskScheme: KdjRiskSchemeId;
     marginPerTrade: number;
     notionalPerTrade: number;
     leverage: number;
@@ -102,7 +160,13 @@ export type MartingaleSchemeId =
   | 'M4R'
   | 'M5'
   | 'M6'
-  | 'M7';
+  | 'M7'
+  | 'M8';
+export type MartingaleTrendRule =
+  | 'early'
+  | 'accurate'
+  | 'two_stage'
+  | 'steady';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 export type MartingaleMarginMode = 'isolated' | 'cross';
@@ -261,11 +325,21 @@ export interface MartingaleScheme {
     trendFilter: boolean;
     reversalOnTrend: boolean;
     breakoutReversal: boolean;
+    trendRegimeReversal: boolean;
+    trendRule: MartingaleTrendRule | null;
+    rolloverOnTakeProfit: boolean;
     breakoutMode: 'C2' | 'C6' | null;
     pyramiding: boolean;
     feeRate: number;
     maintenanceMarginRate: number;
   };
+  /** K 线图展示的信号事件：趋势市 / 趋势反转 / 突破信号 K 线 */
+  signals: {
+    ts: number;
+    side: 'long' | 'short';
+    label: string;
+    note: string;
+  }[];
   breakout: {
     mode: 'C2' | 'C6';
     /** 回测区间内突破信号 K 线数（向上 + 向下） */
@@ -323,6 +397,7 @@ export interface MartingaleResponse {
     emaSlow: number;
     warmupBars: number;
     fundingInterval: string;
+    m8Rule: MartingaleTrendRule;
   };
   funding: {
     points: number;

@@ -18,6 +18,7 @@ import {
   ChartPanel,
   type ChartMarker,
   type ChartOrderLevel,
+  type ChartSignalMarker,
 } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
@@ -47,6 +48,7 @@ import type {
   MartingaleResult,
   MartingaleScheme,
   MartingaleSchemeId,
+  MartingaleTrendRule,
 } from '@/types/custom';
 import type { MartingaleTakeProfitTier } from '@/api/custom';
 import { usePreferences } from '@/stores/preferences';
@@ -55,6 +57,12 @@ import { MartingaleTradeTable } from './MartingaleTradeTable';
 import type { StrategyDescriptionSection } from './StrategyDescriptionDialog';
 
 const TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const M8_RULE_OPTIONS: { value: MartingaleTrendRule; label: string }[] = [
+  { value: 'early', label: '早识别 8b（均衡）' },
+  { value: 'accurate', label: '最高正确率 6（偏晚）' },
+  { value: 'two_stage', label: '两段式 8b+6/7d（保守）' },
+  { value: 'steady', label: '稳健 7d（高召回低风险）' },
+];
 const EMPTY_SCHEMES: MartingaleScheme[] = [];
 const LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
 
@@ -81,6 +89,7 @@ const MARKER_COLOR: Record<MartingaleSchemeId, string> = {
   M5: '#ff6b9d',
   M6: '#f43f5e',
   M7: '#84cc16',
+  M8: '#f59e0b',
 };
 
 const WATERMARK = '合约马丁格尔';
@@ -186,6 +195,7 @@ export function MartingaleView({
   const marginMode = usePreferences((state) => state.martingaleMarginMode);
   const layers = usePreferences((state) => state.martingaleLayers);
   const takeProfitTier = usePreferences((state) => state.martingaleTakeProfit);
+  const m8Rule = usePreferences((state) => state.martingaleM8Rule);
   const updateMarginMode = usePreferences(
     (state) => state.setMartingaleMarginMode,
   );
@@ -193,7 +203,13 @@ export function MartingaleView({
   const updateTakeProfitTier = usePreferences(
     (state) => state.setMartingaleTakeProfit,
   );
-  const backtest = useMartingale(marginMode, layers, takeProfitTier);
+  const updateM8Rule = usePreferences((state) => state.setMartingaleM8Rule);
+  const backtest = useMartingale(
+    marginMode,
+    layers,
+    takeProfitTier,
+    m8Rule,
+  );
   const data: MartingaleResponse | null = backtest.data ?? null;
   const days = data?.days ?? null;
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -228,7 +244,7 @@ export function MartingaleView({
   const researchSummary = useMemo(
     () =>
       data?.research.summary ??
-      `合约马丁格尔 8 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x、M4 趋势过滤马丁 2x、M4R EMA 交叉反手马丁、M5 反马丁盈利金字塔、M6 M4 突破止损 C2、M7 M4 突破止损 C6，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
+      `合约马丁格尔 9 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x、M4 趋势过滤马丁 2x、M4R EMA 交叉反手马丁、M5 反马丁盈利金字塔、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
     [data?.research.summary, data?.params.leverage, marginLabel],
   );
   const strategySections = useMemo<StrategyDescriptionSection[]>(
@@ -311,11 +327,13 @@ export function MartingaleView({
         trade?.firstEntryPrice ??
         (isOpen ? open?.firstEntryPrice : undefined);
       if (typeof firstEntryPrice !== 'number') return marker;
-      const reverseLabel = active?.params.breakoutReversal
-        ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
-        : active?.params.reversalOnTrend
-          ? '趋势反转反手'
-          : undefined;
+      const reverseLabel = active?.params.trendRegimeReversal
+        ? '趋势市反手'
+        : active?.params.breakoutReversal
+          ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+          : active?.params.reversalOnTrend
+            ? '趋势反转反手'
+            : undefined;
       return {
         ...marker,
         reasonLabel:
@@ -335,14 +353,28 @@ export function MartingaleView({
     });
   }, [activeResult, active?.params, data?.barTs]);
 
+  const signalMarkers: ChartSignalMarker[] = useMemo(
+    () =>
+      (active?.signals ?? []).map((signal, index) => ({
+        id: `${active?.id ?? 'scheme'}-signal-${index}-${signal.ts}`,
+        ts: signal.ts,
+        side: signal.side,
+        label: signal.label,
+        note: signal.note,
+      })),
+    [active?.id, active?.signals],
+  );
+
   const trades = activeResult ? activeResult.trades : [];
   const floating = activeResult?.floating ?? null;
   const stats = activeResult?.stats ?? null;
-  const reversalLabel = active?.params.breakoutReversal
-    ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
-    : active?.params.reversalOnTrend
-      ? '趋势反转反手'
-      : null;
+  const reversalLabel = active?.params.trendRegimeReversal
+    ? '趋势市反手'
+    : active?.params.breakoutReversal
+      ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+      : active?.params.reversalOnTrend
+        ? '趋势反转反手'
+        : null;
   const exitStats = useMemo(() => {
     const list = activeResult?.trades ?? [];
     let tp = 0;
@@ -441,6 +473,33 @@ export function MartingaleView({
                 size={10}
                 aria-hidden="true"
               />
+              {activeId === 'M8' ? (
+                <>
+                  {' '}
+                  · 趋势口径{' '}
+                  <select
+                    className="margin-mode-select"
+                    aria-label="M8 趋势市判定口径"
+                    value={m8Rule}
+                    onChange={(event) =>
+                      updateM8Rule(
+                        event.target.value as MartingaleTrendRule,
+                      )
+                    }
+                  >
+                    {M8_RULE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="ui-icon margin-mode-caret"
+                    size={10}
+                    aria-hidden="true"
+                  />
+                </>
+              ) : null}
             </span>
             <button
               type="button"
@@ -466,11 +525,13 @@ export function MartingaleView({
             <span className="strategy-tag">
               <ArrowUpDown className="ui-icon" size={11} />
               {active?.params.trendFilter
-                ? active.params.breakoutReversal
-                  ? `多空双向（EMA20/60 + 突破止损 ${active.params.breakoutMode ?? ''}）`
-                  : active.params.reversalOnTrend
-                    ? '多空双向（EMA20/60 交叉反手）'
-                    : '多空双向（EMA20/60）'
+                ? active.params.trendRegimeReversal
+                  ? '多空双向（EMA20/60 + 趋势市止损反手）'
+                  : active.params.breakoutReversal
+                    ? `多空双向（EMA20/60 + 突破止损 ${active.params.breakoutMode ?? ''}）`
+                    : active.params.reversalOnTrend
+                      ? '多空双向（EMA20/60 交叉反手）'
+                      : '多空双向（EMA20/60）'
                 : '固定做多'}
             </span>
             <span className="strategy-tag">
@@ -568,9 +629,15 @@ export function MartingaleView({
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在按「{marginModeLabel} · 最多 {layers} 层 · 止盈 {takeProfitTier}%」拉取
-            2025-01-01 至今的全部 15m 已收盘历史与资金费率，并逐根回放 8
-            套合约马丁方案（含 M4 反手变体 M4R、突破止损子策略 M6 / M7、逐层加仓、强平、保证金占用与最大浮亏统计），首次约 30–90
+            正在按「{marginModeLabel} · 最多 {layers} 层 · 止盈 {takeProfitTier}%
+            {activeId === 'M8'
+              ? ` · M8 趋势口径 ${
+                  M8_RULE_OPTIONS.find((option) => option.value === m8Rule)
+                    ?.label ?? m8Rule
+                }`
+              : ''}
+            」拉取 2025-01-01 至今的全部 15m 已收盘历史与资金费率，并逐根回放 9
+            套合约马丁方案（含 M4 反手变体 M4R、突破止损子策略 M6 / M7、趋势市反手 M8、逐层加仓、强平、保证金占用与最大浮亏统计），首次约 30–90
             秒；之后每根新 K 线收盘自动重算…
           </span>
         </div>
@@ -684,11 +751,14 @@ export function MartingaleView({
                     const reverseWins = reverseTrades.filter(
                       (trade) => trade.pnl > 0,
                     ).length;
-                    const reverseLabelOfScheme = scheme.params.breakoutReversal
-                      ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
-                      : scheme.params.reversalOnTrend
-                        ? '趋势反转反手'
-                        : '反手';
+                    const reverseLabelOfScheme =
+                      scheme.params.trendRegimeReversal
+                        ? '趋势市反手'
+                        : scheme.params.breakoutReversal
+                          ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
+                          : scheme.params.reversalOnTrend
+                            ? '趋势反转反手'
+                            : '反手';
                     const isActive = scheme.id === activeId;
                     const risky = k.liquidations > 0 || st.netPnl <= 0;
                     const verdictParts = [
@@ -921,7 +991,7 @@ export function MartingaleView({
               全周期持仓期间价格距强平价的最小百分比，越小说明曾越接近强平。
             </p>
             <p className="chart-hint">
-              「反手离场」拆开显示趋势反转反手（M4R：EMA20/60 金叉死叉，收盘平旧仓并反向开新仓）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」=
+              「反手离场」拆开显示趋势反转反手（M4R：EMA20/60 金叉死叉，收盘平旧仓并反向开新仓）、趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」=
               回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。
             </p>
             <p className="chart-hint muted">{data.overfitNote}</p>
@@ -935,7 +1005,7 @@ export function MartingaleView({
               ))}
             </ul>
             <p className="chart-hint">
-              本页实现 8 套方案（5 套代表性方案 + M4 的趋势反转反手变体 M4R + 突破止损子策略 M6 / M7），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（
+              本页实现 9 套方案（5 套代表性方案 + M4 的趋势反转反手变体 M4R + 突破止损子策略 M6 / M7 + 趋势市止损反手子策略 M8），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（
               {dayOf(data.from)} → {dayOf(data.to)}，{data.bars} 根，{days} 天），
               数据源 {data.source}；同一份资金费率历史（{data.funding.points} 个 8 小时结算点）。
             </p>
@@ -1259,6 +1329,7 @@ export function MartingaleView({
                 timeframe={timeframe}
                 dataVersion={history.dataVersion}
                 markers={markers}
+                signalMarkers={signalMarkers}
                 markerColor={MARKER_COLOR[active.id] ?? '#f0a020'}
                 equity={activeResult.equity}
                 onLoadOlder={history.loadOlder}
@@ -1372,11 +1443,13 @@ export function MartingaleView({
                 floating={floating}
                 lastBarTs={activeResult.status?.barTs ?? data.barTs ?? null}
                 reversalKind={
-                  active.params.breakoutReversal
-                    ? 'breakout'
-                    : active.params.reversalOnTrend
-                      ? 'trend'
-                      : null
+                  active.params.trendRegimeReversal
+                    ? 'trendRegime'
+                    : active.params.breakoutReversal
+                      ? 'breakout'
+                      : active.params.reversalOnTrend
+                        ? 'trend'
+                        : null
                 }
                 breakoutMode={active.params.breakoutMode ?? null}
               />
@@ -1398,9 +1471,9 @@ export function MartingaleView({
           {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单，用最高 / 最低价处理加仓、强平与止盈 / 止损。
         </li>
         <li>
-          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M4R / M6 / M7 相对持仓均价每 1% 固定间距加仓（最多 5
+          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M4R / M6 / M7 / M8 相对持仓均价每 1% 固定间距加仓（最多 5
           层），M3 按上一根 15m 的 1×ATR(14) 动态间距（最多 5 层），M5 盈利方向每 2% 顺势加仓（最多 4
-          层）；M4R 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层）仅为展示层示意，不改变回测算法。
+          层）；M4R 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层）仅为展示层示意，不改变回测算法。
         </li>
         <li>
           固定本金 100,000 USDT，{marginLabel} 10x，每轮保证金预算 10,000 USDT（满层名义上限 100,000

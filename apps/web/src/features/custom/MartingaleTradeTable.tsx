@@ -83,7 +83,7 @@ const COLUMNS: MartingaleColumn[] = [
   {
     label: '平仓原因',
     width: '8.2%',
-    tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M4R：EMA20/60 金叉死叉）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）',
+    tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M4R：EMA20/60 金叉死叉）/ 趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘平旧轮并同价反手，同向不动、空仓不追）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）',
   },
   {
     label: '持仓时长',
@@ -240,7 +240,7 @@ function fundingTip(cost: number, periods: number, missing: number) {
   };
 }
 
-type ReversalKind = 'trend' | 'breakout';
+type ReversalKind = 'trend' | 'trendRegime' | 'breakout';
 
 const REASON_LABEL_MG: Record<string, string> = {
   ...REASON_LABEL,
@@ -262,6 +262,13 @@ function exitReasonInfo(
         label: '突破止损',
         tone: 'reverse',
         tip: `突破止损（${modeLabel.trim() || '突破止损'}）：双向放量突破止损。持空仓遇到放量向上突破信号（方向相反），或持多仓遇到放量向下突破信号（方向相反），在信号确认的当根 15m 收盘立即按收盘价平掉当前轮止损（只收平仓费）；不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。`,
+      };
+    }
+    if (reversalKind === 'trendRegime') {
+      return {
+        label: '趋势市反手',
+        tone: 'reverse',
+        tip: '趋势市止损反手（M8）：持仓期间按所选趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费，空仓不追信号。',
       };
     }
     if (reversalKind === 'trend') {

@@ -87,6 +87,9 @@ export interface SimFloatingPosition {
   pnl: number;
   pnlPct: number;
   entryNotes: string[];
+  /** 开仓那根 K 线的市场状态（震荡市 / 趋势市） */
+  regime?: MarketRegime | null;
+  market?: RegimeEvidence | null;
 }
 
 export interface SimEquityPoint {

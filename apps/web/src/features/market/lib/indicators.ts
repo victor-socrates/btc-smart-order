@@ -6,6 +6,7 @@ export interface IndicatorConfig {
   macd: { enabled: boolean; fast: number; slow: number; signal: number };
   kdj: { enabled: boolean; n: number; k: number; d: number };
   rsi: { enabled: boolean; periods: number[] };
+  adx: { enabled: boolean; period: number };
   td: { enabled: boolean };
   mavol: { enabled: boolean; periods: number[] };
 }
@@ -13,7 +14,7 @@ export interface IndicatorConfig {
 /**
  * 默认组合（首次访问，没有本地记录时）：
  * 主图 EMA(5,10,30,60,120)；副图 RSI(6,12,24) + MACD(12,26,9) + KDJ(9,3,3) + 成交量(MA5,MA10)。
- * MA / BOLL / TD / MAVOL 默认关闭，可在底部指标栏或「指标设置」里打开。
+ * MA / BOLL / ADX / TD / MAVOL 默认关闭，可在底部指标栏或「指标设置」里打开。
  */
 export const DEFAULT_INDICATORS: IndicatorConfig = {
   ma: { enabled: false, periods: [5, 10, 30] },
@@ -23,6 +24,7 @@ export const DEFAULT_INDICATORS: IndicatorConfig = {
   macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
   kdj: { enabled: true, n: 9, k: 3, d: 3 },
   rsi: { enabled: true, periods: [6, 12, 24] },
+  adx: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
 };
@@ -52,6 +54,7 @@ export function normalizeIndicators(input: unknown): IndicatorConfig {
     macd: merge('macd'),
     kdj: merge('kdj'),
     rsi: merge('rsi'),
+    adx: merge('adx'),
     td: merge('td'),
     mavol: merge('mavol'),
   };

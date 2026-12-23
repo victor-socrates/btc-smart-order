@@ -1000,6 +1000,26 @@ button {
   flex: none;
 }
 
+/* 三级导航：M4 系列子策略（归拢 M4 / M4R / M6 / M7 / M8） */
+.martingale-m4-subtabs {
+  padding-top: 0;
+  padding-left: 28px;
+  background: color-mix(in srgb, var(--panel) 42%, var(--bg));
+}
+
+.martingale-subtabs-label {
+  flex: none;
+  margin-right: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.martingale-m4-subtabs .segmented-control {
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+}
+
 .segmented-control {
   display: inline-flex;
   align-items: center;
@@ -2444,6 +2464,22 @@ button {
   margin-left: auto;
   font-style: normal;
   color: var(--text);
+}
+
+.marker-tip-market.range {
+  color: #4a9eff;
+}
+
+.marker-tip-market.trend {
+  color: #f0a020;
+}
+
+.marker-tip-market-detail {
+  margin: 0 0 2px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  opacity: 0.85;
 }
 
 .marker-tip-notes {

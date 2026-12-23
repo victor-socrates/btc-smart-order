@@ -32,7 +32,14 @@ import { TimeframeBar } from './components/TimeframeBar';
 import { TopBar } from './components/TopBar';
 import { useMarket } from './hooks/useMarket';
 import { usePulse } from './hooks/usePulse';
-import { VIEW_GROUPS, VIEW_TABS, groupOfView, type View } from './lib/views';
+import {
+  MARTINGALE_M4_FAMILY,
+  MARTINGALE_NAV_GROUPS,
+  VIEW_GROUPS,
+  VIEW_TABS,
+  groupOfView,
+  type View,
+} from './lib/views';
 
 export function MarketView() {
   const market = useMarket();
@@ -102,7 +109,7 @@ export function MarketView() {
       })
     : null;
 
-  const subTabButtons = activeGroup.views.map((id) => {
+  const makeTabButton = (id: View) => {
     const tab = VIEW_TABS.find((item) => item.id === id);
     if (!tab) return null;
     const TabIcon = tab.icon;
@@ -136,12 +143,37 @@ export function MarketView() {
             setView(tab.id);
           }}
         >
-          <TabIcon className="ui-icon" size={13} />
+          {activeGroup.id === 'martingale' ? null : (
+            <TabIcon className="ui-icon" size={13} />
+          )}
           {tab.label}
         </button>
       </Tooltip>
     );
+  };
+  const subTabButtons = activeGroup.views.map((id) => makeTabButton(id));
+  const m4TabButtons = MARTINGALE_M4_FAMILY.map((id) => makeTabButton(id));
+  const martingaleGroupButtons = MARTINGALE_NAV_GROUPS.map((group) => {
+    const active = !summaryOpen && group.views.includes(view);
+    return (
+      <button
+        key={group.id}
+        type="button"
+        role="tab"
+        aria-selected={active}
+        className={`view-tab ${active ? 'active' : ''}`}
+        onClick={() => {
+          setSummaryOpen(false);
+          setStrategyOverlay(null);
+          if (group.views.includes(view)) return;
+          setView(group.views[0]);
+        }}
+      >
+        {group.label}
+      </button>
+    );
   });
+  const inM4Family = MARTINGALE_M4_FAMILY.includes(view);
 
   return (
     <div className="app">
@@ -230,15 +262,35 @@ export function MarketView() {
       {/* 只有一项的分类（通道/形态/量价/情绪/六/七）直接进那一页，不占第二行 */}
       {activeGroup.views.length > 1 ? (
         activeGroup.id === 'martingale' ? (
-          <nav className="view-subtabs martingale-subtabs" aria-label="合约马丁格尔方案">
-            <div
-              className="segmented-control"
-              role="tablist"
+          <>
+            <nav
+              className="view-subtabs martingale-subtabs"
               aria-label="合约马丁格尔方案"
             >
-              {subTabButtons}
-            </div>
-          </nav>
+              <div
+                className="segmented-control"
+                role="tablist"
+                aria-label="合约马丁格尔方案"
+              >
+                {martingaleGroupButtons}
+              </div>
+            </nav>
+            {inM4Family && !summaryOpen ? (
+              <nav
+                className="view-subtabs martingale-subtabs martingale-m4-subtabs"
+                aria-label="M4 系列子策略"
+              >
+                <span className="martingale-subtabs-label">M4 子策略</span>
+                <div
+                  className="segmented-control"
+                  role="tablist"
+                  aria-label="M4 系列子策略"
+                >
+                  {m4TabButtons}
+                </div>
+              </nav>
+            ) : null}
+          </>
         ) : (
           <nav
             className="view-subtabs"
@@ -341,7 +393,8 @@ export function MarketView() {
           view === 'M4R' ||
           view === 'M5' ||
           view === 'M6' ||
-          view === 'M7' ? (
+          view === 'M7' ||
+          view === 'M8' ? (
           <ErrorBoundary resetKey={view} title="合约马丁格尔视图渲染失败">
             <MartingaleView
               candles={market.candles}

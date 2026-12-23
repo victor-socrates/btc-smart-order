@@ -1,5 +1,6 @@
 import type { RegimeEvidence } from '../backtest/regime';
 import type { MartingaleBreakoutFlags } from './martingale-breakout';
+import type { MartingaleTrendFlags } from './martingale-trend';
 import type {
   FundingSummary,
   SimEquityPoint,
@@ -25,7 +26,8 @@ export type MartingaleSchemeId =
   | 'M4R'
   | 'M5'
   | 'M6'
-  | 'M7';
+  | 'M7'
+  | 'M8';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 /** 保证金模式：逐仓（单轮保证金独立，亏损以本轮保证金为限）或全仓（全账户权益共同担保） */
@@ -75,6 +77,10 @@ export interface MartingaleConfig {
   reversalOnTrend?: boolean;
   /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不受影响 */
   breakoutReversal?: boolean;
+  /** 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追 */
+  trendRegimeReversal?: boolean;
+  /** 止盈滚动续单（M4 及其变体）：触发止盈后不等下一根 15m，多层只平掉超出首单名义的部分、留底仓无缝开新一轮；单层全平并同价重开 */
+  rolloverOnTakeProfit?: boolean;
   /** 维持保证金率（强平价推导用） */
   maintenanceMarginRate: number;
   /** taker 手续费率（单边） */
@@ -358,6 +364,8 @@ export function runMartingale(input: {
   ema60: number[];
   /** 放量向上 / 向下突破信号（逐根，由 buildBreakoutFlags 按当根收盘判定） */
   breakouts?: MartingaleBreakoutFlags;
+  /** 趋势市向上 / 向下信号（逐根，由 buildTrendFlags 按当根收盘判定，仅 M8 使用） */
+  trends?: MartingaleTrendFlags;
   regimes: (RegimeEvidence | null)[];
   config: MartingaleConfig;
   warmupBars?: number;
@@ -371,6 +379,7 @@ export function runMartingale(input: {
     ema20,
     ema60,
     breakouts,
+    trends,
     regimes,
     config,
     warmupBars = 60,
@@ -388,6 +397,8 @@ export function runMartingale(input: {
     trendFilter = false,
     reversalOnTrend = false,
     breakoutReversal = false,
+    trendRegimeReversal = false,
+    rolloverOnTakeProfit = false,
     maintenanceMarginRate,
     feeRate,
     marginMode = 'isolated',
@@ -441,6 +452,7 @@ export function runMartingale(input: {
     reason: MartingaleReason;
   } | null = null;
   let closedThisBar = false;
+  let rolledThisBar = false;
 
   const markPriceOf = (index: number): number =>
     candles[Math.max(0, index - 1)]?.close ?? candles[index]?.open ?? 0;
@@ -643,22 +655,34 @@ export function runMartingale(input: {
     index: number,
     bar: MartingaleCandle,
     triggerNote?: string,
+    forcedSide?: MartingaleSide,
+    options?: {
+      /** 覆盖开仓价（止盈滚动续单在止盈价立即开新一轮时使用） */
+      price?: number;
+      /** 覆盖首层手续费（多层的底仓由上一轮保留、不另收开仓费时传 0） */
+      entryFee?: number;
+      /** 覆盖开仓时间（与当根 K 线同时间戳） */
+      ts?: number;
+      /** 覆盖方向说明（如止盈滚动续单延续上一轮方向） */
+      sideNote?: string;
+    },
   ) => {
-    let side: MartingaleSide = 'long';
-    if (trendFilter) {
+    let side: MartingaleSide = forcedSide ?? 'long';
+    if (!forcedSide && trendFilter) {
       const fast = ema20[index];
       const slow = ema60[index];
       if (!Number.isFinite(fast) || !Number.isFinite(slow)) return;
       side = fast >= slow ? 'long' : 'short';
     }
-    const price = bar.close;
+    const price = options?.price ?? bar.close;
     if (!(price > 0)) return;
+    const entryTs = options?.ts ?? bar.timestamp;
     const firstNotional = baseNotional;
     const qty = firstNotional / price;
     const margin = firstNotional / leverage;
-    const fee = firstNotional * feeRate;
+    const fee = options?.entryFee ?? firstNotional * feeRate;
     const equityAtEntry = balance;
-    balance -= fee;
+    if (fee > 0) balance -= fee;
 
     const gridDirectionText =
       spacing.type === 'grid'
@@ -688,14 +712,20 @@ export function runMartingale(input: {
       )}`;
     })();
     const baseNotes: string[] = [
-      `初始订单：${timeLabel(bar.timestamp)} 15m 收盘 ${fmt(price)} ${
-        side === 'long' ? '做多' : '做空'
-      }${
-        trendFilter
-          ? emaRelation
-            ? `（趋势过滤 ${emaRelation}）`
-            : '（趋势过滤 EMA 数据不足）'
-          : '（无趋势过滤，固定做多）'
+      `初始订单：${timeLabel(entryTs)} ${
+        options?.price !== undefined ? '止盈滚动价' : '15m 收盘'
+      } ${fmt(price)} ${side === 'long' ? '做多' : '做空'}${
+        options?.sideNote
+          ? `（${options.sideNote}）`
+          : forcedSide
+            ? `（趋势市信号强制方向${
+                emaRelation ? `；当前 EMA ${emaRelation}` : ''
+              }）`
+            : trendFilter
+              ? emaRelation
+                ? `（趋势过滤 ${emaRelation}）`
+                : '（趋势过滤 EMA 数据不足）'
+              : '（无趋势过滤，固定做多）'
       }`,
       ...(triggerNote ? [triggerNote] : []),
       `仓位：杠杆 ${leverage}x，${
@@ -721,7 +751,7 @@ export function runMartingale(input: {
 
     const open: OpenCycle = {
       side,
-      entryTs: bar.timestamp,
+      entryTs,
       entryIndex: index,
       firstEntryPrice: price,
       equityAtEntry,
@@ -733,7 +763,7 @@ export function runMartingale(input: {
       addCount: 0,
       layerDetails: [
         {
-          ts: bar.timestamp,
+          ts: entryTs,
           price,
           qty,
           notional: firstNotional,
@@ -748,7 +778,7 @@ export function runMartingale(input: {
       fundingMissingPeriods: 0,
       fundingPaid: 0,
       fundingReceived: 0,
-      lastFundingTs: bar.timestamp,
+      lastFundingTs: entryTs,
       peakMarginUsed: margin,
       peakMarginRatioPct: 0,
       peakExposurePct: 0,
@@ -791,13 +821,13 @@ export function runMartingale(input: {
       lastBarActions.push({
         type: 'open',
         side,
-        ts: bar.timestamp,
+        ts: entryTs,
         price,
         notes,
       });
       lastBarSignal = { side, notes };
     }
-    lastSignal = { ts: bar.timestamp, price, side, notes };
+    lastSignal = { ts: entryTs, price, side, notes };
   };
 
   const closeCycle = (
@@ -807,11 +837,16 @@ export function runMartingale(input: {
     reason: MartingaleReason,
     index: number,
     triggerNote?: string,
+    options?: {
+      /** 只对这部分数量收取平仓手续费（滚动止盈只卖出超出首单名义的部分时使用） */
+      closeFeeQty?: number;
+      extraNotes?: string[];
+    },
   ) => {
     updateRisk(open, price, price);
     const avg = open.costBasis / open.qty;
     const gross = unrealizedGross(open.side, open.qty, avg, price);
-    const closeFee = open.qty * price * feeRate;
+    const closeFee = (options?.closeFeeQty ?? open.qty) * price * feeRate;
     const totalFee = open.entryFee + closeFee;
     const pnl = gross - totalFee - open.fundingCost;
     balance = Number((balance + gross - closeFee - open.fundingCost).toFixed(4));
@@ -828,9 +863,15 @@ export function runMartingale(input: {
         : reason === 'liquidation'
           ? '爆仓强平'
           : reason === 'reverse'
-            ? triggerNote
-              ? '突破止损'
-              : '趋势反转反手'
+            ? trendRegimeReversal
+              ? '趋势市反手'
+              : breakoutReversal
+                ? '突破止损'
+                : reversalOnTrend
+                  ? '趋势反转反手'
+                  : triggerNote
+                    ? '突破止损'
+                    : '趋势反转反手'
             : '硬止损';
     const reversalNote =
       reason === 'reverse'
@@ -845,6 +886,7 @@ export function runMartingale(input: {
       ...open.baseNotes,
       ...open.layerLog,
       ...(reversalNote ? [reversalNote] : []),
+      ...(options?.extraNotes ?? []),
       `结束（${reasonLabel}）：${timeLabel(ts)} @ ${fmt(
         price,
       )}，持仓均价 ${fmt(avg)}，共 ${open.layers} 层，持仓 ${Math.max(
@@ -921,6 +963,69 @@ export function runMartingale(input: {
     }
     cycle = null;
     closedThisBar = true;
+  };
+
+  /**
+   * 止盈滚动续单（M4 及其变体）：
+   * - 多层持仓：只平掉超出下一轮首单名义 baseNotional 的部分（按当前止盈价折算），
+   *   保留等值首单的底仓并立即以同一止盈价无缝开新一轮，底仓不另收开仓费；
+   * - 单层持仓：全平并在同一止盈价立即重开新一轮首单，平仓与开仓各收一次手续费。
+   * 新一轮方向延续上一轮，后续加仓 / 止盈仍按 M4 规则执行。
+   */
+  const rolloverAfterTakeProfit = (
+    open: OpenCycle,
+    bar: MartingaleCandle,
+    price: number,
+    index: number,
+  ) => {
+    const side = open.side;
+    const ts = bar.timestamp;
+    const avg = open.costBasis / open.qty;
+    const keepQty = baseNotional / price;
+    if (open.layers > 1 && open.qty > keepQty + 1e-8) {
+      const closedQty = open.qty - keepQty;
+      const rolloverNote = `滚动止盈：${timeLabel(ts)} 触发止盈价 ${fmt(
+        price,
+      )}（本轮均价 ${fmt(avg)}，共 ${
+        open.layers
+      } 层）；平掉超出下一轮首单名义 ${fmt(
+        baseNotional,
+        2,
+      )} USDT 的 ${fmt(
+        closedQty,
+        8,
+      )} BTC 锁定利润，保留 ${fmt(keepQty, 8)} BTC（按止盈价折合 ${fmt(
+        baseNotional,
+        2,
+      )} USDT）作为新一轮首单底仓，立即同价无缝续单，不等下一根 15m`;
+      closeCycle(open, price, ts, 'tp', index, undefined, {
+        closeFeeQty: closedQty,
+        extraNotes: [rolloverNote],
+      });
+      rolledThisBar = true;
+      openCycle(index, bar, rolloverNote, side, {
+        price,
+        entryFee: 0,
+        ts,
+        sideNote: '止盈滚动续单，延续上一轮方向；底仓由上一轮止盈保留，不另收开仓费',
+      });
+      return;
+    }
+    closeCycle(open, price, ts, 'tp', index);
+    rolledThisBar = true;
+    openCycle(
+      index,
+      bar,
+      `止盈无缝续单：${timeLabel(
+        ts,
+      )} 触发止盈价 ${fmt(price)}，立即以同一价格和原方向重开新一轮首单，不等下一根 15m（平仓与开仓各收一次手续费）`,
+      side,
+      {
+        price,
+        ts,
+        sideNote: '止盈无缝续单，延续上一轮方向',
+      },
+    );
   };
 
   const processBar = (index: number, bar: MartingaleCandle) => {
@@ -1011,7 +1116,11 @@ export function runMartingale(input: {
       const tpHit = long ? bar.high >= tpPrice : bar.low <= tpPrice;
       if (tpHit) {
         const fill = long ? Math.max(bar.open, tpPrice) : Math.min(bar.open, tpPrice);
-        closeCycle(open, fill, bar.timestamp, 'tp', index);
+        if (rolloverOnTakeProfit) {
+          rolloverAfterTakeProfit(open, bar, fill, index);
+        } else {
+          closeCycle(open, fill, bar.timestamp, 'tp', index);
+        }
       }
       return;
     }
@@ -1049,14 +1158,42 @@ export function runMartingale(input: {
   for (let i = 0; i < candles.length; i += 1) {
     const bar = candles[i];
     closedThisBar = false;
+    rolledThisBar = false;
 
     if (cycle as OpenCycle | null) {
       processBar(i, bar);
     }
 
+    // 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；
+    // 同向不操作，空仓不追信号；当根已先触发止盈 / 强平的不再反手；止盈滚动续单当根也不二次反手。
+    const beforeTrend = cycle as OpenCycle | null;
+    if (!rolledThisBar && beforeTrend && trendRegimeReversal && trends) {
+      const nextSide: MartingaleSide | null =
+        trends.up[i] && !trends.down[i]
+          ? 'long'
+          : trends.down[i] && !trends.up[i]
+            ? 'short'
+            : null;
+      if (nextSide && nextSide !== beforeTrend.side) {
+        const dirText = nextSide === 'long' ? '向上' : '向下';
+        const sideText = beforeTrend.side === 'long' ? '多头' : '空头';
+        const note = `触发趋势市反手：当根 15m 收盘确认${dirText}趋势信号，${timeLabel(
+          bar.timestamp,
+        )} 收盘立即平掉当前${sideText}轮，并以同一收盘价按${dirText}方向反手开新一轮`;
+        closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note);
+        reversals += 1;
+        openCycle(
+          i,
+          bar,
+          `触发趋势市反手：平掉${sideText}轮后按${dirText}方向同价开新一轮`,
+          nextSide,
+        );
+      }
+    }
+
     // 趋势反转反手：EMA20/60 在当根收盘出现金叉 / 死叉时，立即以收盘价平掉当前轮并反向开新一轮
     const beforeReverse = cycle as OpenCycle | null;
-    if (beforeReverse && reversalOnTrend && i > 0) {
+    if (!rolledThisBar && beforeReverse && reversalOnTrend && i > 0) {
       const fast = ema20[i];
       const slow = ema60[i];
       const prevFast = ema20[i - 1];
@@ -1099,7 +1236,7 @@ export function runMartingale(input: {
     // 持同向仓（多遇向上 / 空遇向下）按原马丁策略继续执行，不做额外操作。
     // 平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。
     const beforeBreakout = cycle as OpenCycle | null;
-    if (beforeBreakout && breakoutReversal && breakouts) {
+    if (!rolledThisBar && beforeBreakout && breakoutReversal && breakouts) {
       const signalDir = breakouts.up[i]
         ? 'up'
         : breakouts.down[i]

@@ -33,7 +33,8 @@ export type View =
   | 'M4R'
   | 'M5'
   | 'M6'
-  | 'M7';
+  | 'M7'
+  | 'M8';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -53,8 +54,8 @@ export interface ViewTab {
 
 /**
  * 技术项取自 apps/api/src/signals/strategies.ts 里各 evaluateX 实际计算的指标：
- * 只有能在底部指标栏开关的（MA / EMA / BOLL / MACD / KDJ / RSI / VOLUME / TD）才挂 indicator，
- * CCI、ADX、BBI、ATR、一目、鳄鱼线、通道类、VPVR 等没有独立开关，只做展示。
+ * 只有能在底部指标栏开关的（MA / EMA / BOLL / MACD / KDJ / RSI / ADX / VOLUME / TD）才挂 indicator，
+ * CCI、BBI、ATR、一目、鳄鱼线、通道类、VPVR 等没有独立开关，只做展示。
  */
 export const VIEW_TABS: ViewTab[] = [
   {
@@ -78,7 +79,7 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
       { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
       { label: 'CCI(20)', id: 'cci' },
-      { label: 'ADX(14)', id: 'adx' },
+      { label: 'ADX(14)', id: 'adx', indicator: 'adx' },
       { label: '成交量/MA5', id: 'volume', indicator: 'volume' },
     ],
   },
@@ -91,7 +92,7 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
       { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
       { label: '成交量/MA10', id: 'volume', indicator: 'volume' },
-      { label: 'ADX(14)', id: 'adx' },
+      { label: 'ADX(14)', id: 'adx', indicator: 'adx' },
     ],
   },
   {
@@ -102,7 +103,7 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'MA(5,20)', id: 'ma', indicator: 'ma' },
       { label: 'EMA(12,26)', id: 'ema', indicator: 'ema' },
       { label: 'BBI(3,6,12,24)', id: 'bbi' },
-      { label: 'ADX(14)', id: 'adx' },
+      { label: 'ADX(14)', id: 'adx', indicator: 'adx' },
     ],
   },
   {
@@ -237,9 +238,51 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
+  {
+    id: 'M8',
+    label: 'M8 · M4 趋势市反手',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'ADX(14) + DI · 趋势强度与方向', id: 'adx', indicator: 'adx' },
+      { label: 'RSI(14) · 两段式确认', id: 'rsi', indicator: 'rsi' },
+      { label: '成交量 / 量比', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'OBV / 24h VWAP（趋势确认）' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
+
+/** M4 及其子策略：二级导航归为一组，三级导航再展开到具体方案 */
+export const MARTINGALE_M4_FAMILY: View[] = [
+  'M4',
+  'M4R',
+  'M6',
+  'M7',
+  'M8',
+];
+
+export interface MartingaleNavGroup {
+  id: string;
+  label: string;
+  views: View[];
+}
+
+/** 合约马丁格尔二级导航：M1 / M2 / M3 各自独立，M4 与全部变体归入「M4 系列」，M5 独立 */
+export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
+  { id: 'M1', label: 'M1 · 经典等距马丁 2x', views: ['M1'] },
+  { id: 'M2', label: 'M2 · 软马丁等距 1.5x', views: ['M2'] },
+  { id: 'M3', label: 'M3 · ATR 动态间距马丁 2x', views: ['M3'] },
+  {
+    id: 'M4-family',
+    label: 'M4 系列 · 趋势过滤及 4 个变体',
+    views: MARTINGALE_M4_FAMILY,
+  },
+  { id: 'M5', label: 'M5 · 反马丁盈利金字塔', views: ['M5'] },
+];
 
 /** 一级分类：盘面 + 八个分类，第二行展示该分类下的策略页 / 方案页 */
 export type ViewGroupId =
@@ -278,7 +321,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7'],
+    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
   },
 ];
 

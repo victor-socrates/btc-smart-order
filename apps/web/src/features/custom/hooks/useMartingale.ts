@@ -7,7 +7,10 @@ import {
   useLatestClosedBar,
   useRefreshOnNewBar,
 } from '@/features/backtest/useFreshness';
-import type { MartingaleMarginMode } from '@/types/custom';
+import type {
+  MartingaleMarginMode,
+  MartingaleTrendRule,
+} from '@/types/custom';
 
 const KEY = ['custom', 'martingale'] as const;
 
@@ -19,12 +22,20 @@ export function useMartingale(
   marginMode: MartingaleMarginMode = 'isolated',
   layers: 5 | 8 | 10 = 5,
   takeProfitTier: MartingaleTakeProfitTier = 0.8,
+  m8Rule: MartingaleTrendRule = 'early',
 ) {
   const latest = useLatestClosedBar('15m');
-  const queryKey = [...KEY, marginMode, layers, takeProfitTier] as const;
+  const queryKey = [
+    ...KEY,
+    marginMode,
+    layers,
+    takeProfitTier,
+    m8Rule,
+  ] as const;
   const query = useQuery({
     queryKey,
-    queryFn: () => fetchMartingale(marginMode, layers, takeProfitTier),
+    queryFn: () =>
+      fetchMartingale(marginMode, layers, takeProfitTier, m8Rule),
     staleTime: 30_000,
     retry: 1,
     retryDelay: 3_000,

@@ -19,6 +19,7 @@ export function buildChartMarkers(
     exitPrice: trade.exitPrice,
     pnl: trade.pnl,
     notes: trade.entryNotes,
+    market: trade.market ?? null,
     reason: trade.reason,
     pnlPct: trade.pnlPct,
   }));
@@ -35,6 +36,7 @@ export function buildChartMarkers(
       exitPrice: floating.lastPrice,
       pnl: floating.pnl,
       notes: floating.entryNotes,
+      market: floating.market ?? null,
       pnlPct: floating.pnlPct,
       open: true,
     });

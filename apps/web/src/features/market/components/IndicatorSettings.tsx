@@ -290,6 +290,26 @@ export function IndicatorSettings({ config, onChange }: Props) {
               <label className="check">
                 <input
                   type="checkbox"
+                  checked={config.adx.enabled}
+                  onChange={(event) =>
+                    update({ adx: { ...config.adx, enabled: event.target.checked } })
+                  }
+                />
+                <span>ADX</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.adx.period}
+                min={2}
+                max={200}
+                onChange={(period) => update({ adx: { ...config.adx, period } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
                   checked={config.td.enabled}
                   onChange={(event) =>
                     update({ td: { ...config.td, enabled: event.target.checked } })
