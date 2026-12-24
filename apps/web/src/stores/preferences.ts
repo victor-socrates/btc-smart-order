@@ -14,6 +14,8 @@ import type { MartingaleTakeProfitTier } from '@/api/custom';
 import type { MartingaleTrendRule } from '@/types/custom';
 import type { ExitMode } from '@/types/backtest';
 import type {
+  EmaTrendLeverage,
+  EmaTrendMarginMode,
   KdjLeverage,
   KdjMarginMode,
   KdjRiskSchemeId,
@@ -36,9 +38,9 @@ const TIMEFRAME_STORAGE_KEY = 'btc-smart-order:timeframe';
 /** 离场口径的记忆位置：策略页与汇总页共用，刷新或切换页面后保持上次选择 */
 const EXIT_MODE_STORAGE_KEY = 'btc-smart-order:exit-mode';
 const DEFAULT_EXIT_MODE: ExitMode = 'atr';
-/** KDJ 杠杆的记忆位置：3x / 5x / 8x / 10x，默认 5x */
+/** KDJ 杠杆的记忆位置：1x / 3x / 5x / 8x / 10x，默认 5x */
 const KDJ_LEVERAGE_STORAGE_KEY = 'btc-smart-order:kdj-leverage';
-const KDJ_LEVERAGE_OPTIONS: KdjLeverage[] = [3, 5, 8, 10];
+const KDJ_LEVERAGE_OPTIONS: KdjLeverage[] = [1, 3, 5, 8, 10];
 const DEFAULT_KDJ_LEVERAGE: KdjLeverage = 5;
 /** KDJ 保证金模式的记忆位置：逐仓 / 全仓，默认逐仓；策略页与汇总页共用 */
 const KDJ_MARGIN_STORAGE_KEY = 'btc-smart-order:kdj-margin';
@@ -52,9 +54,15 @@ const KDJ_RISK_OPTIONS: KdjRiskSchemeId[] = [
   'pct5',
   'trend',
   'trend_atr25',
-  'range0',
 ];
 const DEFAULT_KDJ_RISK: KdjRiskSchemeId = 'baseline';
+/** EMA 双均线趋势反手的杠杆记忆位置：1x / 3x / 5x / 8x / 10x，默认 5x */
+const EMA_TREND_LEVERAGE_STORAGE_KEY = 'btc-smart-order:ema-trend-leverage';
+const EMA_TREND_LEVERAGE_OPTIONS: EmaTrendLeverage[] = [1, 3, 5, 8, 10];
+const DEFAULT_EMA_TREND_LEVERAGE: EmaTrendLeverage = 5;
+/** EMA 双均线趋势反手的保证金模式记忆位置：逐仓 / 全仓，默认逐仓 */
+const EMA_TREND_MARGIN_STORAGE_KEY = 'btc-smart-order:ema-trend-margin';
+const DEFAULT_EMA_TREND_MARGIN: EmaTrendMarginMode = 'isolated';
 /** 合约马丁格尔参数的记忆位置：策略页与汇总页共用，保证两处是同一份回测输出 */
 const MARTINGALE_MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
 const MARTINGALE_LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
@@ -251,6 +259,48 @@ function saveKdjRiskScheme(scheme: KdjRiskSchemeId): void {
   }
 }
 
+function loadEmaTrendLeverage(): EmaTrendLeverage {
+  try {
+    const saved = Number(window.localStorage.getItem(EMA_TREND_LEVERAGE_STORAGE_KEY));
+    if (EMA_TREND_LEVERAGE_OPTIONS.includes(saved as EmaTrendLeverage)) {
+      return saved as EmaTrendLeverage;
+    }
+    window.localStorage.setItem(
+      EMA_TREND_LEVERAGE_STORAGE_KEY,
+      String(DEFAULT_EMA_TREND_LEVERAGE),
+    );
+  } catch {
+    // 隐私模式下退回默认杠杆
+  }
+  return DEFAULT_EMA_TREND_LEVERAGE;
+}
+
+function saveEmaTrendLeverage(leverage: EmaTrendLeverage): void {
+  try {
+    window.localStorage.setItem(EMA_TREND_LEVERAGE_STORAGE_KEY, String(leverage));
+  } catch {
+    // 同上
+  }
+}
+
+function loadEmaTrendMarginMode(): EmaTrendMarginMode {
+  try {
+    const saved = window.localStorage.getItem(EMA_TREND_MARGIN_STORAGE_KEY);
+    if (saved === 'isolated' || saved === 'cross') return saved;
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认逐仓
+  }
+  return DEFAULT_EMA_TREND_MARGIN;
+}
+
+function saveEmaTrendMarginMode(mode: EmaTrendMarginMode): void {
+  try {
+    window.localStorage.setItem(EMA_TREND_MARGIN_STORAGE_KEY, mode);
+  } catch {
+    // 同上
+  }
+}
+
 function loadMartingaleMarginMode(): MartingaleMarginMode {
   try {
     const saved = window.localStorage.getItem(MARTINGALE_MARGIN_STORAGE_KEY);
@@ -366,6 +416,10 @@ interface PreferencesState {
   kdjMarginMode: KdjMarginMode;
   /** KDJ 双周期拐点共振的风控方案：默认现状 baseline，刷新后恢复上次选择 */
   kdjRiskScheme: KdjRiskSchemeId;
+  /** EMA 双均线趋势反手的杠杆：默认 5x，刷新后恢复上次选择 */
+  emaTrendLeverage: EmaTrendLeverage;
+  /** EMA 双均线趋势反手的保证金模式：逐仓 / 全仓，默认逐仓，刷新后恢复上次选择 */
+  emaTrendMarginMode: EmaTrendMarginMode;
   /** 合约马丁格尔参数：策略页与汇总页共用，保证两处展示同一份引擎输出 */
   martingaleMarginMode: MartingaleMarginMode;
   martingaleLayers: 5 | 8 | 10;
@@ -382,6 +436,8 @@ interface PreferencesState {
   setKdjLeverage: (leverage: KdjLeverage) => void;
   setKdjMarginMode: (mode: KdjMarginMode) => void;
   setKdjRiskScheme: (scheme: KdjRiskSchemeId) => void;
+  setEmaTrendLeverage: (leverage: EmaTrendLeverage) => void;
+  setEmaTrendMarginMode: (mode: EmaTrendMarginMode) => void;
   setMartingaleMarginMode: (mode: MartingaleMarginMode) => void;
   setMartingaleLayers: (layers: 5 | 8 | 10) => void;
   setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
@@ -399,6 +455,8 @@ export const usePreferences = create<PreferencesState>((set) => ({
   kdjLeverage: loadKdjLeverage(),
   kdjMarginMode: loadKdjMarginMode(),
   kdjRiskScheme: loadKdjRiskScheme(),
+  emaTrendLeverage: loadEmaTrendLeverage(),
+  emaTrendMarginMode: loadEmaTrendMarginMode(),
   martingaleMarginMode: loadMartingaleMarginMode(),
   martingaleLayers: loadMartingaleLayers(),
   martingaleTakeProfit: loadMartingaleTakeProfit(),
@@ -433,6 +491,14 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setKdjRiskScheme: (scheme) => {
     saveKdjRiskScheme(scheme);
     set({ kdjRiskScheme: scheme });
+  },
+  setEmaTrendLeverage: (leverage) => {
+    saveEmaTrendLeverage(leverage);
+    set({ emaTrendLeverage: leverage });
+  },
+  setEmaTrendMarginMode: (mode) => {
+    saveEmaTrendMarginMode(mode);
+    set({ emaTrendMarginMode: mode });
   },
   setMartingaleMarginMode: (mode) => {
     saveMartingaleMarginMode(mode);

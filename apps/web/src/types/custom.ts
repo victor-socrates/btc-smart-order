@@ -15,7 +15,7 @@ export type { ExitMode, FundingSummary, ModeMeta, SimResult, SimTrade };
 
 export type KdjSide = 'long' | 'short';
 export type KdjAlignment = 'strict' | 'loose' | 'wide';
-export type KdjLeverage = 3 | 5 | 8 | 10;
+export type KdjLeverage = 1 | 3 | 5 | 8 | 10;
 /** 保证金模式：逐仓（单笔保证金独立）或全仓（账户本金 100,000 USDT 共同担保） */
 export type KdjMarginMode = 'isolated' | 'cross';
 export type KdjRiskSchemeId =
@@ -24,8 +24,7 @@ export type KdjRiskSchemeId =
   | 'atr25'
   | 'pct5'
   | 'trend'
-  | 'trend_atr25'
-  | 'range0';
+  | 'trend_atr25';
 export type KdjReverseStopLoss =
   | { type: 'pct'; value: number }
   | { type: 'atr'; multiple: number };
@@ -79,7 +78,6 @@ export interface KdjRiskSchemeSummary {
   note: string;
   stopLoss: KdjReverseStopLoss | null;
   trendFilter: KdjTrendFilter;
-  strictRange: boolean;
   byAlignment: KdjRiskSchemeAlignmentSummary[];
 }
 
@@ -126,8 +124,8 @@ export interface KdjResonanceResult {
   regimeOverfitNote: string;
   /** A/B/C 同一段历史里挑口径的过拟合提示 */
   alignmentOverfitNote: string;
-  /** KDJ 属于反转指标，只在震荡市开仓 */
-  regime: 'range';
+  /** KDJ 不限市况：震荡市与趋势市都照常开仓 */
+  regime: 'both';
   /** 当前杠杆下每笔保证金占用与强平价口径 */
   risk: KdjRiskSummary;
   params: {
@@ -150,6 +148,110 @@ export interface KdjResonanceResult {
   profitable: string[];
   /** 直白结论：三档口径在当前杠杆下是否赚钱 */
   verdict: string;
+}
+
+export type EmaTrendLeverage = 1 | 3 | 5 | 8 | 10;
+export type EmaTrendMarginMode = 'isolated' | 'cross';
+/** 均线口径：ema = EMA20/60，ma = MA20/60 */
+export type TrendMethod = 'ema' | 'ma';
+
+export interface EmaTrendResult {
+  days: number;
+  method: TrendMethod;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  /** 本次回测使用的最后一根已收盘 K 线时间 */
+  barTs: number;
+  generatedAt: number;
+  /** 本次回测使用的保证金模式 */
+  marginMode: EmaTrendMarginMode;
+  /** 本次回测使用的杠杆 */
+  leverage: number;
+  leverageOptions: number[];
+  defaultLeverage: number;
+  /** 成交明细「市场」列的判定口径 */
+  regimeNote: string;
+  /** EMA 趋势策略不限市况 */
+  regime: 'both';
+  /** 当前杠杆下每笔保证金占用与强平价口径 */
+  risk: KdjRiskSummary;
+  /** 扣费前毛利（已平仓成交，未扣手续费与资金费） */
+  grossPnl: number;
+  /** 已平仓成交双边手续费合计 */
+  totalFee: number;
+  params: {
+    ma: { kind: TrendMethod; fast: number; slow: number; bandPct: number };
+    principal: number;
+    marginMode: EmaTrendMarginMode;
+    marginPerTrade: number;
+    notionalPerTrade: number;
+    leverage: number;
+    maintenanceMarginRate: number;
+    feeRate: number;
+    minTrades: number;
+  };
+  rules: string[];
+  /** 反手口径的平仓说明（唯一离场口径） */
+  exitsReverse: string[];
+  /** 全周期单段回测结果（仅反手模式） */
+  result: SimResult;
+  /** 笔数是否达到 30 笔的统计门槛 */
+  enough: boolean;
+  /** 本口径被强平的笔数 */
+  liquidationCount: number;
+  /** 强平占已平仓笔数的比例（%） */
+  liquidationRatePct: number;
+  /** 最差单笔盈亏（负数） */
+  maxSingleLoss: number;
+  /** 净盈亏 − 前 5 大盈利之和 */
+  netExTop5: number;
+  /** 前 5 大盈利之和 ÷ 全部盈利之和（%） */
+  top5ProfitSharePct: number;
+  /** 前 5 大盈利之和 ÷ 净盈亏（%，净盈亏 ≤ 0 时为 0） */
+  top5NetSharePct: number;
+  /** 直白结论：当前杠杆下是否赚钱 */
+  verdict: string;
+}
+
+export interface TrendCompareVariant {
+  id: string;
+  label: string;
+  note: string;
+  config: { fast: number; slow: number; bandPct: number };
+  result: EmaTrendResult;
+}
+
+export interface TrendCompareResult {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  marginMode: EmaTrendMarginMode;
+  leverage: number;
+  leverageOptions: number[];
+  defaultLeverage: number;
+  regimeNote: string;
+  regime: 'both';
+  risk: KdjRiskSummary;
+  overfitNote: string;
+  params: {
+    principal: number;
+    marginMode: EmaTrendMarginMode;
+    marginPerTrade: number;
+    notionalPerTrade: number;
+    leverage: number;
+    maintenanceMarginRate: number;
+    feeRate: number;
+    minTrades: number;
+  };
+  variants: TrendCompareVariant[];
 }
 
 export type MartingaleSchemeId =
@@ -330,6 +432,7 @@ export interface MartingaleScheme {
     trendRegimeReversal: boolean;
     trendRule: MartingaleTrendRule | null;
     rolloverOnTakeProfit: boolean;
+    recheckTrendOnRollover: boolean;
     breakoutMode: 'C2' | 'C6' | null;
     pyramiding: boolean;
     feeRate: number;

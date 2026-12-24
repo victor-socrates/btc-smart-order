@@ -1724,6 +1724,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* 成交明细点击定位滚动到这里时，给吸顶策略标题栏留出空间 */
+  scroll-margin-top: 60px;
 }
 
 .strategy-chart {
@@ -2198,6 +2200,25 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 成交明细行可点击：点击后在 K 线图居中定位该笔成交时间 */
+.trades-scroll .trades-table tbody tr.trade-row.clickable-row {
+  cursor: pointer;
+}
+
+.trades-scroll .trades-table tbody tr.trade-row.clickable-row:hover td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.trades-scroll .trades-table tbody tr.trade-row.selected-row td,
+.trades-scroll .trades-table tbody tr.trade-row.selected-row:hover td {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.trades-scroll .trades-table tbody tr.trade-row.clickable-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .trades-scroll .trades-table td.trade-spacer {
@@ -2722,6 +2743,64 @@ button {
 
 .tooltip-list li {
   margin: 0;
+}
+
+/* 硬止损次数明细：每个时间点可点击定位到 K 线图 */
+.stop-loss-tip-note {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stop-loss-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stop-loss-item {
+  display: grid;
+  grid-template-columns: 112px 26px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stop-loss-item:hover,
+.stop-loss-item.selected {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.stop-loss-item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.stop-loss-time {
+  white-space: nowrap;
+}
+
+.stop-loss-pnl {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.stop-loss-prices {
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .tooltip-foot {
@@ -3838,6 +3917,102 @@ button {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   padding: 0 2px;
   border-radius: 2px;
+}
+
+/* 候选方案综合评分：色阶徽标 + 悬停分项明细 */
+.martingale-score-cell {
+  text-align: center;
+}
+
+.martingale-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 74px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.martingale-score.grade-s {
+  color: #f0a020;
+  background: rgba(240, 160, 32, 0.14);
+  border-color: rgba(240, 160, 32, 0.45);
+}
+
+.martingale-score.grade-a {
+  color: #2fbd8f;
+  background: rgba(47, 189, 143, 0.13);
+  border-color: rgba(47, 189, 143, 0.4);
+}
+
+.martingale-score.grade-b {
+  color: #4a9eff;
+  background: rgba(74, 158, 255, 0.13);
+  border-color: rgba(74, 158, 255, 0.4);
+}
+
+.martingale-score.grade-c {
+  color: #e5a00d;
+  background: rgba(229, 160, 13, 0.12);
+  border-color: rgba(229, 160, 13, 0.38);
+}
+
+.martingale-score.grade-d {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 14%, transparent);
+  border-color: color-mix(in srgb, var(--down) 45%, transparent);
+}
+
+.score-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.score-part {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.score-part-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.score-part-head b {
+  font-weight: 600;
+}
+
+.score-part-detail {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.score-cap-note {
+  padding: 5px 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--down) 10%, transparent);
+  color: var(--down);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.score-note {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 .martingale-risk-flag {

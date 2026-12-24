@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { KdjResonanceService } from './kdj-resonance.service';
+import { EmaTrendService } from './ema-trend.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
 import { MartingaleService } from './martingale.service';
 
@@ -7,11 +8,12 @@ import { MartingaleService } from './martingale.service';
 export class CustomController {
   constructor(
     private readonly kdjResonance: KdjResonanceService,
+    private readonly emaTrend: EmaTrendService,
     private readonly fearGreedStrategy: FearGreedStrategyService,
     private readonly martingale: MartingaleService,
   ) {}
 
-  /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 反手 + 风控方案；leverage=3|5|8|10；margin=isolated|cross；risk=baseline|atr20|atr25|pct5|trend|trend_atr25|range0） */
+  /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 反手 + 风控方案；leverage=1|3|5|8|10；margin=isolated|cross；risk=baseline|atr20|atr25|pct5|trend|trend_atr25） */
   @Get('kdj-resonance')
   run(
     @Query('leverage') leverage?: string,
@@ -19,6 +21,25 @@ export class CustomController {
     @Query('risk') risk?: string,
   ) {
     return this.kdjResonance.run(leverage, margin, risk);
+  }
+
+  /** 九、双均线趋势反手（2025-01-01 起，始终在场 + 反手模式；method=ema|ma 控制 EMA20/60 或 MA20/60；leverage=1|3|5|8|10；margin=isolated|cross） */
+  @Get('ema-trend')
+  emaTrendBacktest(
+    @Query('leverage') leverage?: string,
+    @Query('margin') margin?: string,
+    @Query('method') method?: string,
+  ) {
+    return this.emaTrend.run(leverage, margin, method);
+  }
+
+  /** 九、趋势反手变种对照（滞回带 / 长周期固定候选横向比较；leverage=1|3|5|8|10；margin=isolated|cross） */
+  @Get('ema-trend/compare')
+  emaTrendCompare(
+    @Query('leverage') leverage?: string,
+    @Query('margin') margin?: string,
+  ) {
+    return this.emaTrend.runCompare(leverage, margin);
   }
 
   /** 七、恐惧指数极值确认（两年窗口，6 档阈值候选 × 两种离场口径） */

@@ -31,6 +31,7 @@ export class MarketDataStoreService {
     symbol: string,
     timeframe: Timeframe,
     fromMs: number,
+    toMs?: number,
   ): Promise<Candle[] | null> {
     if (!this.available) return null;
     try {
@@ -38,7 +39,10 @@ export class MarketDataStoreService {
         where: {
           symbol,
           timeframe,
-          ts: { gte: new Date(fromMs) },
+          ts: {
+            gte: new Date(fromMs),
+            ...(toMs !== undefined ? { lte: new Date(toMs) } : {}),
+          },
         },
         orderBy: { ts: 'asc' },
         select: {

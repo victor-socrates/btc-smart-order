@@ -283,6 +283,46 @@ export class MarketService {
   }
 
   /**
+   * 以 around 时刻为中心的一段连续 K 线（约一半在前 / 一半在后），
+   * 用于点击成交明细后直接定位到对应时间附近的图表窗口，避免逐页向前翻历史。
+   */
+  async getCandlesAround(
+    timeframe: Timeframe,
+    limit: number,
+    around: number,
+  ): Promise<{ source: SourceInfo; candles: Candle[] }> {
+    const count = Math.max(1, Math.floor(limit));
+    const span = timeframeMs(timeframe);
+    const half = Math.floor(count / 2);
+    const from = around - half * span;
+    const to = around + (count - half) * span;
+    if (this.dataStore.available && !getTimeframeSpec(timeframe).calendar) {
+      const stored = await this.dataStore.loadCandles(
+        this.storeSymbol,
+        timeframe,
+        from,
+        to,
+      );
+      if (stored?.length) {
+        return {
+          source: await this.currentSourceInfo(),
+          candles: stored.slice(-count),
+        };
+      }
+    }
+
+    const { value, selection } = await this.withFallback((provider) =>
+      provider.fetchCandles(timeframe, count, to + span),
+    );
+    return {
+      source: this.toSourceInfo(selection.provider, selection.degraded),
+      candles: value
+        .filter((candle) => candle.timestamp >= from && candle.timestamp <= to)
+        .slice(-count),
+    };
+  }
+
+  /**
    * 最近 limit 根已收盘 K 线：走共享历史库/Redis，避免每次向交易所拉上千根。
    * 用于支撑压力线、信号预热和最新收盘 K 线判定。
    */

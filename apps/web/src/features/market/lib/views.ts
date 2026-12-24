@@ -26,6 +26,9 @@ export type View =
   | 'sentiment'
   | 'K1'
   | 'K2'
+  | 'T1'
+  | 'T2'
+  | 'T3'
   | 'M1'
   | 'M2'
   | 'M3'
@@ -172,6 +175,33 @@ export const VIEW_TABS: ViewTab[] = [
     ],
   },
   {
+    id: 'T1',
+    label: 'EMA 双均线趋势反手',
+    icon: TrendingUp,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'T2',
+    label: 'MA 双均线趋势反手',
+    icon: TrendingUp,
+    tech: [
+      { label: 'MA(20,60)', id: 'ma', indicator: 'ma' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'T3',
+    label: '均线滞回带 / 长周期对照',
+    icon: TrendingUp,
+    tech: [
+      { label: 'EMA(20,60) / (30,120) / (50,200)', id: 'ema', indicator: 'ema' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
     id: 'M1',
     label: 'M1 · 经典等距马丁 2x',
     icon: ShieldAlert,
@@ -204,7 +234,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M4',
-    label: 'M4 · 趋势过滤马丁 2x',
+    label: 'M4 · EMA 无止损马丁 2x',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
@@ -302,7 +332,7 @@ export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   { id: 'M5', label: 'M5 · 反马丁盈利金字塔', views: ['M5'] },
 ];
 
-/** 一级分类：盘面 + 八个分类，第二行展示该分类下的策略页 / 方案页 */
+/** 一级分类：盘面 + 九个分类，第二行展示该分类下的策略页 / 方案页 */
 export type ViewGroupId =
   | 'chart'
   | 'trend'
@@ -312,7 +342,8 @@ export type ViewGroupId =
   | 'sentiment'
   | 'kdj'
   | 'fearGreed'
-  | 'martingale';
+  | 'martingale'
+  | 'emaTrend';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -341,6 +372,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
     label: '八、合约马丁格尔',
     views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
   },
+  { id: 'emaTrend', label: '九、双均线趋势反手', views: ['T1', 'T2', 'T3'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

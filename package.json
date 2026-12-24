@@ -10,6 +10,7 @@
     "dev:web": "pnpm --filter @btc-smart-order/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @btc-smart-order/web test",
     "fmt": "pnpm --filter @btc-smart-order/web fmt",
     "db:up": "docker compose up -d postgres redis",
     "db:down": "docker compose down",

@@ -40,7 +40,7 @@ const MARGIN_PER_TRADE = NOTIONAL_PER_TRADE;
 /** taker 0.05% 单边，开仓、平仓各收一次 */
 const FEE_RATE = 0.0005;
 
-export const LEVERAGE_OPTIONS = [3, 5, 8, 10] as const;
+export const LEVERAGE_OPTIONS = [1, 3, 5, 8, 10] as const;
 export type KdjLeverage = (typeof LEVERAGE_OPTIONS)[number];
 export const DEFAULT_LEVERAGE: KdjLeverage = 5;
 
@@ -56,7 +56,6 @@ export const RISK_SCHEME_IDS = [
   'pct5',
   'trend',
   'trend_atr25',
-  'range0',
 ] as const;
 export type KdjRiskSchemeId = (typeof RISK_SCHEME_IDS)[number];
 export const DEFAULT_RISK_SCHEME: KdjRiskSchemeId = 'baseline';
@@ -69,7 +68,6 @@ interface KdjRiskSchemeDef {
   note: string;
   stopLoss: ReverseStopLoss | null;
   trendFilter: KdjTrendFilter;
-  strictRange: boolean;
 }
 
 const RISK_SCHEMES: KdjRiskSchemeDef[] = [
@@ -77,10 +75,9 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     id: 'baseline',
     label: '现状（反手无止损）',
     shortLabel: '',
-    note: '无止损、无趋势过滤，市况 votes ≤ 1 视为震荡市',
+    note: '无止损、无趋势过滤，不限市况开仓',
     stopLoss: null,
     trendFilter: 'none',
-    strictRange: false,
   },
   {
     id: 'atr20',
@@ -89,7 +86,6 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     note: '开仓价 ± 2 × ATR(14) 固定止损，其余与现状一致',
     stopLoss: { type: 'atr', multiple: 2 },
     trendFilter: 'none',
-    strictRange: false,
   },
   {
     id: 'atr25',
@@ -98,7 +94,6 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     note: '开仓价 ± 2.5 × ATR(14) 固定止损，其余与现状一致',
     stopLoss: { type: 'atr', multiple: 2.5 },
     trendFilter: 'none',
-    strictRange: false,
   },
   {
     id: 'pct5',
@@ -107,7 +102,6 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     note: '相对开仓价 5% 固定止损，其余与现状一致',
     stopLoss: { type: 'pct', value: 0.05 },
     trendFilter: 'none',
-    strictRange: false,
   },
   {
     id: 'trend',
@@ -116,7 +110,6 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     note: '只做与最新已收盘 1h EMA200 同向的共振：做多要求开仓价 > EMA200，做空要求开仓价 < EMA200',
     stopLoss: null,
     trendFilter: 'ema200-1h',
-    strictRange: false,
   },
   {
     id: 'trend_atr25',
@@ -125,16 +118,6 @@ const RISK_SCHEMES: KdjRiskSchemeDef[] = [
     note: '1h EMA200 同向过滤 + 开仓价 ± 2.5 × ATR(14) 固定止损',
     stopLoss: { type: 'atr', multiple: 2.5 },
     trendFilter: 'ema200-1h',
-    strictRange: false,
-  },
-  {
-    id: 'range0',
-    label: '严格震荡（0 票趋势）',
-    shortLabel: '严格震荡 0 票',
-    note: '三项市况投票必须 0 票趋势才允许开仓（ADX、带宽分位、偏离分位全部不过线）',
-    stopLoss: null,
-    trendFilter: 'none',
-    strictRange: true,
   },
 ];
 
@@ -190,7 +173,6 @@ export interface KdjRiskSchemeSummary {
   note: string;
   stopLoss: ReverseStopLoss | null;
   trendFilter: KdjTrendFilter;
-  strictRange: boolean;
   byAlignment: KdjRiskSchemeAlignmentSummary[];
 }
 
@@ -243,8 +225,8 @@ export interface KdjResonanceResult {
   regimeOverfitNote: string;
   /** A/B/C 同一段历史里挑口径的过拟合提示 */
   alignmentOverfitNote: string;
-  /** KDJ 属于反转指标，只在震荡市开仓 */
-  regime: 'range';
+  /** KDJ 不限市况：震荡市与趋势市都照常开仓 */
+  regime: 'both';
   /** 当前杠杆下每笔保证金占用与强平价口径 */
   risk: KdjRiskSummary;
   params: {
@@ -604,7 +586,6 @@ export class KdjResonanceService {
             jTurns: five15.jTurns,
             hourly: closed1h,
             pivots1h: oneHour.pivots,
-            regimes,
             leverage,
             marginMode,
             scheme: schemeDef,
@@ -711,7 +692,6 @@ export class KdjResonanceService {
         note: schemeDef.note,
         stopLoss: schemeDef.stopLoss,
         trendFilter: schemeDef.trendFilter,
-        strictRange: schemeDef.strictRange,
         byAlignment,
       };
     });
@@ -758,7 +738,7 @@ export class KdjResonanceService {
       regimeNote: MARKET_REGIME_RULE,
       regimeOverfitNote: MARKET_REGIME_OVERFIT_NOTE,
       alignmentOverfitNote: ALIGNMENT_OVERFIT_NOTE,
-      regime: 'range',
+      regime: 'both',
       risk,
       params: {
         kdj: { n: KDJ_N, k: KDJ_K, d: KDJ_D },
@@ -785,11 +765,6 @@ export class KdjResonanceService {
         ...(scheme.trendFilter === 'ema200-1h'
           ? [
               '趋势过滤（1h EMA200）：只做与最新已收盘 1h EMA200 同向的共振——做多要求开仓价高于 1h EMA200，做空要求开仓价低于 1h EMA200；EMA 未预热或不同向直接放弃该次共振',
-            ]
-          : []),
-        ...(scheme.strictRange
-          ? [
-              '严格震荡闸门：三项市况投票必须 0 票趋势才允许开仓（ADX(14) < 25、布林带宽分位 < 60%、均线偏离分位 < 60% 全部成立）',
             ]
           : []),
         `杠杆与保证金：可选 ${LEVERAGE_OPTIONS.join('x / ')}x（当前 ${leverage}x，默认 ${DEFAULT_LEVERAGE}x）；保证金模式可选逐仓 / 全仓（当前${marginLabel}，默认逐仓）；每笔开仓保证金口径固定 ${fmtMoney(
@@ -829,7 +804,7 @@ export class KdjResonanceService {
             )} USDT，但开仓名义、手续费、资金费与盈亏都随杠杆放大`,
         '手续费：开仓、平仓各按开仓名义 × 0.05% 收取，单笔往返合计 2 × 开仓名义 × 0.05%；反手时平旧仓与开新仓分别计费',
         '同一时刻只持一个方向，不加仓也不减仓；唯一离场口径为反手模式，见平仓依据',
-        '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；判定为趋势市时该次共振直接作废。反手模式仍是「始终在场」：闸门只拦开仓 / 反手，不强制平仓，趋势市中保持原仓位不动',
+        '不设市况过滤：震荡市与趋势市都照常开仓 / 反手，成交明细「市场」列仅按通用口径标注供复盘',
         MARKET_REGIME_RULE,
       ],
       exitsReverse: [
@@ -899,7 +874,6 @@ export class KdjResonanceService {
     jTurns: Pivot[];
     hourly: Candle[];
     pivots1h: Pivot[];
-    regimes: (RegimeEvidence | null)[];
     leverage: KdjLeverage;
     marginMode: KdjMarginMode;
     scheme: KdjRiskSchemeDef;
@@ -913,7 +887,6 @@ export class KdjResonanceService {
       jTurns,
       hourly,
       pivots1h,
-      regimes,
       leverage,
       marginMode,
       scheme,
@@ -965,14 +938,6 @@ export class KdjResonanceService {
       usedHours.add(hourIndex);
       usedPivots.add(pivotAt);
 
-      // 市况闸门：KDJ 属反转指标，只在震荡市开仓 / 反手；趋势市里该次共振直接作废；range0 要求 0 票趋势
-      const regime = regimes[i];
-      if (scheme.strictRange) {
-        if (regime?.label !== 'range' || regime.votes !== 0) continue;
-      } else if (regime?.label !== 'range') {
-        continue;
-      }
-
       const entryPrice = bar.close;
       // 趋势过滤：只做与最新已收盘 1h EMA200 同向的共振
       const ema200 = ema200_1h[hourIndex];
@@ -1014,10 +979,6 @@ export class KdjResonanceService {
           `趋势过滤「1h EMA200」：${side === 'long' ? '做多要求开仓价高于 EMA200' : '做空要求开仓价低于 EMA200'}，当时 EMA200 ${Number.isFinite(ema200) ? ema200.toFixed(1) : '--'}`,
         );
       }
-      if (scheme.strictRange) {
-        schemeNotes.push('严格震荡闸门：当时市况三项投票 0 票趋势');
-      }
-
       let liquidationNotes: string[];
       if (isCross) {
         liquidationNotes = [

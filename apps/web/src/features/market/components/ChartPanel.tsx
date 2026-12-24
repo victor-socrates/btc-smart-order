@@ -31,6 +31,7 @@ import {
   type Theme,
 } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
+import type { TradeFocusRequest } from '@/features/market/hooks/useTradeFocus';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { tdSequential } from '@/features/market/lib/td';
 import { adxSeries } from '@/features/market/lib/adx';
@@ -115,6 +116,8 @@ interface Props {
   loadingOlder?: boolean;
   /** 是否还有更早的历史可加载 */
   hasOlder?: boolean;
+  /** 点击成交明细后发起的定位请求：把对应时间滚动到图表水平正中央 */
+  focusRequest?: TradeFocusRequest | null;
 }
 
 interface LegendItem {
@@ -906,10 +909,17 @@ export function ChartPanel({
   onLoadOlder,
   loadingOlder = false,
   hasOlder = false,
+  focusRequest = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const markerCanvasRef = useRef<HTMLCanvasElement>(null);
   const chartRef = useRef<Chart | null>(null);
+  const timeframeRef = useRef(timeframe);
+  timeframeRef.current = timeframe;
+  /** 当前定位到的成交时间（在覆盖层画一条竖向定位线） */
+  const focusedTsRef = useRef<number | null>(null);
+  const pendingFocusRef = useRef<TradeFocusRequest | null>(null);
+  const handledFocusNonceRef = useRef<number | null>(null);
   const appliedVersionRef = useRef<number | string | null>(null);
   const appliedRangeRef = useRef<{
     firstTs: number;
@@ -1235,15 +1245,20 @@ export function ChartPanel({
      */
     const barIndexFor = (ts: number): number => {
       if (!data.length || ts < data[0].timestamp) return -1;
-      if (ts >= data[data.length - 1].timestamp) return data.length - 1;
+      const span = timeframeMs(timeframeRef.current);
+      const lastIndex = data.length - 1;
+      if (ts >= data[lastIndex].timestamp) {
+        return ts - data[lastIndex].timestamp < span ? lastIndex : -1;
+      }
       let lo = 0;
-      let hi = data.length - 1;
+      let hi = lastIndex;
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         if (data[mid].timestamp <= ts) lo = mid;
         else hi = mid - 1;
       }
-      return lo;
+      // 定位窗口与基准数据之间可能存在缺口：时间不落在该 K 线周期内则不画，避免错位堆叠
+      return ts - data[lo].timestamp < span ? lo : -1;
     };
     const indexVisible = (index: number) =>
       index >= 0 && index >= fromIndex && index <= toIndex;
@@ -1338,6 +1353,50 @@ export function ChartPanel({
     ctx.rect(0, paneTop, plotRight, Math.max(0, paneBottom - paneTop));
     ctx.clip();
 
+    // 成交明细点击定位后的竖向定位线
+    const focusedTs = focusedTsRef.current;
+    if (focusedTs !== null) {
+      const focusIndex = barIndexFor(focusedTs);
+      if (focusIndex >= 0 && indexVisible(focusIndex)) {
+        const anchor = project(focusIndex, data[focusIndex].close);
+        if (
+          anchor &&
+          typeof anchor.x === 'number' &&
+          anchor.x >= 0 &&
+          anchor.x <= plotRight
+        ) {
+          const x = Math.round(anchor.x) + 0.5;
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(x, paneTop);
+          ctx.lineTo(x, paneBottom);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = color;
+          ctx.font = '600 10px -apple-system, "PingFang SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          const label = '定位成交';
+          const textWidth = ctx.measureText(label).width + 10;
+          const labelX = Math.min(
+            plotRight - textWidth / 2,
+            Math.max(textWidth / 2, x),
+          );
+          ctx.beginPath();
+          ctx.roundRect(labelX - textWidth / 2, paneTop + 4, textWidth, 16, 3);
+          ctx.fill();
+          ctx.fillStyle = '#0b0e14';
+          ctx.fillText(label, labelX, paneTop + 6.5);
+          ctx.restore();
+        }
+      }
+    }
+
     // 策略信号 K 线：在 K 线高点上方 / 低点下方画小菱形，先画以让成交标记保持更突出
     signals.forEach((signal) => {
       const index = barIndexFor(signal.ts);
@@ -1388,6 +1447,16 @@ export function ChartPanel({
       });
     });
 
+    /**
+     * 反手在同一根 K 线同价平旧仓 + 开反向新仓：
+     * 保持水平位置不变，把平仓方框沿纵向移到开仓三角的另一侧（上 / 下偏移），
+     * 与马丁格尔等其它反手标记保持一致，两个标识都清晰可见。
+     */
+    const markerKey = (ts: number, price: number) => `${ts}:${price.toFixed(6)}`;
+    const entryKeys = new Set(
+      list.map((marker) => markerKey(marker.entryTs, marker.entryPrice)),
+    );
+
     list.forEach((marker) => {
       const entryIndex = barIndexFor(marker.entryTs);
       const exitIndex = barIndexFor(marker.exitTs);
@@ -1407,15 +1476,21 @@ export function ChartPanel({
       )
         return;
 
-      const entryY = entry.y;
-      const exitY = exit.y;
-      const showEntry =
-        entryInTime && entry.x >= 0 && entry.x <= plotRight && inPane(entryY);
-      const showExit =
-        exitInTime && exit.x >= 0 && exit.x <= plotRight && inPane(exitY);
-      if (!showEntry && !showExit) return;
-
       const long = marker.side === 'long';
+      const pairedExit =
+        !marker.open &&
+        marker.reason === 'reverse' &&
+        entryKeys.has(markerKey(marker.exitTs, marker.exitPrice));
+      const entryX = entry.x;
+      const exitX = exit.x;
+      const entryY = entry.y;
+      // 旧多平仓方框上移（新空三角朝下）、旧空平仓方框下移（新多三角朝上）
+      const exitY = exit.y + (pairedExit ? (long ? -10 : 10) : 0);
+      const showEntry =
+        entryInTime && entryX >= 0 && entryX <= plotRight && inPane(entryY);
+      const showExit =
+        exitInTime && exitX >= 0 && exitX <= plotRight && inPane(exitY);
+      if (!showEntry && !showExit) return;
 
       // 持有区间：同色虚线（超出主图的部分由 clip 裁掉）
       if (entryInTime && exitInTime && inPane(entryY) && inPane(exitY)) {
@@ -1424,20 +1499,20 @@ export function ChartPanel({
         ctx.setLineDash([3, 3]);
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(entry.x, entryY);
-        ctx.lineTo(exit.x, exitY);
+        ctx.moveTo(entryX, entryY);
+        ctx.lineTo(exitX, exitY);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       }
 
       if (showEntry) {
-        const { baseY } = drawOpen(entry.x, entryY, long);
+        const { baseY } = drawOpen(entryX, entryY, long);
         const entryHardStop = Boolean(marker.entryHardStop);
         if (entryHardStop) {
-          drawStopBadge(entry.x + 12, entryY + (long ? -10 : 10));
+          drawStopBadge(entryX + 12, entryY + (long ? -10 : 10));
         }
-        if (Math.abs(entry.x - lastEntryX) >= 46) {
+        if (Math.abs(entryX - lastEntryX) >= 46) {
           ctx.fillStyle = entryHardStop ? '#f0a020' : labelColor;
           ctx.fillText(
             entryHardStop
@@ -1447,25 +1522,25 @@ export function ChartPanel({
               : long
                 ? '开多'
                 : '开空',
-            entry.x,
+            entryX,
             baseY + (long ? 11 : -11),
           );
-          lastEntryX = entry.x;
+          lastEntryX = entryX;
         }
         if (
           marker.orderLadder?.length &&
           hoverKeyRef.current === `entry:${marker.id}`
         ) {
-          hoveredLadders.push({ marker, entryX: entry.x, entryY });
+          hoveredLadders.push({ marker, entryX, entryY });
           // hover 中的开仓点加一圈白环，标明当前展开的是哪一笔
           ctx.beginPath();
-          ctx.arc(entry.x, entryY, 11, 0, Math.PI * 2);
+          ctx.arc(entryX, entryY, 11, 0, Math.PI * 2);
           ctx.strokeStyle = 'rgba(255,255,255,0.9)';
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
         hitsRef.current.push({
-          x: entry.x,
+          x: entryX,
           y: entryY + (long ? -7 : 7),
           radius: 16,
           marker,
@@ -1475,10 +1550,10 @@ export function ChartPanel({
 
       if (showExit && !marker.open) {
         const exitHardStop = marker.reason === 'stop';
-        drawClose(exit.x, exitY, long, exitHardStop);
+        drawClose(exitX, exitY, long, exitHardStop);
         if (exitHardStop) {
-          drawStopBadge(exit.x - 12, exitY + (long ? 10 : -10));
-          if (Math.abs(exit.x - lastExitLabelX) >= 70) {
+          drawStopBadge(exitX - 12, exitY + (long ? 10 : -10));
+          if (Math.abs(exitX - lastExitLabelX) >= 70) {
             ctx.save();
             ctx.fillStyle = '#f0a020';
             ctx.font = '600 10px -apple-system, "PingFang SC", sans-serif';
@@ -1486,15 +1561,15 @@ export function ChartPanel({
             ctx.textBaseline = 'middle';
             ctx.fillText(
               long ? '平多·硬止损' : '平空·硬止损',
-              exit.x,
+              exitX,
               exitY + (long ? 22 : -22),
             );
             ctx.restore();
-            lastExitLabelX = exit.x;
+            lastExitLabelX = exitX;
           }
         }
         hitsRef.current.push({
-          x: exit.x,
+          x: exitX,
           y: exitY,
           radius: 13,
           marker,
@@ -1733,6 +1808,49 @@ export function ChartPanel({
   }, [markerHoverKey, scheduleDraw]);
 
   /**
+   * 点击成交明细后的定位：把目标时间对应的 K 线滚动到主图水平正中央。
+   * 数据尚未覆盖目标时间时保持 pending，等定位窗口加载完成后再执行。
+   */
+  const applyFocus = useCallback(() => {
+    const request = pendingFocusRef.current;
+    const chart = chartRef.current;
+    if (!request || !chart) return;
+    const data = candlesRef.current;
+    if (!data.length) return;
+    const span = timeframeMs(timeframeRef.current);
+    if (request.ts < data[0].timestamp) return;
+    const lastIndex = data.length - 1;
+    if (request.ts > data[lastIndex].timestamp + span) return;
+    let lo = 0;
+    let hi = lastIndex;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (data[mid].timestamp <= request.ts) lo = mid;
+      else hi = mid - 1;
+    }
+    const index = request.ts - data[lo].timestamp < span ? lo : -1;
+    if (index < 0) return;
+
+    chart.scrollToDataIndex(index, 0);
+    const coordinate = chart.convertToPixel(
+      { dataIndex: index, value: data[index].close },
+      { paneId: 'candle_pane' },
+    ) as { x?: number } | null;
+    const main = chart.getSize('candle_pane', DomPosition.Main);
+    if (typeof coordinate?.x === 'number' && main && main.width > 0) {
+      const delta = coordinate.x - main.width / 2;
+      if (Math.abs(delta) > 0.5) chart.scrollByDistance(-delta, 0);
+    }
+    focusedTsRef.current = request.ts;
+    pendingFocusRef.current = null;
+    handledFocusNonceRef.current = request.nonce;
+    syncOverlay();
+    scheduleDraw();
+  }, [syncOverlay, scheduleDraw]);
+  const applyFocusRef = useRef(applyFocus);
+  applyFocusRef.current = applyFocus;
+
+  /**
    * 把数据应用到图表：整段替换（切周期 / 换策略 / 刷新）或左侧前插（历史分页）。
    * 前插用 applyMoreData：klinecharts 会按右侧偏移保持当前可视的 K 线不变，
    * 不会把用户正在看的历史位置弹回实时端。
@@ -1766,6 +1884,7 @@ export function ChartPanel({
         applyPaneHeights();
         syncOverlay();
         scheduleDraw();
+        applyFocusRef.current();
         return;
       }
 
@@ -1783,6 +1902,7 @@ export function ChartPanel({
       fitBars(nextCandles.length);
       syncOverlay();
       scheduleDraw();
+      applyFocusRef.current();
     },
     [
       mountEquityPane,
@@ -1975,6 +2095,22 @@ export function ChartPanel({
     if (!chart) return;
     applyData(candles, dataVersion);
   }, [dataVersion, candles, applyData]);
+
+  // 成交明细点击定位：每个请求只执行一次，数据未覆盖目标时间时等待定位窗口到达
+  useEffect(() => {
+    if (!focusRequest) {
+      handledFocusNonceRef.current = null;
+      pendingFocusRef.current = null;
+      if (focusedTsRef.current !== null) {
+        focusedTsRef.current = null;
+        scheduleDraw();
+      }
+      return;
+    }
+    if (handledFocusNonceRef.current === focusRequest.nonce) return;
+    pendingFocusRef.current = focusRequest;
+    applyFocus();
+  }, [focusRequest, dataVersion, applyFocus, scheduleDraw]);
 
   // 增量更新最后一根未收盘 K 线
   useEffect(() => {

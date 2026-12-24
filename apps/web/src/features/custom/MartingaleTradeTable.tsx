@@ -3,9 +3,11 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Tooltip } from '@/components/Tooltip';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import {
+  REGIME_LABEL,
   REASON_LABEL,
   SIDE_LABEL,
   formatDateTime,
+  marketTip,
 } from '@/features/backtest/ui';
 import type {
   MartingaleFloating,
@@ -27,72 +29,71 @@ interface MartingaleColumn {
 }
 
 const COLUMNS: MartingaleColumn[] = [
-  { label: '开仓', width: '8.5%', mono: true, tip: '本轮首单开仓时间（第一层成交）' },
+  { label: '开仓', width: '9.5%', mono: true, tip: '本轮首单开仓时间（第一层成交）' },
   {
-    label: '平仓',
-    width: '6.5%',
-    mono: true,
-    tip: '整轮止盈 / 硬止损 / 爆仓强平 / 趋势反转反手 / 突破止损的平仓时间；未平仓显示「持仓中」',
+    label: '持仓时长',
+    width: '6.8%',
+    tip: '平仓时间 − 首单开仓时间；未平仓位按首单到最新已收盘 K 线计算',
   },
-  { label: '方向', width: '3.2%' },
-  { label: '首单价', width: '5.6%', numeric: true, tip: '第一层开仓成交价' },
+  { label: '方向', width: '3%' },
+  { label: '首单价', width: '5.4%', numeric: true, tip: '第一层开仓成交价' },
   {
     label: '持仓均价',
-    width: '5.8%',
+    width: '5.6%',
     numeric: true,
     tip: '各层 BTC 数量加权后的持仓均价；悬停可看逐层加仓价格',
   },
-  { label: '出场价', width: '5.4%', numeric: true, tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按 EMA 交叉确认当根 15m 收盘价，突破止损按突破信号确认当根 15m 收盘价' },
-  { label: 'BTC 数量', width: '5.4%', numeric: true, tip: '各层 BTC 数量合计' },
+  { label: '出场价', width: '5.2%', numeric: true, tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按 EMA 交叉确认当根 15m 收盘价，突破止损按突破信号确认当根 15m 收盘价' },
+  { label: 'BTC 数量', width: '5.2%', numeric: true, tip: '各层 BTC 数量合计' },
   {
     label: '名义 / 保证金',
-    width: '7.2%',
+    width: '6.8%',
     numeric: true,
     tip: '名义 = 各层开仓名义合计；保证金 = 各层名义 ÷ 杠杆（初始保证金，逐仓下为本轮占用，全仓下由整个账户权益共同担保）',
   },
   {
     label: '强平价',
-    width: '5.6%',
+    width: '5.4%',
     numeric: true,
     tip: '按所选保证金模式（逐仓按最终持仓均价，全仓按账户整体权益）、10x 杠杆与维持保证金率 0.5% 计算的强平价；悬停可看首单强平价与期间最小强平缓冲',
   },
   {
     label: '最大浮亏',
-    width: '6.4%',
+    width: '6%',
     numeric: true,
     tip: '本轮持仓期间相对本轮起始权益的最大浮亏（含已付手续费与资金费），正数展示为 −金额；百分比相对本轮起始权益',
   },
   {
     label: '盈亏',
-    width: '6.8%',
+    width: '6.4%',
     numeric: true,
     tip: '整轮净盈亏 = 方向 × (出场价 − 持仓均价) × 总数量 − 手续费（开仓 + 加仓 + 平仓）− 资金费',
   },
   {
     label: '资金费',
-    width: '5.4%',
+    width: '5.2%',
     numeric: true,
     tip: '按 8 小时结算点对当前持仓逐期计费：每期 = 持仓 BTC 数量 × 结算时价格 × 当期费率；多头付正费率、空头收正费率，正数 = 净支付，负数 = 净收取',
   },
   {
     label: '盈亏净值',
-    width: '6.2%',
+    width: '5.8%',
     numeric: true,
     tip: '整轮平仓后的账户盈亏净值 = 固定本金 100,000 + 截至本轮的累计已实现盈亏',
   },
   {
+    label: '市场',
+    width: '6.2%',
+    tip: '按开首单那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）：≥2 票为趋势市，否则震荡市；仅作复盘标注，不参与马丁格尔开仓过滤',
+  },
+  {
     label: '平仓原因',
-    width: '8.2%',
+    width: '7.5%',
     tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M4R：EMA20/60 金叉死叉）/ 趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘平旧轮并同价反手，同向不动、空仓不追）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）',
   },
   {
-    label: '持仓时长',
-    width: '5.8%',
-    tip: '平仓时间 − 首单开仓时间；未平仓位按首单到最新已收盘 K 线计算',
-  },
-  {
     label: '开仓依据',
-    width: '8%',
+    width: '10%',
     tip: '首单依据、逐层加仓记录、持仓均价、强平价、反手触发与浮亏记录；悬停查看完整内容',
   },
 ];
@@ -319,12 +320,17 @@ export function MartingaleTradeTable({
   lastBarTs,
   reversalKind = null,
   breakoutMode = null,
+  onTradeClick,
+  selectedTradeId = null,
 }: {
   trades: MartingaleTrade[];
   floating?: MartingaleFloating | null;
   lastBarTs?: number | null;
   reversalKind?: ReversalKind | null;
   breakoutMode?: string | null;
+  /** 点击成交行：回传行标识与开仓时间戳，用于在 K 线图上定位 */
+  onTradeClick?: (id: string, ts: number) => void;
+  selectedTradeId?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLTableSectionElement>(null);
@@ -401,15 +407,26 @@ export function MartingaleTradeTable({
             const trade = trades[virtualRow.index];
             const liquidated = trade.reason === 'liquidation';
             const reasonInfo = exitReasonInfo(trade, reversalKind, breakoutMode);
+            const clickable = Boolean(onTradeClick);
+            const selected = selectedTradeId === trade.id;
             return (
               <tr
                 key={virtualRow.key}
-                className={`trade-row ${trade.reason === 'reverse' ? 'reverse-row' : ''}`}
+                className={`trade-row ${trade.reason === 'reverse' ? 'reverse-row' : ''} ${clickable ? 'clickable-row' : ''} ${selected ? 'selected-row' : ''}`}
                 data-index={virtualRow.index}
                 data-reason={trade.reason}
+                tabIndex={clickable ? 0 : undefined}
+                title={clickable ? '点击定位到对应 K 线' : undefined}
+                onClick={() => onTradeClick?.(trade.id, trade.entryTs)}
+                onKeyDown={(event) => {
+                  if (clickable && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault();
+                    onTradeClick?.(trade.id, trade.entryTs);
+                  }
+                }}
               >
                 <td className="mono-cell">{formatDateTime(trade.entryTs)}</td>
-                <td className="mono-cell">{formatDateTime(trade.exitTs)}</td>
+                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td>
                   <span className={`side-badge ${trade.side}`}>
                     {SIDE_LABEL[trade.side]}
@@ -492,6 +509,27 @@ export function MartingaleTradeTable({
                   </Tooltip>
                 </td>
                 <td className="num-cell">{fixed(trade.balanceAfter, 2)}</td>
+                <td
+                  className={
+                    trade.regime === 'trend' ? 'regime-trend' : 'regime-range'
+                  }
+                >
+                  <Tooltip {...marketTip(trade.market)} focusable>
+                    <span>
+                      {trade.regime === 'trend'
+                        ? REGIME_LABEL.trend
+                        : trade.regime === 'range'
+                          ? REGIME_LABEL.range
+                          : '—'}
+                      {trade.market ? (
+                        <span className="regime-votes">
+                          {' '}
+                          {trade.market.votes}/3
+                        </span>
+                      ) : null}
+                    </span>
+                  </Tooltip>
+                </td>
                 <td>
                   <Tooltip
                     title="平仓原因"
@@ -504,7 +542,6 @@ export function MartingaleTradeTable({
                     </span>
                   </Tooltip>
                 </td>
-                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td className="trade-basis">
                   <Tooltip {...notesTip(trade.entryNotes)} focusable>
                     <div className="trade-basis-text">
@@ -521,17 +558,31 @@ export function MartingaleTradeTable({
             </tr>
           ) : null}
           {floating ? (
-            <tr className="trade-row floating-row" data-floating="true">
+            <tr
+              className={`trade-row floating-row ${onTradeClick ? 'clickable-row' : ''} ${
+                selectedTradeId === `floating-${floating.entryTs}` ? 'selected-row' : ''
+              }`}
+              data-floating="true"
+              tabIndex={onTradeClick ? 0 : undefined}
+              title={onTradeClick ? '点击定位到对应 K 线' : undefined}
+              onClick={() =>
+                onTradeClick?.(`floating-${floating.entryTs}`, floating.entryTs)
+              }
+              onKeyDown={(event) => {
+                if (
+                  onTradeClick &&
+                  (event.key === 'Enter' || event.key === ' ')
+                ) {
+                  event.preventDefault();
+                  onTradeClick(`floating-${floating.entryTs}`, floating.entryTs);
+                }
+              }}
+            >
               <td className="mono-cell">{formatDateTime(floating.entryTs)}</td>
               <td>
-                <Tooltip
-                  title="浮动持仓"
-                  meta="未平仓"
-                  content="当前未平仓位，按最新已收盘 K 线收盘价估值"
-                  focusable
-                >
-                  持仓中
-                </Tooltip>
+                {lastBarTs != null
+                  ? formatDuration(floating.entryTs, lastBarTs)
+                  : '—'}
               </td>
               <td>
                 <span className={`side-badge ${floating.side}`}>
@@ -665,12 +716,8 @@ export function MartingaleTradeTable({
                 </Tooltip>
               </td>
               <td className="num-cell">—</td>
+              <td>—</td>
               <td>未平仓</td>
-              <td>
-                {lastBarTs != null
-                  ? formatDuration(floating.entryTs, lastBarTs)
-                  : '—'}
-              </td>
               <td className="trade-basis">
                 <Tooltip {...notesTip(floating.entryNotes)} focusable>
                   <div className="trade-basis-text">

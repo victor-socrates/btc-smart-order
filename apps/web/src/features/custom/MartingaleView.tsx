@@ -22,6 +22,7 @@ import {
   type ChartSignalMarker,
 } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
@@ -31,9 +32,11 @@ import { VIEW_GROUPS, VIEW_TABS, type TechItem } from '@/features/market/lib/vie
 import { TECH_DOCS, techUsage } from '@/features/signals/techInfo';
 import {
   ANNUALIZED_RETURN_TIP,
+  PAYOFF_RATIO_TIP,
   SIDE_LABEL,
   StatsCards,
   StatusPanel,
+  StopLossTradeList,
   TradeSectionTitle,
   computeAnnualizedReturnPct,
   computeYearlyPnl,
@@ -53,9 +56,15 @@ import type {
   MartingaleTrendRule,
 } from '@/types/custom';
 import type { MartingaleTakeProfitTier } from '@/api/custom';
+import type { ReactNode } from 'react';
 import { usePreferences } from '@/stores/preferences';
 import { useMartingale } from './hooks/useMartingale';
 import { MartingaleTradeTable } from './MartingaleTradeTable';
+import { MartingaleScoreBadge } from './MartingaleScoreBadge';
+import {
+  MARTINGALE_SCORE_TIP,
+  scoreMartingaleScheme,
+} from './martingaleScore';
 import {
   StrategyDescriptionDialog,
   type StrategyDescriptionSection,
@@ -86,7 +95,7 @@ const SCHEME_TABLE_LINES: Record<MartingaleSchemeId, [string, string?]> = {
   M2: ['M2 · 软马丁等距 ', '1.5x'],
   M3L: ['M3L · ATR 动态间距', '马丁 2x（固定做多）'],
   M3: ['M3 · ATR 动态间距', '马丁 2x（多空双向）'],
-  M4: ['M4 · 趋势过滤马丁 ', '2x'],
+  M4: ['M4 · EMA ', '无止损马丁 2x'],
   M4R: ['M4R · EMA ', '交叉反手马丁'],
   M5: ['M5 · 反马丁', '盈利金字塔'],
   M6: ['M6 · M4 ', '突破止损 C2'],
@@ -174,7 +183,9 @@ function buildM1DiffSection(
   }
   if (p.rolloverOnTakeProfit) {
     items.push(
-      '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮，多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单。**',
+      p.recheckTrendOnRollover
+        ? '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮；每次续单按当时 EMA20/60 重新判定新一轮方向，同向沿用滚动续单（多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单），反向则整轮全平后同价按新方向开首单。**'
+        : '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮，多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单。**',
     );
   }
   if (scheme.id === 'M4R') {
@@ -319,19 +330,29 @@ function RiskCard({
   value,
   hint,
   tip,
+  tipMeta = '口径',
+  tipWidth,
   tone,
 }: {
   label: string;
   value: string;
   hint: string;
-  tip: string;
+  tip: ReactNode;
+  tipMeta?: ReactNode;
+  tipWidth?: number;
   tone?: 'up' | 'down';
 }) {
   return (
     <div className="stat-card">
       <span className="stat-card-label">
         {label}
-        <Tooltip title={label} meta="口径" content={tip} focusable>
+        <Tooltip
+          title={label}
+          meta={tipMeta}
+          content={tip}
+          width={tipWidth}
+          focusable
+        >
           <Info
             className="ui-icon stat-card-tip"
             size={12}
@@ -415,7 +436,7 @@ export function MartingaleView({
   const researchSummary = useMemo(
     () =>
       data?.research.summary ??
-      `合约马丁格尔 10 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 趋势过滤马丁 2x、M4R EMA 交叉反手马丁、M5 反马丁盈利金字塔、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
+      `合约马丁格尔 10 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 EMA 无止损马丁 2x、M4R EMA 交叉反手马丁、M5 反马丁盈利金字塔、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
     [data?.research.summary, data?.params.leverage, marginLabel],
   );
   const strategySections = useMemo<StrategyDescriptionSection[]>(
@@ -500,6 +521,9 @@ export function MartingaleView({
   const activeId = active?.id ?? schemeId;
   const activeResult = active?.result ?? null;
   const risk = activeResult?.risk ?? null;
+  const stopTrades = activeResult
+    ? activeResult.trades.filter((trade) => trade.reason === 'stop')
+    : [];
 
   const history = useChartHistory({
     candles,
@@ -508,6 +532,10 @@ export function MartingaleView({
     resetKey: `custom-${schemeId}`,
     targetTs: data?.from ?? null,
   });
+  const tradeFocus = useTradeFocus(
+    history.ensureTimestamp,
+    `custom-${schemeId}-${marginMode}-${layers}-${takeProfitTier}-${atrMultiple}-${m8Rule}`,
+  );
 
   const markers: ChartMarker[] | undefined = useMemo(() => {
     if (!activeResult) return undefined;
@@ -924,11 +952,12 @@ export function MartingaleView({
             </h3>
             <StickyTable
               className="martingale-compare-table"
-              colWidths={[140, 144, 86, 101, 145, 70, 89, 89, 84, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
+              colWidths={[140, 144, 86, 120, 101, 145, 70, 89, 89, 84, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
               head={
                 <>
                   <tr className="martingale-group-row">
                     <th colSpan={3}>方案</th>
+                    <th colSpan={1}>综合评估</th>
                     <th colSpan={3}>成交与成本</th>
                     <th colSpan={10}>收益与回撤</th>
                     <th colSpan={8}>风险与仓位</th>
@@ -938,6 +967,23 @@ export function MartingaleView({
                     <th>方案</th>
                     <th>类型</th>
                     <th>倍数 / 层数</th>
+                    <th>
+                      <span className="th-tip-label">
+                        综合评分
+                        <Tooltip
+                          title="综合评分"
+                          content={MARTINGALE_SCORE_TIP}
+                          width={480}
+                          focusable
+                        >
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="综合评分说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
                     <th>总开仓次数</th>
                     <th>手续费</th>
                     <th>累计资金费</th>
@@ -979,7 +1025,18 @@ export function MartingaleView({
                       </span>
                     </th>
                     <th>胜率</th>
-                    <th>盈亏比</th>
+                    <th>
+                      <span className="th-tip-label">
+                        盈亏比
+                        <Tooltip title="盈亏比" content={PAYOFF_RATIO_TIP} focusable>
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label="盈亏比说明"
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
                     <th>期望收益</th>
                     <th>最大回撤</th>
                     <th>单轮最大亏损</th>
@@ -1006,6 +1063,14 @@ export function MartingaleView({
                     const yearlyPnl = computeYearlyPnl(r, data.from, data.to);
                     const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
                     const orderStat = summarizeOrdersAndFees(r, data.params.feeRate);
+                    const score = scoreMartingaleScheme({
+                      annualizedPct,
+                      yearlyPnl,
+                      result: r,
+                      fees: orderStat.fees,
+                      principal: data.params.principal,
+                      marginBudget: data.params.marginBudget,
+                    });
                     const reverseTrades = k.reversals
                       ? r.trades.filter((trade) => trade.reason === 'reverse')
                       : [];
@@ -1070,6 +1135,9 @@ export function MartingaleView({
                           <span className="martingale-cell-main">
                             {scheme.params.maxLayers} 层
                           </span>
+                        </td>
+                        <td className="martingale-score-cell">
+                          <MartingaleScoreBadge score={score} />
                         </td>
                         <td
                           title={`首单 + 加仓单合计 ${orderStat.orders} 笔（含未平仓），对应 ${orderStat.rounds} 轮`}
@@ -1330,6 +1398,7 @@ export function MartingaleView({
                       {
                         text: '「反手离场」拆开显示趋势反转反手（M4R：EMA20/60 金叉死叉，收盘平旧仓并反向开新仓）、趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」= 回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。',
                       },
+                      { text: MARTINGALE_SCORE_TIP },
                     ],
                   },
                   {
@@ -1435,7 +1504,24 @@ export function MartingaleView({
                     stats.count ? (risk.stopLosses / stats.count) * 100 : 0,
                     1,
                   )}%`}
-                  tip="价格触及均价反向固定比例的硬止损次数；反马丁方案用它替代无限抗单。"
+                  tip={
+                    <>
+                      <p className="stop-loss-tip-note">
+                        持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的轮次（反马丁方案用它替代无限抗单）；点击任一时间可在 K 线图上居中定位。
+                      </p>
+                      <StopLossTradeList
+                        trades={stopTrades}
+                        onLocateTrade={tradeFocus.focusTrade}
+                        selectedTradeId={tradeFocus.selectedTradeId}
+                      />
+                    </>
+                  }
+                  tipMeta={
+                    stopTrades.length
+                      ? `${stopTrades.length} 次 · 点击时间定位 K 线`
+                      : '口径'
+                  }
+                  tipWidth={430}
                   tone={risk.stopLosses > 0 ? 'down' : undefined}
                 />
               ) : (
@@ -1636,9 +1722,11 @@ export function MartingaleView({
                 : undefined
             }
             stopLossPct={active?.params.stopLossPct ?? null}
+            onLocateTrade={tradeFocus.focusTrade}
+            selectedTradeId={tradeFocus.selectedTradeId}
           />
 
-          <section className="strategy-chart-wrap">
+          <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
             <div className="strategy-chart">
               <ChartPanel
                 candles={history.candles}
@@ -1654,6 +1742,7 @@ export function MartingaleView({
                 onLoadOlder={history.loadOlder}
                 loadingOlder={history.loadingOlder}
                 hasOlder={history.hasOlder}
+                focusRequest={tradeFocus.focusRequest}
               />
             </div>
             <IndicatorBar config={config} onChange={onConfigChange} />
@@ -1761,6 +1850,8 @@ export function MartingaleView({
                 trades={trades}
                 floating={floating}
                 lastBarTs={activeResult.status?.barTs ?? data.barTs ?? null}
+                onTradeClick={tradeFocus.focusTrade}
+                selectedTradeId={tradeFocus.selectedTradeId}
                 reversalKind={
                   active.params.trendRegimeReversal
                     ? 'trendRegime'

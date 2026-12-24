@@ -32,6 +32,7 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
     label: '八、合约马丁格尔',
     keys: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
   },
+  { id: 'emaTrend', label: '九、双均线趋势反手', keys: ['T1', 'T2', 'T3'] },
 ];
 
 const KLINE_DATA = '15m 已收盘 K 线（OHLCV），只用已收盘数据、盘中不触发';
@@ -142,15 +143,54 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
   K1: {
     key: 'K1',
     label: 'KDJ 双周期拐点共振',
-    regime: 'range',
+    regime: 'both',
     description:
-      '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；只在震荡市开仓与反手，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）回测。仅保留反手模式（默认无止损止盈超时，反向共振即反手），支持 3x / 5x / 8x / 10x 杠杆（默认 5x）并可选逐仓 / 全仓保证金模式（默认逐仓，选择本地记忆）：每笔保证金固定 10,000 USDT，开仓名义 = 10,000 × 杠杆；逐仓按开仓价与维持保证金率 0.5% 计算固定强平价，全仓以账户 100,000 USDT 权益共同担保并按净值与已计资金费逐根重算强平价。另提供 7 套可切换风控方案（现状 / ATR 2×、2.5× 固定止损 / 固定 5% 止损 / 1h EMA200 趋势过滤 / 趋势过滤+ATR 2.5× 止损 / 严格震荡 0 票），并展示剔除前 5 大盈利后的净盈亏与前 5 大盈利占比。',
+      '15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认，再叠加 J 同向拐头；不设市况过滤，震荡市与趋势市都照常开仓与反手，按 A / B / C 三档单向共振口径（15m 收盘比 1h 晚 0 / 0~1 / 0~2 根）回测。仅保留反手模式（默认无止损止盈超时，反向共振即反手），支持 1x / 3x / 5x / 8x / 10x 杠杆（默认 5x）并可选逐仓 / 全仓保证金模式（默认逐仓，选择本地记忆）：每笔保证金固定 10,000 USDT，开仓名义 = 10,000 × 杠杆；逐仓按开仓价与维持保证金率 0.5% 计算固定强平价，全仓以账户 100,000 USDT 权益共同担保并按净值与已计资金费逐根重算强平价。另提供 6 套可切换风控方案（现状 / ATR 2×、2.5× 固定止损 / 固定 5% 止损 / 1h EMA200 趋势过滤 / 趋势过滤+ATR 2.5× 止损），并展示剔除前 5 大盈利后的净盈亏与前 5 大盈利占比。',
     data: [
       '15m 已收盘 K 线（交易） + 1h 已收盘 K 线（确认）',
       'KDJ(9,3,3)：两端只用收盘时间不晚于开仓时刻的 K 线',
-      '杠杆 3x / 5x / 8x / 10x（默认 5x，选择保存在浏览器本地）',
+      '杠杆 1x / 3x / 5x / 8x / 10x（默认 5x，选择保存在浏览器本地）',
       '保证金模式 逐仓 / 全仓（默认逐仓，选择保存在浏览器本地）',
-      '风控方案 7 套（默认现状，选择保存在浏览器本地）',
+      '风控方案 6 套（默认现状，选择保存在浏览器本地）',
+    ],
+  },
+  T1: {
+    key: 'T1',
+    label: 'EMA 双均线趋势反手',
+    regime: 'both',
+    description:
+      '每根已收盘 15m 用收盘价比较 EMA20 与 EMA60：EMA20 ≥ EMA60 目标方向做多，EMA20 < EMA60 目标方向做空，始终在场。方向翻转时当根 15m 收盘价平旧仓并立刻反向开新仓（反手模式），不设止损、止盈与超时；不设市况过滤。支持 1x / 3x / 5x / 8x / 10x 杠杆（默认 5x）与逐仓 / 全仓保证金模式（默认逐仓，选择本地记忆）：每笔保证金固定 10,000 USDT，开仓名义 = 10,000 × 杠杆；逐仓按开仓价与维持保证金率 0.5% 计算固定强平价，全仓以账户 100,000 USDT 权益共同担保并按净值与已计资金费逐根重算强平价。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（按收盘价成交与逐根回放）',
+      'EMA20 / EMA60：每根已收盘 15m 计算，只用当时及之前已收盘数据',
+      '杠杆 1x / 3x / 5x / 8x / 10x（默认 5x，选择保存在浏览器本地）',
+      '保证金模式 逐仓 / 全仓（默认逐仓，选择保存在浏览器本地）',
+    ],
+  },
+  T2: {
+    key: 'T2',
+    label: 'MA 双均线趋势反手',
+    regime: 'both',
+    description:
+      'T1（EMA 双均线趋势反手）的子策略变种：唯一区别是把方向均线从 EMA20/60 换成 MA20/60（简单移动平均）。每根已收盘 15m 用收盘价比较 MA20 与 MA60：MA20 ≥ MA60 目标方向做多，MA20 < MA60 目标方向做空，始终在场；方向翻转时当根 15m 收盘价平旧仓并立刻反向开新仓（反手模式），不设止损、止盈与超时；不设市况过滤。支持 1x / 3x / 5x / 8x / 10x 杠杆（默认 5x）与逐仓 / 全仓保证金模式（默认逐仓，与 T1 共用本地记忆）：每笔保证金固定 10,000 USDT，开仓名义 = 10,000 × 杠杆；逐仓按开仓价与维持保证金率 0.5% 计算固定强平价，全仓以账户 100,000 USDT 权益共同担保并按净值与已计资金费逐根重算强平价。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（按收盘价成交与逐根回放）',
+      'MA20 / MA60：每根已收盘 15m 计算，只用当时及之前已收盘数据',
+      '杠杆 1x / 3x / 5x / 8x / 10x（默认 5x，与 T1 共用浏览器本地记忆）',
+      '保证金模式 逐仓 / 全仓（默认逐仓，与 T1 共用浏览器本地记忆）',
+    ],
+  },
+  T3: {
+    key: 'T3',
+    label: '均线滞回带 / 长周期对照',
+    regime: 'both',
+    description:
+      'T1/T2 的改进对照：用滞回带或拉长均线周期来降低换手与手续费。固定 6 组候选在同一段历史横向比较：EMA20/60 无滞回（基线）、EMA20/60 滞回 0.25%、0.5%、0.8%、EMA30/120 滞回 0.75%、EMA50/200 长周期无滞回。滞回带规则：快线 > 慢线 × (1 + 带宽) 才做多、快线 < 慢线 × (1 − 带宽) 才做空，带内维持上一根方向；仍始终在场、方向翻转即反手、无止损止盈超时、不设市况过滤。对照页同时展示笔数、扣费前毛利、手续费、资金费、净盈亏与最大回撤，并明确标注参数敏感性 / 样本内过拟合风险。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（按收盘价成交与逐根回放）',
+      'EMA20/60、EMA30/120、EMA50/200 与 0% / 0.25% / 0.5% / 0.8% 滞回带，全部只用当时及之前已收盘数据',
+      '扣费前毛利 = 已平仓方向盈亏（未扣手续费与资金费）；手续费 = 笔数 × 双边手续费',
+      '杠杆 1x / 3x / 5x / 8x / 10x；逐仓 / 全仓（与 T1 / T2 共用浏览器本地记忆）',
     ],
   },
   K2: {
@@ -213,7 +253,7 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
   },
   M4: {
     key: 'M4',
-    label: 'M4 · 趋势过滤 2x 马丁',
+    label: 'M4 · EMA 无止损马丁 2x',
     regime: 'both',
     description:
       '在经典 2x 等距马丁上加 EMA20/60 趋势过滤：EMA20 ≥ EMA60 只做多、否则只做空；多头相对均价每跌 1%、空头每涨 1% 按 2x 加仓，最多 5 层，止盈 ±0.8%，无硬止损。',
@@ -476,7 +516,7 @@ export function buildKdjSteps(input: {
             ? '当前方案设固定 ATR / 百分比止损（触及止损价或跳空开盘价成交，止损后当根不再开新仓），没有止盈、没有超时'
             : '当前方案无止损、无止盈、无超时'
         }（${marginLabel}强平除外）`,
-        '可选风控方案：ATR 2× / 2.5× 固定止损、固定 5% 止损、1h EMA200 趋势过滤、趋势过滤 + ATR 2.5× 止损、严格震荡 0 票；方案对比表同时展示剔除前 5 大盈利后净盈亏与前 5 大盈利占比',
+        '可选风控方案：ATR 2× / 2.5× 固定止损、固定 5% 止损、1h EMA200 趋势过滤、趋势过滤 + ATR 2.5× 止损；方案对比表同时展示剔除前 5 大盈利后净盈亏与前 5 大盈利占比',
         '15m 已收盘 K 线逐根回放，按收盘价成交；末尾未平仓位单列浮动',
       ]
     : EXECUTION_ITEMS;
@@ -489,8 +529,7 @@ export function buildKdjSteps(input: {
     {
       stage: '过滤',
       items: [
-        '市况闸门：只在震荡市开仓 / 反手，趋势市该次共振作废（反手模式只拦开仓 / 反手，不强制平仓，保持始终在场）',
-        '市场状态：ADX(14) ≥ 25、布林带宽近 96 根分位 ≥ 60%、偏离度分位 ≥ 60%，≥2 票为趋势市，否则震荡市',
+        '不设市况过滤：震荡市与趋势市都照常开仓 / 反手，成交明细「市场」列仅按通用口径标注供复盘',
       ],
     },
     {
@@ -514,7 +553,105 @@ export function buildKdjSteps(input: {
                     4,
                   )}，空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(4)}`
             }`
-          : '杠杆可选 3x / 5x / 8x / 10x（默认 5x）；保证金模式可选逐仓 / 全仓（默认逐仓，选择本地记忆）',
+          : '杠杆可选 1x / 3x / 5x / 8x / 10x（默认 5x）；保证金模式可选逐仓 / 全仓（默认逐仓，选择本地记忆）',
+      ],
+    },
+    {
+      stage: '平仓',
+      items: close.length ? close : [placeholder],
+    },
+    {
+      stage: '执行',
+      items: execution,
+    },
+  ];
+}
+
+/** 双均线趋势反手：EMA20/60 或 MA20/60 始终在场 + 方向翻转即反手，另计逐仓 / 全仓强平 */
+export function buildEmaTrendSteps(input: {
+  exitsReverse: string[];
+  risk?: KdjRiskSummary;
+  method: 'ema' | 'ma';
+  loading?: boolean;
+}): FlowStep[] {
+  const { exitsReverse, risk, method, loading } = input;
+  const label = method === 'ma' ? 'MA' : 'EMA';
+  const base = STRATEGY_BASES[method === 'ma' ? 'T2' : 'T1'];
+  const close = exitsReverse.filter(
+    (rule) => !NOISE_EXIT.test(rule) && !DATA_RULE.test(rule),
+  );
+  const placeholder = loading ? '正在加载规则…' : '暂无规则说明';
+  const leverage = risk?.leverage;
+  const isCross = risk?.marginMode === 'cross';
+  const marginLabel = isCross ? '全仓' : '逐仓';
+  const money = (value: number) =>
+    Number.isInteger(value) ? value.toLocaleString('en-US') : value.toFixed(2);
+  const execution = risk
+    ? [
+        `固定本金 100,000 USDT，每笔保证金口径固定 ${money(
+          risk.marginPerTrade,
+        )} USDT；当前 ${marginLabel} ${risk.leverage}x 下开仓名义 ${money(
+          risk.notionalPerTrade,
+        )} USDT（= 保证金 × 杠杆），不按盈亏复利；${
+          isCross ? '账户 100,000 USDT 共同担保' : '单笔亏损以该笔保证金为限'
+        }`,
+        `开仓、平仓各按开仓名义 × 0.05% 收取（当前开 / 平各 ${money(
+          risk.feePerSide,
+        )} USDT，往返 ${money(risk.roundTripFee)} USDT）；反手按平 + 开两笔计费`,
+        isCross
+          ? `全仓强平：维持保证金率 ${(risk.maintenanceMarginRate * 100).toFixed(
+              1,
+            )}%，多头强平价 = (数量 × 开仓价 − 当前净值 + 已计资金费) ÷ [数量 × (1 − 维持保证金率)]，空头强平价 = (当前净值 + 数量 × 开仓价 − 已计资金费) ÷ [数量 × (1 + 维持保证金率)]；每根 15m 按净值与已计资金费逐根重算，最低 / 最高价触及即按强平价强平（开盘跳空越过按开盘价），强平后当根收盘按目标方向重新开仓`
+          : `逐仓强平：维持保证金率 ${(risk.maintenanceMarginRate * 100).toFixed(
+              1,
+            )}%，多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+              4,
+            )}（约 ${risk.longLiquidationMovePct.toFixed(
+              2,
+            )}%）；空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(
+              4,
+            )}（约 +${risk.shortLiquidationMovePct.toFixed(
+              2,
+            )}%）；15m 最低 / 最高价触及即按强平价强平，杠杆越高越容易触发，强平后当根收盘按目标方向重新开仓`,
+        `单笔盈亏 = 方向 × (平仓价 − 开仓价) ÷ 开仓价 × 当前开仓名义 − 手续费 − 资金费；盈亏净值 = 100,000 + 累计已实现盈亏`,
+        `唯一离场口径为反手模式：没有止损、没有止盈、没有超时，方向翻转时当根收盘价平旧仓并立刻反手（${marginLabel}强平除外）`,
+        '15m 已收盘 K 线逐根回放，按收盘价成交；末尾未平仓位单列浮动',
+      ]
+    : EXECUTION_ITEMS;
+
+  return [
+    {
+      stage: '数据',
+      items: base.data,
+    },
+    {
+      stage: '过滤',
+      items: [
+        '不设市况过滤：震荡市与趋势市都照常开仓 / 反手，成交明细「市场」列仅按通用口径标注供复盘',
+        `${label}20 / ${label}60 只用当根及之前已收盘 15m 计算，前 60 根仅预热`,
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        `每根已收盘 15m 比较 ${label}20 与 ${label}60：${label}20 ≥ ${label}60 目标方向做多，${label}20 < ${label}60 目标方向做空`,
+        `始终在场：${label} 预热完成的第一根已收盘 15m 按收盘价开仓，此后同向持有、方向翻转时立刻反手，不留空仓`,
+        '同一时刻只持一个方向，不加仓也不减仓',
+        leverage
+          ? `${marginLabel} ${leverage}x：每笔保证金口径 ${money(
+              risk.marginPerTrade,
+            )} USDT，开仓名义 ${money(
+              risk.notionalPerTrade,
+            )} USDT；${
+              isCross
+                ? `账户 100,000 USDT 共同担保，强平价按净值与已计资金费逐根重算（初始净值参考：多头因子 ${risk.longLiquidationFactor.toFixed(
+                    4,
+                  )}、空头因子 ${risk.shortLiquidationFactor.toFixed(4)}）`
+                : `多头强平价 = 开仓价 × ${risk.longLiquidationFactor.toFixed(
+                    4,
+                  )}，空头强平价 = 开仓价 × ${risk.shortLiquidationFactor.toFixed(4)}`
+            }`
+          : '杠杆可选 1x / 3x / 5x / 8x / 10x（默认 5x）；保证金模式可选逐仓 / 全仓（默认逐仓，选择本地记忆）',
       ],
     },
     {
@@ -545,6 +682,8 @@ export function buildMartingaleSteps(input: {
     ];
   }
   const p = scheme.params;
+  const isCrossMargin = p.marginMode === 'cross';
+  const marginLabel = isCrossMargin ? '全仓' : '逐仓';
   const trendRuleLabel =
     p.trendRule === 'accurate'
       ? '最高正确率标准 6（VWAP 偏离 + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反）'
@@ -597,7 +736,7 @@ export function buildMartingaleSteps(input: {
     {
       stage: '开仓',
       items: [
-        `初始订单：杠杆 ${p.leverage}x 逐仓，每轮保证金预算 ${p.marginBudget} USDT，初始订单名义 ${p.baseNotional.toFixed(2)} USDT`,
+        `初始订单：杠杆 ${p.leverage}x ${marginLabel}，每轮保证金预算 ${p.marginBudget} USDT，初始订单名义 ${p.baseNotional.toFixed(2)} USDT`,
         `${spacing}；${p.pyramiding ? '盈利方向' : '不利方向'}每层按 ${p.multiplier}x 名义加仓，共 ${p.maxLayers} 层`,
       ],
     },
@@ -607,7 +746,9 @@ export function buildMartingaleSteps(input: {
         `固定止盈：相对持仓均价 ±${p.takeProfitPct * 100}%`,
         p.stopLossPct !== null
           ? `硬止损：相对持仓均价反向 ${p.stopLossPct * 100}%`
-          : '不设硬止损：价格触及逐仓强平价即爆仓，本轮保证金基本归零',
+          : isCrossMargin
+            ? '不设硬止损：价格触及全仓强平价即爆仓，亏损由整个账户权益承担'
+            : '不设硬止损：价格触及逐仓强平价即爆仓，本轮保证金基本归零',
         ...(p.trendRegimeReversal
           ? [
               `趋势市止损反手：持仓期间按「${trendRuleLabel}」判断方向，与当前持仓同向不操作；方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费`,
@@ -626,7 +767,9 @@ export function buildMartingaleSteps(input: {
             : []),
         ...(p.rolloverOnTakeProfit
           ? [
-              `止盈滚动续单：触发止盈时不等下一根 15m——多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮；仅 1 层持仓时全平并在同一止盈价立即重开首单（方向延续上一轮）`,
+              p.recheckTrendOnRollover
+                ? `止盈滚动续单：触发止盈时不等下一根 15m，按当时 EMA20/60 重新判定新一轮方向——同向则多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮，仅 1 层持仓时全平并在同一止盈价立即重开首单；反向则整轮全平后在同一止盈价按新方向开首单`
+                : `止盈滚动续单：触发止盈时不等下一根 15m——多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮；仅 1 层持仓时全平并在同一止盈价立即重开首单（方向延续上一轮）`,
             ]
           : []),
         p.rolloverOnTakeProfit
@@ -637,7 +780,7 @@ export function buildMartingaleSteps(input: {
     {
       stage: '执行',
       items: [
-        '固定本金 100,000 USDT，逐仓保证金，一轮结束才开下一轮',
+        `固定本金 100,000 USDT，${marginLabel}保证金，一轮结束才开下一轮`,
         `维持保证金率 ${(p.maintenanceMarginRate * 100).toFixed(1)}% 简化推导强平价；taker 手续费 ${(p.feeRate * 100).toFixed(2)}%，按 8 小时结算点逐期计资金费`,
         '风险建模：保证金占用、强平价、最大浮亏、爆仓次数、最小强平缓冲、含浮亏最大回撤；未模拟滑点 / 插针 / 阶梯维持保证金 / 强平手续费 / ADL',
       ],

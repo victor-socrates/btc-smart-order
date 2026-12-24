@@ -69,8 +69,13 @@ interface TradeColumn {
 }
 
 const TRADE_COLUMNS: TradeColumn[] = [
-  { label: '开仓', width: '10%', mono: true },
-  { label: '平仓', width: '7.5%', mono: true },
+  { label: '开仓', width: '11.5%', mono: true },
+  {
+    label: '持仓时长',
+    width: '10.5%',
+    title:
+      '持仓时长 = 平仓时间 − 开仓时间；未平仓位按开仓时间到最新已收盘 K 线计算',
+  },
   { label: '方向', width: '3.5%' },
   { label: '入场价', width: '6.5%', numeric: true },
   { label: '出场价', width: '6.5%', numeric: true },
@@ -115,13 +120,7 @@ const TRADE_COLUMNS: TradeColumn[] = [
     title: '按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）',
   },
   { label: '原因', width: '4.5%' },
-  {
-    label: '持仓时长',
-    width: '8.5%',
-    title:
-      '持仓时长 = 平仓时间 − 开仓时间；未平仓位按开仓时间到最新已收盘 K 线计算',
-  },
-  { label: '开仓依据', width: '11.5%' },
+  { label: '开仓依据', width: '15.5%' },
 ];
 export const REASON_LABEL = {
   tp: '止盈',
@@ -169,7 +168,7 @@ function qtyTip(qty: number, entryPrice: number, notional: number) {
   };
 }
 
-function marketTip(market: RegimeEvidence | null) {
+export function marketTip(market: RegimeEvidence | null) {
   if (!market) {
     return {
       title: '市场',
@@ -482,7 +481,7 @@ export function ExitModeControl({
 export const WIN_RATE_TIP =
   '胜率 ＝ 盈利笔数 ÷ 总平仓笔数。末尾未平仓位不计入总平仓笔数，也不计入胜率。';
 export const PAYOFF_RATIO_TIP =
-  '盈亏比 ＝ 平均每笔盈利 ÷ 平均每笔亏损（总盈利 ÷ 总亏损）。';
+  '盈亏比（盈利因子）＝ 全部盈利轮次的盈利总额 ÷ 全部亏损轮次的亏损总额（亏损取绝对值，含手续费与资金费）。大于 1 表示整体盈利大于整体亏损，小于 1 表示整体亏损大于整体盈利；需与胜率、每笔期望一起看。';
 
 /** 回测数据横跨 2025 / 2026 两年：按自然年分别汇总已实现盈亏 */
 export const PNL_YEARS = [2025, 2026] as const;
@@ -609,6 +608,51 @@ export function yearPnlMethodText(year: number): string {
   return `${year} 年已平仓成交的已实现盈亏合计（含手续费与资金费），按平仓时间归属当年；仅含已实现盈亏，不含末尾未平仓位浮动。固定本金、不复利；2025 / 2026 两年分别汇总，不合并。`;
 }
 
+/** 硬止损明细列表：每个时间点可点击，在 K 线图上居中定位该次止损 */
+export function StopLossTradeList({
+  trades,
+  onLocateTrade,
+  selectedTradeId = null,
+}: {
+  trades: SimTrade[];
+  onLocateTrade?: (id: string, ts: number) => void;
+  selectedTradeId?: string | null;
+}) {
+  if (!trades.length) {
+    return <span>本期未触发硬止损。</span>;
+  }
+  return (
+    <ul className="stop-loss-list">
+      {trades.map((trade) => (
+        <li key={trade.id}>
+          <button
+            type="button"
+            className={`stop-loss-item ${
+              selectedTradeId === trade.id ? 'selected' : ''
+            }`}
+            title="点击在 K 线图上居中定位该次止损"
+            onClick={(event) => {
+              onLocateTrade?.(trade.id, trade.exitTs);
+              event.currentTarget.blur();
+            }}
+          >
+            <span className="stop-loss-time">{formatDateTime(trade.exitTs)}</span>
+            <span className={`side-badge ${trade.side}`}>
+              {trade.side === 'long' ? '多' : '空'}
+            </span>
+            <span className="stop-loss-pnl down">
+              {fixedSigned(trade.pnl, 2)} USDT
+            </span>
+            <span className="stop-loss-prices">
+              {fixed(trade.entryPrice, 1)} → {fixed(trade.exitPrice, 1)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 统计卡：两种口径同一套顺序与字段 */
 export function StatsCards({
   result,
@@ -618,6 +662,8 @@ export function StatsCards({
   countLabel = '成交笔数',
   stopLossCount,
   stopLossPct,
+  onLocateTrade,
+  selectedTradeId = null,
 }: {
   result: SimResult;
   from: number | null;
@@ -628,6 +674,9 @@ export function StatsCards({
   /** 设置了硬止损时传入触发次数与止损比例，用于在统计卡中展示硬止损次数 */
   stopLossCount?: number;
   stopLossPct?: number | null;
+  /** 硬止损明细列表点击时间点：在 K 线图上居中定位 */
+  onLocateTrade?: (id: string, ts: number) => void;
+  selectedTradeId?: string | null;
 }) {
   const startBalance = 100_000;
   const stats = result.stats;
@@ -647,6 +696,23 @@ export function StatsCards({
         stopTrades.length
       : null;
   const stopLossAbs = avgStopPnl === null ? null : Math.abs(avgStopPnl);
+  const stopLossTip = {
+    title: '硬止损明细',
+    width: 430,
+    meta: stopTrades.length
+      ? `${stopTrades.length} 次 · 点击时间定位 K 线`
+      : '本期未触发',
+    content: (
+      <StopLossTradeList
+        trades={stopTrades}
+        onLocateTrade={onLocateTrade}
+        selectedTradeId={selectedTradeId}
+      />
+    ),
+    footer: stopTrades.length
+      ? '持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的轮次；点击任一时间在 K 线图上居中定位；盈亏为整轮净亏损（含手续费与资金费），价格列为持仓均价 → 止损出场价。'
+      : '持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的次数；同一根 K 线若先触发止盈 / 强平，则按原有离场处理，不计入硬止损。',
+  };
 
   const cards: {
     label: string;
@@ -654,7 +720,10 @@ export function StatsCards({
     hint?: string;
     tip?:
       | string
-      | Pick<TooltipProps, 'title' | 'meta' | 'content' | 'sections' | 'footer'>;
+      | Pick<
+          TooltipProps,
+          'title' | 'meta' | 'content' | 'sections' | 'footer' | 'width'
+        >;
     tone?: 'up' | 'down';
   }[] = [
     {
@@ -722,7 +791,7 @@ export function StatsCards({
               stats.count ? (stopLossCount / stats.count) * 100 : 0,
               1,
             )}%`,
-            tip: '持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的次数；同一根 K 线若先触发止盈 / 强平，则按原有离场处理，不计入硬止损。',
+            tip: stopLossTip,
             tone: (stopLossCount > 0 ? 'down' : undefined) as 'down' | undefined,
           },
           {
@@ -869,6 +938,8 @@ export function TradeTable({
   floating,
   lastBarTs,
   fundingApplied = false,
+  onTradeClick,
+  selectedTradeId = null,
 }: {
   trades: SimTrade[];
   floating?: SimFloatingPosition | null;
@@ -876,6 +947,9 @@ export function TradeTable({
   lastBarTs?: number | null;
   /** 当前口径是否逐期计资金费（仅反手模式为 true） */
   fundingApplied?: boolean;
+  /** 点击成交行：回传行标识与开仓时间戳，用于在 K 线图上定位 */
+  onTradeClick?: (id: string, ts: number) => void;
+  selectedTradeId?: string | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLTableSectionElement>(null);
@@ -960,10 +1034,25 @@ export function TradeTable({
           ) : null}
           {virtualRows.map((virtualRow) => {
             const trade = trades[virtualRow.index];
+            const clickable = Boolean(onTradeClick);
+            const selected = selectedTradeId === trade.id;
             return (
-              <tr key={virtualRow.key} className="trade-row" data-index={virtualRow.index}>
+              <tr
+                key={virtualRow.key}
+                className={`trade-row ${clickable ? 'clickable-row' : ''} ${selected ? 'selected-row' : ''}`}
+                data-index={virtualRow.index}
+                tabIndex={clickable ? 0 : undefined}
+                title={clickable ? '点击定位到对应 K 线' : undefined}
+                onClick={() => onTradeClick?.(trade.id, trade.entryTs)}
+                onKeyDown={(event) => {
+                  if (clickable && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault();
+                    onTradeClick?.(trade.id, trade.entryTs);
+                  }
+                }}
+              >
                 <td className="mono-cell">{formatDateTime(trade.entryTs)}</td>
-                <td className="mono-cell">{formatTime(trade.exitTs)}</td>
+                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td>
                   <span className={`side-badge ${trade.side}`}>{SIDE_LABEL[trade.side]}</span>
                 </td>
@@ -1024,7 +1113,6 @@ export function TradeTable({
                   </Tooltip>
                 </td>
                 <td>{REASON_LABEL[trade.reason]}</td>
-                <td>{formatDuration(trade.entryTs, trade.exitTs)}</td>
                 <td className="trade-basis">
                   <Tooltip {...notesTip(trade.entryNotes)} focusable className="block">
                     <div className="trade-basis-text">{trade.entryNotes.join('；')}</div>
@@ -1039,17 +1127,29 @@ export function TradeTable({
             </tr>
           ) : null}
           {floating ? (
-            <tr className="trade-row floating-row" data-floating="true">
+            <tr
+              className={`trade-row floating-row ${onTradeClick ? 'clickable-row' : ''} ${
+                selectedTradeId === `floating-${floating.entryTs}` ? 'selected-row' : ''
+              }`}
+              data-floating="true"
+              tabIndex={onTradeClick ? 0 : undefined}
+              title={onTradeClick ? '点击定位到对应 K 线' : undefined}
+              onClick={() =>
+                onTradeClick?.(`floating-${floating.entryTs}`, floating.entryTs)
+              }
+              onKeyDown={(event) => {
+                if (
+                  onTradeClick &&
+                  (event.key === 'Enter' || event.key === ' ')
+                ) {
+                  event.preventDefault();
+                  onTradeClick(`floating-${floating.entryTs}`, floating.entryTs);
+                }
+              }}
+            >
               <td className="mono-cell">{formatDateTime(floating.entryTs)}</td>
               <td>
-                <Tooltip
-                  title="浮动持仓"
-                  meta="未平仓"
-                  content="当前未平仓位，按最新已收盘 K 线收盘价估值"
-                  focusable
-                >
-                  持仓中
-                </Tooltip>
+                {lastBarTs != null ? formatDuration(floating.entryTs, lastBarTs) : '—'}
               </td>
               <td>
                 <span className={`side-badge ${floating.side}`}>
@@ -1100,9 +1200,6 @@ export function TradeTable({
               <td className="num-cell">—</td>
               <td className="num-cell">—</td>
               <td>未平仓</td>
-              <td>
-                {lastBarTs != null ? formatDuration(floating.entryTs, lastBarTs) : '—'}
-              </td>
               <td className="trade-basis">
                 <Tooltip {...notesTip(floating.entryNotes)} focusable className="block">
                   <div className="trade-basis-text">{floating.entryNotes.join('；')}</div>

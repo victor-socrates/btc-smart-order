@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  Info,
   LayoutGrid,
   LoaderCircle,
   RotateCcw,
@@ -8,6 +7,7 @@ import {
 } from 'lucide-react';
 import { StrategyPanel } from '@/features/signals/StrategyPanel';
 import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
+import { EmaTrendView } from '@/features/custom/EmaTrendView';
 import { FearGreedView } from '@/features/custom/FearGreedView';
 import { MartingaleView } from '@/features/custom/MartingaleView';
 import {
@@ -62,7 +62,7 @@ export function MarketView() {
     useState<SentimentStrategyTab>('S1');
   const [guideOpen, setGuideOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  /** 合约马丁格尔页面较长策略说明，收进顶部「八、合约马丁格尔」右侧图标对话框 */
+  /** 合约马丁格尔页面较长策略说明，收进子策略栏右侧「策略说明」对话框 */
   const [martingaleHelp, setMartingaleHelp] = useState<
     StrategyDescriptionSection[] | null
   >(null);
@@ -208,7 +208,6 @@ export function MarketView() {
       <nav className="view-tabs" role="tablist" aria-label="视图分类">
         {VIEW_GROUPS.map((group) => {
           const active = !summaryOpen && group.id === activeGroup.id;
-          const showHelp = active && group.id === 'martingale' && !!martingaleHelp;
           return (
             <span key={group.id} className="view-group-wrap">
               <button
@@ -230,17 +229,6 @@ export function MarketView() {
               >
                 {group.label}
               </button>
-              {showHelp ? (
-                <button
-                  type="button"
-                  className="view-help-btn"
-                  aria-label="策略说明"
-                  aria-haspopup="dialog"
-                  onClick={() => setMartingaleHelpOpen(true)}
-                >
-                  <Info className="ui-icon" size={13} />
-                </button>
-              ) : null}
             </span>
           );
         })}
@@ -267,7 +255,7 @@ export function MarketView() {
         </button>
       </nav>
 
-      {/* 只有一项的分类（通道/形态/量价/情绪/六/七）直接进那一页，不占第二行 */}
+      {/* 只有一项的分类（通道/形态/量价/情绪/六/七/九）直接进那一页，不占第二行 */}
       {activeGroup.views.length > 1 ? (
         activeGroup.id === 'martingale' ? (
           <>
@@ -403,6 +391,29 @@ export function MarketView() {
               onConfigChange={handleConfigChange}
               theme={theme}
               colorMode={colorMode}
+            />
+          </ErrorBoundary>
+        ) : view === 'T1' || view === 'T2' || view === 'T3' ? (
+          <ErrorBoundary
+            resetKey={view}
+            title={`${
+              view === 'T3'
+                ? '均线滞回带 / 长周期对照'
+                : view === 'T2'
+                  ? 'MA'
+                  : 'EMA'
+            } 视图渲染失败`}
+          >
+            <EmaTrendView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+              method={view === 'T2' ? 'ma' : 'ema'}
+              viewId={view}
             />
           </ErrorBoundary>
         ) : view === 'M1' ||

@@ -8,6 +8,8 @@ export const candlesQuerySchema = z.object({
   limit: z.coerce.number().int().min(50).max(1000).default(1000),
   // 历史分页锚点（毫秒）：只返回早于该时刻的 K 线，用于策略页向左追溯
   before: z.coerce.number().int().positive().optional(),
+  // 定位锚点（毫秒）：返回以该时刻为中心的一段连续 K 线，用于成交明细点击定位
+  around: z.coerce.number().int().positive().optional(),
 });
 
 export type CandlesQuery = z.infer<typeof candlesQuerySchema>;

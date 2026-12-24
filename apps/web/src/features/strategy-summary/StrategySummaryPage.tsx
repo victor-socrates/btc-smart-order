@@ -15,20 +15,28 @@ import {
   yearPnlTipProps,
 } from '@/features/backtest/ui';
 import { useKdjResonance } from '@/features/custom/hooks/useKdjResonance';
+import { useEmaTrend } from '@/features/custom/hooks/useEmaTrend';
+import { useTrendCompare } from '@/features/custom/hooks/useTrendCompare';
 import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
 import { useMartingale } from '@/features/custom/hooks/useMartingale';
+import { MartingaleScoreBadge } from '@/features/custom/MartingaleScoreBadge';
+import {
+  MARTINGALE_SCORE_TIP,
+  scoreMartingaleScheme,
+} from '@/features/custom/martingaleScore';
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import { useSentimentBacktest } from '@/features/sentiment/hooks/useSentiment';
 import { useBacktest } from '@/features/signals/hooks/useBacktest';
 import { useSignals } from '@/features/signals/hooks/useSignals';
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { SimResult } from '@/types/backtest';
-import type { KdjRiskSchemeId } from '@/types/custom';
+import type { KdjRiskSchemeId, MartingaleResult } from '@/types/custom';
 import type { StrategyId } from '@/types/signals';
 import {
   STRATEGY_BASES,
   SUMMARY_GROUPS,
   buildComboSteps,
+  buildEmaTrendSteps,
   buildFearGreedSteps,
   buildKdjSteps,
   buildMartingaleSteps,
@@ -39,8 +47,8 @@ import {
 
 
 
-/** 汇总总览表 14 列固定列宽（px）：表头与表体各自成表，靠同一组列宽保证横向滚动时对齐 */
-const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 76, 62, 62, 360];
+/** 汇总总览表 15 列固定列宽（px）：表头与表体各自成表，靠同一组列宽保证横向滚动时对齐 */
+const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 76, 62, 116, 62, 360];
 
 const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
@@ -56,6 +64,18 @@ const MARTINGALE_IDS = [
   'M7',
   'M8',
 ] as const;
+
+const isMartingaleKey = (key: string) =>
+  (MARTINGALE_IDS as readonly string[]).includes(key);
+
+/** 从回测结果中取出合约马丁格尔结果（含 risk 字段）用于综合评分 */
+const asMartingaleResult = (
+  key: string,
+  result: SimResult | null,
+): MartingaleResult | null =>
+  result && isMartingaleKey(key) && 'risk' in result
+    ? (result as MartingaleResult)
+    : null;
 const KDJ_RISK_LABELS: Record<KdjRiskSchemeId, string> = {
   baseline: '现状（反手无止损）',
   atr20: 'ATR 2× 固定止损',
@@ -63,7 +83,6 @@ const KDJ_RISK_LABELS: Record<KdjRiskSchemeId, string> = {
   pct5: '固定 5% 止损',
   trend: '1h EMA200 趋势过滤',
   trend_atr25: '趋势过滤 + ATR 2.5× 止损',
-  range0: '严格震荡（0 票趋势）',
 };
 
 const REGIME_TEXT: Record<GuideRegime, string> = {
@@ -102,7 +121,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '策略过滤',
-    text: 'A / S1 / S3 / S4 / K1 只在震荡市；B / C / D / E / S2 只在趋势市；F / K2 与合约马丁格尔不限市况；各策略内部阈值同时生效',
+    text: 'A / S1 / S3 / S4 只在震荡市；B / C / D / E / S2 只在趋势市；F / K2 / K1 / T1 / T2 / T3 与合约马丁格尔不限市况；各策略内部阈值同时生效',
   },
   {
     title: '开仓投票',
@@ -114,7 +133,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '结果统计',
-    text: 'A–F / 情绪 / 恐惧指数：固定本金 100,000 USDT、每笔保证金 10,000 USDT、1x 杠杆；KDJ 双周期拐点共振：同一本金、每笔保证金 10,000 USDT、可选 3x / 5x / 8x / 10x（默认 5x），开仓名义 = 保证金 × 杠杆并逐笔检查逐仓强平；合约马丁格尔：同一本金、10x 逐仓、每轮保证金预算 10,000 USDT，逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
+    text: 'A–F / 情绪 / 恐惧指数：固定本金 100,000 USDT、每笔保证金 10,000 USDT、1x 杠杆；KDJ 双周期拐点共振与双均线趋势反手（EMA / MA / 滞回带与长周期对照）：同一本金、每笔保证金 10,000 USDT、可选 1x / 3x / 5x / 8x / 10x（默认 5x），开仓名义 = 保证金 × 杠杆并逐笔检查逐仓 / 全仓强平；合约马丁格尔：同一本金、10x、每轮保证金预算 10,000 USDT（保证金模式逐仓 / 全仓可选），逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
   },
 ];
 
@@ -190,6 +209,16 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
             stat.to ?? null,
           );
           const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+          const martingaleResult = asMartingaleResult(card.key, result);
+          const score = martingaleResult
+            ? scoreMartingaleScheme({
+                annualizedPct,
+                yearlyPnl,
+                result: martingaleResult,
+                principal: 100_000,
+                marginBudget: 10_000,
+              })
+            : null;
           return (
             <div className="summary-stat-row" key={stat.key}>
               {stat.label ? <span className="summary-stat-label">{stat.label}</span> : null}
@@ -306,6 +335,14 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                 <em>最大回撤</em>
                 <b>{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</b>
               </span>
+              {score ? (
+                <span className="summary-metric">
+                  <em>综合评分</em>
+                  <b>
+                    <MartingaleScoreBadge score={score} />
+                  </b>
+                </span>
+              ) : null}
               <span className="summary-metric">
                 <em>当前持仓</em>
                 <b
@@ -400,6 +437,23 @@ function SummaryTableHead() {
         </th>
         <th className="num-head">累计资金费</th>
         <th className="num-head">最大回撤</th>
+        <th className="num-head">
+          <span className="th-tip-label">
+            综合评分
+            <Tooltip
+              title="综合评分"
+              content={MARTINGALE_SCORE_TIP}
+              width={480}
+              focusable
+            >
+              <Info
+                className="ui-icon th-tip-icon"
+                size={11}
+                aria-label="综合评分说明"
+              />
+            </Tooltip>
+          </span>
+        </th>
         <th>当前持仓</th>
         <th>风险 / 备注</th>
       </tr>
@@ -416,12 +470,34 @@ export function StrategySummaryPage() {
   const setMode = usePreferences((state) => state.setExitMode);
   const kdjLeverage = usePreferences((state) => state.kdjLeverage);
   const kdjMarginMode = usePreferences((state) => state.kdjMarginMode);
+  const setKdjMarginMode = usePreferences((state) => state.setKdjMarginMode);
   const kdjRiskScheme = usePreferences((state) => state.kdjRiskScheme);
   const kdjMarginLabel = kdjMarginMode === 'cross' ? '全仓' : '逐仓';
   const kdjRiskLabel = KDJ_RISK_LABELS[kdjRiskScheme];
+  const emaTrendLeverage = usePreferences((state) => state.emaTrendLeverage);
+  const emaTrendMarginMode = usePreferences((state) => state.emaTrendMarginMode);
+  const setEmaTrendMarginMode = usePreferences(
+    (state) => state.setEmaTrendMarginMode,
+  );
+  const emaTrendMarginLabel = emaTrendMarginMode === 'cross' ? '全仓' : '逐仓';
   const martingaleMarginMode = usePreferences(
     (state) => state.martingaleMarginMode,
   );
+  const setMartingaleMarginMode = usePreferences(
+    (state) => state.setMartingaleMarginMode,
+  );
+  /** 汇总页统一保证金模式：三处偏好一致时取该值，不一致时按逐仓展示并在切换时统一同步 */
+  const summaryMarginMode: 'isolated' | 'cross' =
+    kdjMarginMode === emaTrendMarginMode &&
+    emaTrendMarginMode === martingaleMarginMode
+      ? martingaleMarginMode
+      : 'isolated';
+  const summaryMarginLabel = summaryMarginMode === 'cross' ? '全仓' : '逐仓';
+  const setSummaryMarginMode = (next: 'isolated' | 'cross') => {
+    setKdjMarginMode(next);
+    setEmaTrendMarginMode(next);
+    setMartingaleMarginMode(next);
+  };
   const martingaleLayers = usePreferences((state) => state.martingaleLayers);
   const martingaleTakeProfit = usePreferences(
     (state) => state.martingaleTakeProfit,
@@ -435,6 +511,12 @@ export function StrategySummaryPage() {
   const signalsBacktest = useBacktest();
   const sentimentBacktest = useSentimentBacktest();
   const kdjBacktest = useKdjResonance(kdjLeverage, kdjMarginMode, kdjRiskScheme);
+  const emaTrendBacktest = useEmaTrend(emaTrendLeverage, emaTrendMarginMode, 'ema');
+  const maTrendBacktest = useEmaTrend(emaTrendLeverage, emaTrendMarginMode, 'ma');
+  const trendCompareBacktest = useTrendCompare(
+    emaTrendLeverage,
+    emaTrendMarginMode,
+  );
   const fearGreedBacktest = useFearGreedStrategy();
   const martingaleBacktest = useMartingale(
     martingaleMarginMode,
@@ -556,7 +638,7 @@ export function StrategySummaryPage() {
     cardMap.K1 = {
       key: 'K1',
       label: `${STRATEGY_BASES.K1.label} · ${kdjMarginLabel} ${kdjLeverage}x 反手 · ${kdjRiskLabel}`,
-      regime: 'range',
+      regime: 'both',
       description: `${STRATEGY_BASES.K1.description} 保证金模式、杠杆与风控方案会记忆在浏览器本地，汇总页与策略页共用同一份设置；当前为${kdjMarginLabel} ${kdjLeverage}x · ${kdjRiskLabel}（每笔保证金口径 10,000 USDT，开仓名义 ${(
         10_000 * kdjLeverage
       ).toLocaleString('en-US')} USDT）。`,
@@ -580,6 +662,90 @@ export function StrategySummaryPage() {
           }))
         : [{ key: 'K1', label: '三档共振口径', result: null }],
       loading: kdjBacktest.isLoading,
+    };
+
+    const buildTrendCard = (
+      key: 'T1' | 'T2',
+      method: 'ema' | 'ma',
+      backtest: typeof emaTrendBacktest,
+    ): SummaryCard => {
+      const data = backtest.data;
+      const base = STRATEGY_BASES[key];
+      const label = method === 'ma' ? 'MA' : 'EMA';
+      return {
+        key,
+        label: `${base.label} · ${emaTrendMarginLabel} ${emaTrendLeverage}x 反手`,
+        regime: 'both',
+        description: `${base.description} 保证金模式与杠杆会记忆在浏览器本地，汇总页与策略页共用同一份设置；当前为${emaTrendMarginLabel} ${emaTrendLeverage}x（每笔保证金口径 10,000 USDT，开仓名义 ${(
+          10_000 * emaTrendLeverage
+        ).toLocaleString('en-US')} USDT）。`,
+        steps: buildEmaTrendSteps({
+          exitsReverse: data?.exitsReverse ?? [],
+          risk: data?.risk,
+          method,
+          loading: backtest.isLoading,
+        }),
+        stats: [
+          {
+            key,
+            label: `${label}(${data?.params.ma.fast ?? 20},${
+              data?.params.ma.slow ?? 60
+            }) · 始终在场 · 仅反手模式`,
+            result: data?.result ?? null,
+            from: data?.from ?? null,
+            to: data?.to ?? null,
+            note: data
+              ? `${
+                  data.enough
+                    ? ''
+                    : `样本不足 ${data.params.minTrades} 笔，仅作参考；`
+                }${emaTrendMarginLabel} ${emaTrendLeverage}x，反手 ${data.result.reversals} 次，强平 ${
+                  data.liquidationCount
+                } 次（${data.liquidationRatePct}%），剔除前5大盈利后 ${fixedSigned(data.netExTop5, 2)}${data.verdict}`
+              : undefined,
+          },
+        ],
+        loading: backtest.isLoading,
+      };
+    };
+    cardMap.T1 = buildTrendCard('T1', 'ema', emaTrendBacktest);
+    cardMap.T2 = buildTrendCard('T2', 'ma', maTrendBacktest);
+
+    const trendCompare = trendCompareBacktest.data;
+    const baselineVariant = trendCompare?.variants[0] ?? null;
+    cardMap.T3 = {
+      key: 'T3',
+      label: `${STRATEGY_BASES.T3.label} · ${emaTrendMarginLabel} ${emaTrendLeverage}x 反手`,
+      regime: 'both',
+      description: `${STRATEGY_BASES.T3.description} 当前为${emaTrendMarginLabel} ${emaTrendLeverage}x（与 T1 / T2 共用本地记忆）；下列 6 行对应 6 组固定候选，扣费前毛利、手续费与净盈亏可直接横向对比。`,
+      steps: buildEmaTrendSteps({
+        exitsReverse: baselineVariant?.result.exitsReverse ?? [],
+        risk: trendCompare?.risk,
+        method: 'ema',
+        loading: trendCompareBacktest.isLoading,
+      }),
+      stats: trendCompare
+        ? trendCompare.variants.map((variant) => {
+            const res = variant.result;
+            return {
+              key: variant.id,
+              label: variant.label,
+              result: res.result,
+              from: res.from,
+              to: res.to,
+              note: `${emaTrendMarginLabel} ${emaTrendLeverage}x · 扣费前毛利 ${fixedSigned(
+                res.grossPnl,
+                2,
+              )} − 手续费 ${fixed(res.totalFee, 2)} − 资金费 ${fixedSigned(
+                res.result.funding?.totalCost ?? 0,
+                2,
+              )} = 净盈亏 ${fixedSigned(res.result.stats.netPnl, 2)}；强平 ${
+                res.liquidationCount
+              } 次；${trendCompare.overfitNote}`,
+            };
+          })
+        : [{ key: 'T3', label: '6 组滞回带 / 长周期候选', result: null }],
+      loading: trendCompareBacktest.isLoading,
     };
 
     const fearGreed = fearGreedBacktest.data;
@@ -684,6 +850,9 @@ export function StrategySummaryPage() {
     kdjMarginLabel,
     kdjRiskScheme,
     kdjRiskLabel,
+    emaTrendLeverage,
+    emaTrendMarginMode,
+    emaTrendMarginLabel,
     martingaleMarginMode,
     martingaleLayers,
     martingaleTakeProfit,
@@ -697,6 +866,12 @@ export function StrategySummaryPage() {
     sentimentBacktest.isLoading,
     kdjBacktest.data,
     kdjBacktest.isLoading,
+    emaTrendBacktest.data,
+    emaTrendBacktest.isLoading,
+    maTrendBacktest.data,
+    maTrendBacktest.isLoading,
+    trendCompareBacktest.data,
+    trendCompareBacktest.isLoading,
     fearGreedBacktest.data,
     fearGreedBacktest.isLoading,
     martingaleBacktest.data,
@@ -723,6 +898,15 @@ export function StrategySummaryPage() {
     kdjBacktest.error
       ? `KDJ 双周期拐点共振回测加载失败：${(kdjBacktest.error as Error).message}`
       : null,
+    emaTrendBacktest.error
+      ? `EMA 双均线趋势反手回测加载失败：${(emaTrendBacktest.error as Error).message}`
+      : null,
+    maTrendBacktest.error
+      ? `MA 双均线趋势反手回测加载失败：${(maTrendBacktest.error as Error).message}`
+      : null,
+    trendCompareBacktest.error
+      ? `均线滞回带 / 长周期对照回测加载失败：${(trendCompareBacktest.error as Error).message}`
+      : null,
     fearGreedBacktest.error
       ? `恐惧指数极值确认回测加载失败：${(fearGreedBacktest.error as Error).message}`
       : null,
@@ -735,6 +919,9 @@ export function StrategySummaryPage() {
     signalsBacktest.data?.from ??
     sentimentBacktest.data?.from ??
     kdjBacktest.data?.from ??
+    emaTrendBacktest.data?.from ??
+    maTrendBacktest.data?.from ??
+    trendCompareBacktest.data?.from ??
     fearGreedBacktest.data?.from ??
     martingaleBacktest.data?.from ??
     null;
@@ -742,6 +929,9 @@ export function StrategySummaryPage() {
     signalsBacktest.data?.to ??
     sentimentBacktest.data?.to ??
     kdjBacktest.data?.to ??
+    emaTrendBacktest.data?.to ??
+    maTrendBacktest.data?.to ??
+    trendCompareBacktest.data?.to ??
     fearGreedBacktest.data?.to ??
     martingaleBacktest.data?.to ??
     null;
@@ -750,6 +940,9 @@ export function StrategySummaryPage() {
     signalsBacktest.isLoading ||
     sentimentBacktest.isLoading ||
     kdjBacktest.isLoading ||
+    emaTrendBacktest.isLoading ||
+    maTrendBacktest.isLoading ||
+    trendCompareBacktest.isLoading ||
     fearGreedBacktest.isLoading ||
     martingaleBacktest.isLoading;
 
@@ -778,11 +971,34 @@ export function StrategySummaryPage() {
                 reverse: { label: '反手模式', note: '' },
               }}
             />
+            <div className="switch" role="group" aria-label="保证金模式">
+              {(
+                [
+                  { value: 'isolated', label: '逐仓' },
+                  { value: 'cross', label: '全仓' },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={
+                    summaryMarginMode === option.value ? 'active' : ''
+                  }
+                  onClick={() => setSummaryMarginMode(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <span className="strategy-tag muted">
               {mode === 'atr'
                 ? 'ATR 止损止盈：ATR 止损 + ATR 止盈 + 超时'
                 : '反手模式：无止损止盈，反向信号即反手'}
               {anyLoading ? ' · 正在加载回测…' : ''}
+            </span>
+            <span className="strategy-tag muted">
+              保证金模式：{summaryMarginLabel}（对 KDJ 双周期拐点共振 / 双均线趋势反手 /
+              合约马丁格尔生效，并同步到对应策略页设置）
             </span>
           </div>
         </div>
@@ -853,6 +1069,18 @@ export function StrategySummaryPage() {
                         stat.to ?? windowTo,
                       );
                       const annualizedReturnPct = computeAnnualizedReturnPct(yearlyPnl);
+                      const martingaleResult = asMartingaleResult(card.key, result);
+                      const score = martingaleResult
+                        ? scoreMartingaleScheme({
+                            annualizedPct: annualizedReturnPct,
+                            yearlyPnl,
+                            result: martingaleResult,
+                            principal:
+                              martingaleBacktest.data?.params.principal ?? 100_000,
+                            marginBudget:
+                              martingaleBacktest.data?.params.marginBudget ?? 10_000,
+                          })
+                        : null;
                       return (
                         <tr
                           key={`${card.key}-${stat.key}`}
@@ -931,6 +1159,13 @@ export function StrategySummaryPage() {
                               : '—'}
                           </td>
                           <td className="num-cell">{stats ? `${fixed(stats.maxDrawdown, 2)}%` : '--'}</td>
+                          <td className="num-cell">
+                            {score ? (
+                              <MartingaleScoreBadge score={score} />
+                            ) : (
+                              '—'
+                            )}
+                          </td>
                           <td
                             className={
                               result?.status && result.status.position !== 'flat'

@@ -1,5 +1,9 @@
 import { api } from '@/api/appRequest';
 import type {
+  EmaTrendMarginMode,
+  EmaTrendResult,
+  TrendCompareResult,
+  TrendMethod,
   FearGreedStrategyResult,
   KdjMarginMode,
   KdjResonanceResult,
@@ -19,6 +23,31 @@ export async function fetchKdjResonance(
   const { data } = await api.get<KdjResonanceResult>('/custom/kdj-resonance', {
     params: { leverage, margin: marginMode, risk: riskScheme },
     timeout: 300_000,
+  });
+  return data;
+}
+
+/** 首次要翻页取 2025-01-01 起全部 15m 历史，给足超时时间 */
+export async function fetchEmaTrend(
+  leverage: number,
+  marginMode: EmaTrendMarginMode = 'isolated',
+  method: TrendMethod = 'ema',
+): Promise<EmaTrendResult> {
+  const { data } = await api.get<EmaTrendResult>('/custom/ema-trend', {
+    params: { leverage, margin: marginMode, method },
+    timeout: 300_000,
+  });
+  return data;
+}
+
+/** 首次要翻页取 2025-01-01 起全部 15m 历史并跑 6 组滞回带 / 长周期候选，给足超时时间 */
+export async function fetchTrendCompare(
+  leverage: number,
+  marginMode: EmaTrendMarginMode = 'isolated',
+): Promise<TrendCompareResult> {
+  const { data } = await api.get<TrendCompareResult>('/custom/ema-trend/compare', {
+    params: { leverage, margin: marginMode },
+    timeout: 420_000,
   });
   return data;
 }

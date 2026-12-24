@@ -8,6 +8,7 @@
     "build": "tsr generate && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "node --test src/features/custom/martingaleScore.test.ts",
     "routes:generate": "tsr generate",
     "fmt": "biome check --write ./src"
   },

@@ -12,6 +12,9 @@ const PRESETS: Record<
   | StrategyId
   | 'K1'
   | 'K2'
+  | 'T1'
+  | 'T2'
+  | 'T3'
   | 'M1'
   | 'M2'
   | 'M3'
@@ -65,6 +68,18 @@ const PRESETS: Record<
   },
   // K2：恐惧指数极值确认，纯阈值开单，不叠加任何图表指标
   K2: {},
+  // T1：EMA 双均线趋势反手，主图只展示 EMA(20,60)
+  T1: {
+    ema: { enabled: true, periods: [20, 60] },
+  },
+  // T2：MA 双均线趋势反手，主图只展示 MA(20,60)
+  T2: {
+    ma: { enabled: true, periods: [20, 60] },
+  },
+  // T3：滞回带 / 长周期对照，主图展示 EMA 快慢线参考
+  T3: {
+    ema: { enabled: true, periods: [20, 60, 120, 200] },
+  },
   // M1 / M2：经典与软马丁只用 K 线高低收，不叠加图表指标
   M1: {},
   M2: {},
@@ -127,6 +142,9 @@ export function strategyIndicators(
     | StrategyId
     | 'K1'
     | 'K2'
+    | 'T1'
+    | 'T2'
+    | 'T3'
     | 'M1'
     | 'M2'
     | 'M3'

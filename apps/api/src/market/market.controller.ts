@@ -37,13 +37,19 @@ export class MarketController {
   async getCandles(
     @Query(new ZodValidationPipe(candlesQuerySchema)) query: CandlesQuery,
   ) {
-    const { source, candles } = query.before
-      ? await this.marketService.getCandlesBefore(
+    const { source, candles } = query.around
+      ? await this.marketService.getCandlesAround(
           query.timeframe,
           query.limit,
-          query.before,
+          query.around,
         )
-      : await this.marketService.getCandles(query.timeframe, query.limit);
+      : query.before
+        ? await this.marketService.getCandlesBefore(
+            query.timeframe,
+            query.limit,
+            query.before,
+          )
+        : await this.marketService.getCandles(query.timeframe, query.limit);
     return { source, timeframe: query.timeframe, candles };
   }
 

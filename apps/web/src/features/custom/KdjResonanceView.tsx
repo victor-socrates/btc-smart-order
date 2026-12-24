@@ -20,6 +20,7 @@ import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
@@ -68,7 +69,7 @@ const VARIANT_COLOR: Record<string, string> = {
   wide: '#4a9eff',
 };
 
-const LEVERAGE_OPTIONS: KdjLeverage[] = [3, 5, 8, 10];
+const LEVERAGE_OPTIONS: KdjLeverage[] = [1, 3, 5, 8, 10];
 
 const RISK_SCHEME_OPTIONS: { id: KdjRiskSchemeId; label: string }[] = [
   { id: 'baseline', label: '现状（反手无止损）' },
@@ -77,7 +78,6 @@ const RISK_SCHEME_OPTIONS: { id: KdjRiskSchemeId; label: string }[] = [
   { id: 'pct5', label: '固定 5% 止损' },
   { id: 'trend', label: '1h EMA200 趋势过滤' },
   { id: 'trend_atr25', label: '趋势过滤 + ATR 2.5× 止损' },
-  { id: 'range0', label: '严格震荡（0 票趋势）' },
 ];
 
 function fmtMoney(value: number): string {
@@ -149,7 +149,7 @@ function fallbackRules(leverage: KdjLeverage, risk: KdjRiskSummary): string[] {
         )}（约 +${risk.shortLiquidationMovePct.toFixed(
           2,
         )}%）；15m 最低/最高价触及时按强平价强平，强平价随杠杆变化，杠杆越高越容易触发`,
-    '市况闸门：KDJ 属反转指标，只在震荡市开仓与反手；趋势市里该次共振直接作废（反手模式只拦开仓/反手，不强制平仓，仍保持始终在场）',
+    '不设市况过滤：震荡市与趋势市都照常开仓 / 反手，成交明细「市场」列仅按通用口径标注供复盘',
   ];
 }
 
@@ -264,6 +264,10 @@ export function KdjResonanceView({
     resetKey: 'custom-K1',
     targetTs: data?.from ?? null,
   });
+  const tradeFocus = useTradeFocus(
+    history.ensureTimestamp,
+    `custom-K1-${alignment}-${riskScheme}-${marginMode}-${leverage}`,
+  );
 
   const markers: ChartMarker[] | undefined = activeResult
     ? buildChartMarkers(
@@ -375,9 +379,9 @@ export function KdjResonanceView({
               {fmtMoney(risk.marginPerTrade)} USDT · 名义{' '}
               {fmtMoney(risk.notionalPerTrade)} USDT
             </span>
-            <span className="strategy-tag regime-range">
+            <span className="strategy-tag regime-both">
               <Gauge className="ui-icon" size={11} />
-              适用市况：{REGIME_LABEL.range}
+              适用市况：{REGIME_LABEL.both}
             </span>
             {data ? (
               <span className="strategy-tag muted">
@@ -392,7 +396,7 @@ export function KdjResonanceView({
           <>
             <p className="strategy-desc">
               15 分钟 KDJ 拐点定方向，1 小时 KDJ 拐点做同向确认：只有两边同时出现金叉 / 死叉才动手。
-              市况闸门只拦开仓与反手：判定为趋势市时该次共振作废，反手模式保持原仓位不动；当前风控方案为「
+              不设市况过滤，震荡市与趋势市都照常开仓与反手（成交明细「市场」列仅按通用口径标注供复盘）；当前风控方案为「
               {riskSchemeLabel}」。当前 {leverage}x {marginLabel}下每笔保证金
               口径占用 {fmtMoney(risk.marginPerTrade)} USDT、开仓名义 {fmtMoney(risk.notionalPerTrade)} USDT，
               {isCross
@@ -813,7 +817,7 @@ export function KdjResonanceView({
                     <span className="stat-card-label">当前杠杆</span>
                     <span className="stat-card-value">{data.risk.leverage}x</span>
                     <span className="stat-card-hint">
-                      3x / 5x / 8x / 10x · {marginLabel} · 选择已记住
+                      1x / 3x / 5x / 8x / 10x · {marginLabel} · 选择已记住
                     </span>
                   </div>
                   <div className="stat-card">
@@ -942,7 +946,7 @@ export function KdjResonanceView({
 
               <StatsCards result={activeResult} from={data.from} to={data.to} />
 
-              <section className="strategy-chart-wrap">
+              <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
                 <div className="strategy-chart">
                   <ChartPanel
                     candles={history.candles}
@@ -957,6 +961,7 @@ export function KdjResonanceView({
                     onLoadOlder={history.loadOlder}
                     loadingOlder={history.loadingOlder}
                     hasOlder={history.hasOlder}
+                    focusRequest={tradeFocus.focusRequest}
                   />
                 </div>
                 <IndicatorBar config={config} onChange={onConfigChange} />
@@ -996,6 +1001,8 @@ export function KdjResonanceView({
                     floating={activeResult.floating}
                     lastBarTs={activeResult.status?.barTs ?? data.barTs ?? null}
                     fundingApplied={activeResult.funding?.applied ?? false}
+                    onTradeClick={tradeFocus.focusTrade}
+                    selectedTradeId={tradeFocus.selectedTradeId}
                   />
                 ) : (
                   <p className="empty-hint">该变体在全周期没有成交。</p>

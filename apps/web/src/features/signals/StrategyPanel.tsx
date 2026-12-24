@@ -19,6 +19,7 @@ import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import {
@@ -259,6 +260,10 @@ export function StrategyPanel({
     resetKey: `signals-${strategy}`,
     targetTs: backtest.data?.from ?? null,
   });
+  const tradeFocus = useTradeFocus(
+    history.ensureTimestamp,
+    `signals-${strategy}-${mode}`,
+  );
   const markers = active
     ? buildChartMarkers(
         active.trades,
@@ -428,7 +433,7 @@ export function StrategyPanel({
       ) : null}
 
       {/* K 线首屏不依赖回测：行情第一批到达就渲染，回测结果回来后再补标记与净值副图 */}
-      <section className="strategy-chart-wrap">
+      <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
         <div className="strategy-chart">
           <ChartPanel
             candles={history.candles}
@@ -443,6 +448,7 @@ export function StrategyPanel({
             onLoadOlder={history.loadOlder}
             loadingOlder={history.loadingOlder}
             hasOlder={history.hasOlder}
+            focusRequest={tradeFocus.focusRequest}
           />
         </div>
         <IndicatorBar config={config} onChange={onConfigChange} />
@@ -467,6 +473,8 @@ export function StrategyPanel({
                 floating={active.floating}
                 lastBarTs={active.status?.barTs ?? backtest.data?.barTs ?? null}
                 fundingApplied={active.funding?.applied ?? false}
+                onTradeClick={tradeFocus.focusTrade}
+                selectedTradeId={tradeFocus.selectedTradeId}
               />
             ) : (
               <p className="empty-hint">该区间没有成交。</p>

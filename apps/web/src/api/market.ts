@@ -34,6 +34,18 @@ export async function fetchCandlesBefore(
   return data;
 }
 
+/** 定位窗口：取以 around（毫秒）为中心的一段连续 K 线，用于成交明细点击后在图表居中定位 */
+export async function fetchCandlesAround(
+  timeframe: Timeframe,
+  limit: number,
+  around: number,
+): Promise<CandlesResponse> {
+  const { data } = await api.get<CandlesResponse>('/market/candles', {
+    params: { timeframe, limit, around },
+  });
+  return data;
+}
+
 export async function fetchTicker(): Promise<TickerResponse> {
   const { data } = await api.get<TickerResponse>('/market/ticker');
   return data;

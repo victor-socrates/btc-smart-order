@@ -28,7 +28,7 @@ export type TradeReason =
 export const START_BALANCE = 100_000;
 /** 每笔开仓名义固定 1 万 USDT */
 export const NOTIONAL_PER_TRADE = 10_000;
-/** 默认 1 倍杠杆（不额外乘杠杆倍数）；KDJ 双周期拐点共振可单独传入 3x / 5x / 8x / 10x */
+/** 默认 1 倍杠杆（不额外乘杠杆倍数）；KDJ 双周期拐点共振可单独传入 1x / 3x / 5x / 8x / 10x */
 export const LEVERAGE = 1;
 /** 逐仓维持保证金率：用于推导强平价（与马丁格尔同一口径） */
 export const MAINTENANCE_MARGIN_RATE = 0.005;

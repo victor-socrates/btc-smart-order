@@ -82,6 +82,8 @@ export interface MartingaleConfig {
   trendRegimeReversal?: boolean;
   /** 止盈滚动续单（M4 及其变体）：触发止盈后不等下一根 15m，多层只平掉超出首单名义的部分、留底仓无缝开新一轮；单层全平并同价重开 */
   rolloverOnTakeProfit?: boolean;
+  /** 止盈滚动续单时按当时 EMA20/60 重新判定新一轮方向（M4 基础策略）；同向沿用滚动续单，反向则整轮全平后同价按新方向开首单 */
+  recheckTrendOnRollover?: boolean;
   /** 维持保证金率（强平价推导用） */
   maintenanceMarginRate: number;
   /** taker 手续费率（单边） */
@@ -400,6 +402,7 @@ export function runMartingale(input: {
     breakoutReversal = false,
     trendRegimeReversal = false,
     rolloverOnTakeProfit = false,
+    recheckTrendOnRollover = false,
     maintenanceMarginRate,
     feeRate,
     marginMode = 'isolated',
@@ -971,7 +974,9 @@ export function runMartingale(input: {
    * - 多层持仓：只平掉超出下一轮首单名义 baseNotional 的部分（按当前止盈价折算），
    *   保留等值首单的底仓并立即以同一止盈价无缝开新一轮，底仓不另收开仓费；
    * - 单层持仓：全平并在同一止盈价立即重开新一轮首单，平仓与开仓各收一次手续费。
-   * 新一轮方向延续上一轮，后续加仓 / 止盈仍按 M4 规则执行。
+   * M4 基础策略（recheckTrendOnRollover）在每次续单时按当时 EMA20/60 重新判定新一轮方向：
+   * 同向沿用上述滚动续单；反向则整轮全平（收平仓费）并在同一止盈价按新方向开首单（收开仓费）。
+   * 其余变体新一轮方向延续上一轮，后续加仓 / 止盈仍按对应规则执行。
    */
   const rolloverAfterTakeProfit = (
     open: OpenCycle,
@@ -979,9 +984,44 @@ export function runMartingale(input: {
     price: number,
     index: number,
   ) => {
-    const side = open.side;
     const ts = bar.timestamp;
     const avg = open.costBasis / open.qty;
+    const fast = ema20[index];
+    const slow = ema60[index];
+    const emaValid = Number.isFinite(fast) && Number.isFinite(slow);
+    const recheck = recheckTrendOnRollover && emaValid;
+    const nextSide: MartingaleSide = recheck
+      ? fast >= slow
+        ? 'long'
+        : 'short'
+      : open.side;
+    const sideText = (value: MartingaleSide) =>
+      value === 'long' ? '做多' : '做空';
+    const emaText = recheck
+      ? `EMA20 ${fmt(fast, 2)} ${fast >= slow ? '≥' : '<'} EMA60 ${fmt(slow, 2)}`
+      : '';
+
+    if (nextSide !== open.side) {
+      const switchNote = `滚动止盈换向：${timeLabel(ts)} 触发止盈价 ${fmt(
+        price,
+      )}（本轮均价 ${fmt(avg)}，共 ${
+        open.layers
+      } 层），当前 ${emaText} 已由${sideText(open.side)}转为${sideText(
+        nextSide,
+      )}；整轮全平后立即以同一止盈价按新方向开新一轮首单，不等下一根 15m`;
+      closeCycle(open, price, ts, 'tp', index, undefined, {
+        extraNotes: [switchNote],
+      });
+      rolledThisBar = true;
+      openCycle(index, bar, switchNote, nextSide, {
+        price,
+        ts,
+        sideNote: `止盈滚动续单并按当前 EMA20/60 重新判定方向为${sideText(nextSide)}`,
+      });
+      return;
+    }
+
+    const side = nextSide;
     const keepQty = baseNotional / price;
     if (open.layers > 1 && open.qty > keepQty + 1e-8) {
       const closedQty = open.qty - keepQty;
@@ -998,7 +1038,9 @@ export function runMartingale(input: {
       )} BTC 锁定利润，保留 ${fmt(keepQty, 8)} BTC（按止盈价折合 ${fmt(
         baseNotional,
         2,
-      )} USDT）作为新一轮首单底仓，立即同价无缝续单，不等下一根 15m`;
+      )} USDT）作为新一轮首单底仓，立即同价无缝续单，不等下一根 15m${
+        recheck ? `；当前 ${emaText}，方向维持${sideText(side)}` : ''
+      }`;
       closeCycle(open, price, ts, 'tp', index, undefined, {
         closeFeeQty: closedQty,
         extraNotes: [rolloverNote],
@@ -1008,7 +1050,9 @@ export function runMartingale(input: {
         price,
         entryFee: 0,
         ts,
-        sideNote: '止盈滚动续单，延续上一轮方向；底仓由上一轮止盈保留，不另收开仓费',
+        sideNote: recheck
+          ? `止盈滚动续单，按当前 EMA20/60 重新判定方向仍为${sideText(side)}；底仓由上一轮止盈保留，不另收开仓费`
+          : '止盈滚动续单，延续上一轮方向；底仓由上一轮止盈保留，不另收开仓费',
       });
       return;
     }
@@ -1019,12 +1063,18 @@ export function runMartingale(input: {
       bar,
       `止盈无缝续单：${timeLabel(
         ts,
-      )} 触发止盈价 ${fmt(price)}，立即以同一价格和原方向重开新一轮首单，不等下一根 15m（平仓与开仓各收一次手续费）`,
+      )} 触发止盈价 ${fmt(price)}，立即以同一价格和${sideText(
+        side,
+      )}重开新一轮首单，不等下一根 15m（平仓与开仓各收一次手续费）${
+        recheck ? `；按当前 ${emaText} 重新判定方向为${sideText(side)}` : ''
+      }`,
       side,
       {
         price,
         ts,
-        sideNote: '止盈无缝续单，延续上一轮方向',
+        sideNote: recheck
+          ? `止盈无缝续单，按当前 EMA20/60 重新判定方向为${sideText(side)}`
+          : '止盈无缝续单，延续上一轮方向',
       },
     );
   };

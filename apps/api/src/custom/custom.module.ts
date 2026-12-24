@@ -4,12 +4,18 @@ import { PulseModule } from '../pulse/pulse.module';
 import { SentimentModule } from '../sentiment/sentiment.module';
 import { CustomController } from './custom.controller';
 import { KdjResonanceService } from './kdj-resonance.service';
+import { EmaTrendService } from './ema-trend.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
 import { MartingaleService } from './martingale.service';
 
 @Module({
   imports: [MarketModule, SentimentModule, PulseModule],
   controllers: [CustomController],
-  providers: [KdjResonanceService, FearGreedStrategyService, MartingaleService],
+  providers: [
+    KdjResonanceService,
+    EmaTrendService,
+    FearGreedStrategyService,
+    MartingaleService,
+  ],
 })
 export class CustomModule {}

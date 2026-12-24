@@ -24,6 +24,7 @@ import {
   type ChartPriceLine,
 } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
@@ -603,6 +604,10 @@ export function SentimentView({
     resetKey: `sentiment-${strategy}`,
     targetTs: backtest.data?.from ?? null,
   });
+  const tradeFocus = useTradeFocus(
+    history.ensureTimestamp,
+    `sentiment-${strategy}-${mode}-${isCombo ? comboId ?? '' : variantKey}`,
+  );
 
   const priceLines = useMemo<ChartPriceLine[]>(
     () =>
@@ -839,7 +844,7 @@ export function SentimentView({
             to={backtest.data?.to ?? null}
           />
 
-          <section className="strategy-chart-wrap">
+          <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
             <div className="strategy-chart">
               <ChartPanel
                 candles={history.candles}
@@ -855,6 +860,7 @@ export function SentimentView({
                 onLoadOlder={history.loadOlder}
                 loadingOlder={history.loadingOlder}
                 hasOlder={history.hasOlder}
+                focusRequest={tradeFocus.focusRequest}
               />
             </div>
             <p className="chart-hint">
@@ -927,6 +933,8 @@ export function SentimentView({
                 floating={activeMode.floating}
                 lastBarTs={activeMode.status?.barTs ?? backtest.data?.barTs ?? null}
                 fundingApplied={activeMode.funding?.applied ?? false}
+                onTradeClick={tradeFocus.focusTrade}
+                selectedTradeId={tradeFocus.selectedTradeId}
               />
             ) : (
               <p className="empty-hint">该区间没有成交。</p>

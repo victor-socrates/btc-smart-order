@@ -19,6 +19,7 @@ import { Tooltip } from '@/components/Tooltip';
 import { IndicatorBar } from '@/features/market/components/IndicatorBar';
 import { ChartPanel, type ChartMarker } from '@/features/market/components/ChartPanel';
 import { useChartHistory } from '@/features/market/hooks/useChartHistory';
+import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
@@ -156,6 +157,10 @@ export function FearGreedView({
     resetKey: 'custom-K2',
     targetTs: data?.from ?? null,
   });
+  const tradeFocus = useTradeFocus(
+    history.ensureTimestamp,
+    `custom-K2-${mode}-${activeId ?? ''}`,
+  );
 
   const markers: ChartMarker[] | undefined = activeMode
     ? buildChartMarkers(
@@ -529,7 +534,7 @@ export function FearGreedView({
 
               <StatsCards result={activeMode} from={data.from} to={data.to} />
 
-              <section className="strategy-chart-wrap">
+              <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
                 <div className="strategy-chart">
                   <ChartPanel
                     candles={history.candles}
@@ -544,6 +549,7 @@ export function FearGreedView({
                     onLoadOlder={history.loadOlder}
                     loadingOlder={history.loadingOlder}
                     hasOlder={history.hasOlder}
+                    focusRequest={tradeFocus.focusRequest}
                   />
                 </div>
                 <IndicatorBar config={config} onChange={onConfigChange} />
@@ -566,6 +572,8 @@ export function FearGreedView({
                     floating={activeMode.floating}
                     lastBarTs={activeMode.status?.barTs ?? data.barTs ?? null}
                     fundingApplied={activeMode.funding?.applied ?? false}
+                    onTradeClick={tradeFocus.focusTrade}
+                    selectedTradeId={tradeFocus.selectedTradeId}
                   />
                 ) : (
                   <p className="empty-hint">该候选在全周期没有成交。</p>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchCandlesBefore } from '@/api/market';
+import { fetchCandlesAround, fetchCandlesBefore } from '@/api/market';
+import { timeframeMs } from '@/features/market/lib/timeframes';
 import type { Candle, Timeframe } from '@/types/market';
 
 /** 每次向左翻页加载的根数，与首页默认 1000 根一致 */
@@ -166,6 +167,72 @@ export function useChartHistory({
     })();
   }, []);
 
+  /**
+   * 确保目标时间戳附近存在 K 线数据（用于成交明细点击定位）：
+   * 已加载数据覆盖该时刻则直接返回；否则向服务端请求一段以该时刻为中心的窗口，
+   * 并入当前历史分段（与既有分页 / 基准数据按时间戳归并去重）。
+   */
+  const ensureTimestamp = useCallback(async (ts: number): Promise<void> => {
+    const span = timeframeMs(timeframeRef.current);
+    const covers = (list: Candle[]) => {
+      if (!list.length) return false;
+      if (ts < list[0].timestamp || ts > list[list.length - 1].timestamp + span) {
+        return false;
+      }
+      let lo = 0;
+      let hi = list.length - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (list[mid].timestamp <= ts) lo = mid;
+        else hi = mid - 1;
+      }
+      // 目标前后都要留足 K 线，否则即使已加载也无法把它滚到图表正中央
+      return (
+        ts - list[lo].timestamp < span &&
+        lo >= 200 &&
+        list.length - 1 - lo >= 200
+      );
+    };
+    if (covers(mergedRef.current)) return;
+
+    const requestKey = keyRef.current;
+    const token = ++tokenRef.current;
+    loadingRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const response = await fetchCandlesAround(
+        timeframeRef.current,
+        PAGE_SIZE,
+        ts,
+      );
+      if (token !== tokenRef.current || requestKey !== keyRef.current) return;
+      const windowCandles = response.candles
+        .filter((candle) => Number.isFinite(candle.timestamp))
+        .sort((a, b) => a.timestamp - b.timestamp);
+      if (!windowCandles.length) return;
+      setState((prev) => {
+        const base =
+          prev.key === requestKey
+            ? prev
+            : { key: requestKey, pages: [], exhausted: false };
+        const seen = new Set(base.pages.map((candle) => candle.timestamp));
+        const nextPages = [
+          ...base.pages,
+          ...windowCandles.filter((candle) => !seen.has(candle.timestamp)),
+        ].sort((a, b) => a.timestamp - b.timestamp);
+        return { ...base, pages: nextPages };
+      });
+      setHistoryVersion((value) => value + 1);
+    } catch {
+      // 单次定位窗口加载失败不改变现有数据，用户可再次点击重试
+    } finally {
+      if (token === tokenRef.current) {
+        loadingRef.current = false;
+        setLoadingOlder(false);
+      }
+    }
+  }, []);
+
   return {
     candles: merged,
     /** 基准版本或历史分页变化时都要让图表重新同步数据 */
@@ -173,5 +240,6 @@ export function useChartHistory({
     loadingOlder,
     hasOlder: hasMore,
     loadOlder,
+    ensureTimestamp,
   };
 }
