@@ -593,6 +593,9 @@ export function computeAnnualizedReturnPct(yearlyPnl: YearPnl[]): number | null 
   return (total / FIXED_PRINCIPAL) * 100;
 }
 
+export const MAX_DRAWDOWN_TIP =
+  '最大回撤：按每笔已平仓后的累计净值（初始本金 + 已实现盈亏，含手续费与资金费）计算，从历史最高点回落到随后最低点的最大跌幅，公式 =（峰值 − 谷值）÷ 峰值 × 100%。只统计已实现净值，不含未平仓浮盈亏；例如净值从 120,000 跌到 100,000，回撤约 16.67%。合约马丁页另有「含浮亏最大回撤」，会把持仓期间的未实现浮亏计入，可与本指标对照。';
+
 export const ANNUALIZED_RETURN_TIP =
   '简化口径：(2025 年总盈亏 + 2026 年总盈亏) ÷ 固定本金 100,000 USDT；仅含已实现盈亏，不含末尾未平仓浮动，不复利';
 
@@ -613,6 +616,8 @@ export function StatsCards({
   to,
   hideReversals = false,
   countLabel = '成交笔数',
+  stopLossCount,
+  stopLossPct,
 }: {
   result: SimResult;
   from: number | null;
@@ -620,6 +625,9 @@ export function StatsCards({
   /** 合约马丁格尔等没有反手口径的页面：只保留资金费卡，不显示反手次数 */
   hideReversals?: boolean;
   countLabel?: string;
+  /** 设置了硬止损时传入触发次数与止损比例，用于在统计卡中展示硬止损次数 */
+  stopLossCount?: number;
+  stopLossPct?: number | null;
 }) {
   const startBalance = 100_000;
   const stats = result.stats;
@@ -627,6 +635,18 @@ export function StatsCards({
   const interval = openInterval(from, to, stats.count);
   const yearlyPnl = computeYearlyPnl(result, from, to);
   const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+  const winTrades = result.trades.filter((trade) => trade.pnl > 0);
+  const avgWin =
+    winTrades.length > 0
+      ? winTrades.reduce((sum, trade) => sum + trade.pnl, 0) / winTrades.length
+      : null;
+  const stopTrades = result.trades.filter((trade) => trade.reason === 'stop');
+  const avgStopPnl =
+    stopTrades.length > 0
+      ? stopTrades.reduce((sum, trade) => sum + trade.pnl, 0) /
+        stopTrades.length
+      : null;
+  const stopLossAbs = avgStopPnl === null ? null : Math.abs(avgStopPnl);
 
   const cards: {
     label: string;
@@ -690,8 +710,55 @@ export function StatsCards({
     {
       label: '最大回撤',
       value: `${fixed(stats.maxDrawdown, 2)}%`,
-      hint: '按盈亏净值峰谷',
+      hint: '按已实现净值峰谷',
+      tip: MAX_DRAWDOWN_TIP,
     },
+    ...(typeof stopLossCount === 'number' && stopLossPct != null
+      ? [
+          {
+            label: '硬止损次数',
+            value: `${stopLossCount}`,
+            hint: `止损 ${fixed(stopLossPct * 100, 2)}% · 占轮次 ${fixed(
+              stats.count ? (stopLossCount / stats.count) * 100 : 0,
+              1,
+            )}%`,
+            tip: '持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的次数；同一根 K 线若先触发止盈 / 强平，则按原有离场处理，不计入硬止损。',
+            tone: (stopLossCount > 0 ? 'down' : undefined) as 'down' | undefined,
+          },
+          {
+            label: '平均盈利（每轮）',
+            value: avgWin === null ? '—' : fixedSigned(avgWin, 2),
+            hint:
+              avgWin === null
+                ? '暂无盈利轮'
+                : `USDT / 轮 · 共 ${winTrades.length} 个盈利轮`,
+            tip: '所有已平仓且净盈亏 > 0 的轮次，按轮平均的净盈利（已扣手续费与资金费）；用于观察马丁「小盈利」的平均量级。',
+            tone: (avgWin !== null && avgWin > 0 ? 'up' : undefined) as
+              | 'up'
+              | undefined,
+          },
+          {
+            label: '硬止损平均亏损',
+            value: avgStopPnl === null ? '—' : fixedSigned(avgStopPnl, 2),
+            hint:
+              avgStopPnl === null
+                ? '本期未触发硬止损'
+                : stopLossAbs !== null && avgWin !== null && avgWin > 0
+                  ? `USDT / 次 · 约抵消 ${fixed(stopLossAbs / avgWin, 1)} 轮盈利`
+                  : `USDT / 次 · 占本金 ${fixed(
+                      stopLossAbs !== null
+                        ? (stopLossAbs / startBalance) * 100
+                        : 0,
+                      2,
+                    )}%`,
+            tip:
+              '平仓原因为硬止损的已平仓轮次，按次平均的净亏损（含手续费与资金费）。可与「平均盈利（每轮）」对比：平均一次硬止损亏损相当于多少轮小盈利，用来判断盈亏比与尾部风险是否匹配。',
+            tone: (avgStopPnl !== null && avgStopPnl < 0 ? 'down' : undefined) as
+              | 'down'
+              | undefined,
+          },
+        ]
+      : []),
     {
       label: '最大连亏',
       value: `${stats.maxConsecutiveLosses}`,

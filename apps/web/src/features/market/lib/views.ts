@@ -29,6 +29,7 @@ export type View =
   | 'M1'
   | 'M2'
   | 'M3'
+  | 'M3L'
   | 'M4'
   | 'M4R'
   | 'M5'
@@ -183,8 +184,17 @@ export const VIEW_TABS: ViewTab[] = [
     tech: [{ label: 'K 线主图（仅已收盘）', id: 'kline' }],
   },
   {
+    id: 'M3L',
+    label: 'M3L · ATR 动态间距马丁 2x（固定做多）',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'ATR(14)', id: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
     id: 'M3',
-    label: 'M3 · ATR 动态间距马丁 2x',
+    label: 'M3 · ATR 动态间距马丁 2x（多空双向）',
     icon: ShieldAlert,
     tech: [
       { label: 'ATR(14)', id: 'atr' },
@@ -256,6 +266,9 @@ export const VIEW_TABS: ViewTab[] = [
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
 
+/** M3 及其子策略：二级导航归为一组，三级导航展开固定做多 / 多空双向 */
+export const MARTINGALE_M3_FAMILY: View[] = ['M3L', 'M3'];
+
 /** M4 及其子策略：二级导航归为一组，三级导航再展开到具体方案 */
 export const MARTINGALE_M4_FAMILY: View[] = [
   'M4',
@@ -271,11 +284,15 @@ export interface MartingaleNavGroup {
   views: View[];
 }
 
-/** 合约马丁格尔二级导航：M1 / M2 / M3 各自独立，M4 与全部变体归入「M4 系列」，M5 独立 */
+/** 合约马丁格尔二级导航：M1 / M2 独立，M3 与固定做多归入「M3 系列」，M4 与全部变体归入「M4 系列」，M5 独立 */
 export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   { id: 'M1', label: 'M1 · 经典等距马丁 2x', views: ['M1'] },
   { id: 'M2', label: 'M2 · 软马丁等距 1.5x', views: ['M2'] },
-  { id: 'M3', label: 'M3 · ATR 动态间距马丁 2x', views: ['M3'] },
+  {
+    id: 'M3-family',
+    label: 'M3 系列 · ATR 间距',
+    views: MARTINGALE_M3_FAMILY,
+  },
   {
     id: 'M4-family',
     label: 'M4 系列 · 趋势过滤及 4 个变体',
@@ -321,7 +338,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
+    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
   },
 ];
 

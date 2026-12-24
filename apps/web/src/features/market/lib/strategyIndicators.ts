@@ -15,6 +15,7 @@ const PRESETS: Record<
   | 'M1'
   | 'M2'
   | 'M3'
+  | 'M3L'
   | 'M4'
   | 'M4R'
   | 'M5'
@@ -67,8 +68,9 @@ const PRESETS: Record<
   // M1 / M2：经典与软马丁只用 K 线高低收，不叠加图表指标
   M1: {},
   M2: {},
-  // M3：ATR 动态间距方案，ATR 只参与算法间距计算，不叠加图表指标
+  // M3 / M3L：ATR 动态间距方案，ATR 只参与算法间距计算，不叠加图表指标；M3 的 EMA20/60 只参与方向过滤，M3L 固定做多
   M3: {},
+  M3L: {},
   // M4：趋势过滤 2x 马丁，主图开 EMA(20,60)
   M4: {
     ema: { enabled: true, periods: [20, 60] },
@@ -125,6 +127,7 @@ export function strategyIndicators(
     | 'M1'
     | 'M2'
     | 'M3'
+    | 'M3L'
     | 'M4'
     | 'M4R'
     | 'M5'

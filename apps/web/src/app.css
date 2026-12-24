@@ -1002,8 +1002,8 @@ button {
 
 /* 三级导航：M4 系列子策略（归拢 M4 / M4R / M6 / M7 / M8） */
 .martingale-m4-subtabs {
-  padding-top: 0;
-  padding-left: 28px;
+  align-items: center;
+  padding: 8px 14px 8px 28px;
   background: color-mix(in srgb, var(--panel) 42%, var(--bg));
 }
 
@@ -1018,6 +1018,31 @@ button {
 
 .martingale-m4-subtabs .segmented-control {
   background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+}
+
+.martingale-doc-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.martingale-doc-btn:hover,
+.martingale-doc-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--muted) 45%, var(--border));
+  background: color-mix(in srgb, var(--tab-active) 55%, transparent);
+  color: var(--text);
 }
 
 .segmented-control {
@@ -1297,6 +1322,15 @@ button {
   opacity: 0.75;
 }
 
+/* 交易方向（固定做多 / 多空双向）：主题色强调，便于一眼识别 */
+.strategy-tag.direction-tag {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 600;
+  padding: 2px 7px;
+}
+
 .margin-mode-tag {
   gap: 3px;
   font-size: 12px;
@@ -1433,6 +1467,61 @@ button {
   height: 4px;
   border-radius: 50%;
   background: currentColor;
+}
+
+/* 当前方案规则顶部：相对 M1 经典的差异点用主题色着重强调 */
+.rule-m1-diff-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 6px;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.rule-m1-diff-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.rule-m1-diff-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--accent);
+}
+
+.rule-m1-diff-list li {
+  position: relative;
+  padding-left: 12px;
+}
+
+.rule-m1-diff-list li + li {
+  margin-top: 3px;
+}
+
+.rule-m1-diff-list li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.68em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.rule-m1-diff-note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
 }
 
 .stats-grid {
@@ -2326,7 +2415,7 @@ button {
   pointer-events: none;
 }
 
-/* 主图信息条：第一行品种/时间/涨跌，第二行左侧开高低收、右侧成交标记图例 */
+/* 主图信息条：第一行品种/时间，第二行开高低收，第三行成交标记图例左对齐 */
 .legend-main {
   display: flex;
   flex-direction: column;
@@ -2337,8 +2426,15 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 3px 12px;
+}
+
+.legend-marker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
 }
 
 /* 第二行左侧行情数值组：窄窗口内可整体换行，不与右侧图例重叠 */
@@ -2354,14 +2450,13 @@ button {
   white-space: nowrap;
 }
 
-/* 成交标记图例：贴主图第二行右侧，窄窗口自动换行且不与开高低收重叠 */
+/* 成交标记图例：独立放在开高低收下一行并左对齐，窄窗口自动换行 */
 .marker-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 3px 12px;
-  margin-left: auto;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
@@ -3544,6 +3639,36 @@ button {
 }
 
 /* ---------- 八、合约马丁格尔：候选对比 / 方案卡片 / 风险明细 ---------- */
+.martingale-compare-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.martingale-compare-help {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.martingale-compare-help:hover,
+.martingale-compare-help:focus-visible {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .martingale-compare-table {
   white-space: nowrap;
 }
@@ -3553,8 +3678,21 @@ button {
 }
 
 .martingale-compare-table td {
-  vertical-align: top;
-  line-height: 1.45;
+  vertical-align: middle;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* 单元格主值与补充说明都按完整语义单元显示：主值不折行，补充说明放不下时整体换到第二行 */
+.martingale-cell-main,
+.martingale-cell-sub {
+  white-space: nowrap;
+}
+
+.martingale-cell-sub {
+  display: inline-block;
 }
 
 /* 候选方案对比表：第 3–26 列为数值列（倍数/层数 → 突破信号），统一右对齐 + 等宽数字；
@@ -3571,6 +3709,42 @@ button {
 
 .martingale-compare-table td:first-child {
   font-weight: 600;
+  white-space: normal;
+}
+
+/* 方案列名称按语义分最多两行展示，每行内部不折行 */
+.martingale-compare-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.martingale-name-line {
+  display: block;
+  white-space: nowrap;
+}
+
+/* 候选方案对比表：横向滚动时固定左侧「方案」列，背景保持不透明避免透出下层列 */
+.martingale-compare-table thead tr:not(.martingale-group-row) > th:first-child,
+.martingale-compare-table tbody > tr > td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  box-shadow: 1px 0 0 var(--border);
+}
+
+.martingale-compare-table thead tr:not(.martingale-group-row) > th:first-child {
+  z-index: 3;
+  background: var(--panel-alt);
+}
+
+.martingale-compare-table tbody > tr.combo-row:hover > td:first-child {
+  background: color-mix(in srgb, var(--tab-active) 70%, var(--panel));
+}
+
+.martingale-compare-table tbody > tr.combo-row.selected > td:first-child {
+  background: var(--tab-active);
 }
 
 .martingale-cell-sub {
@@ -3643,6 +3817,15 @@ button {
 
 .risk-model-panel {
   border-color: color-mix(in srgb, var(--down) 35%, var(--border));
+}
+
+/* 说明文档中发生变化的重点：主题色加粗 + 轻微主题色底 */
+.guide-emphasis {
+  color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  padding: 0 2px;
+  border-radius: 2px;
 }
 
 .martingale-risk-flag {

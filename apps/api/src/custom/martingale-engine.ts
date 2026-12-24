@@ -22,6 +22,7 @@ export type MartingaleSchemeId =
   | 'M1'
   | 'M2'
   | 'M3'
+  | 'M3L'
   | 'M4'
   | 'M4R'
   | 'M5'

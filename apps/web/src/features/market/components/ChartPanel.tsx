@@ -54,6 +54,8 @@ export interface ChartMarker {
   reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
   /** 自定义平仓原因文案（如「趋势反转反手」「突破止损」），未提供时按 reason 映射 */
   reasonLabel?: string;
+  /** 该笔开仓最终以硬止损离场：在开仓点额外画「止」徽标与标签，便于回看哪些开仓被硬止损 */
+  entryHardStop?: boolean;
   /** 该笔收益率（%） */
   pnlPct?: number;
   /** 当前未平仓位：只画开仓标记与持有虚线，不画平仓方块 */
@@ -806,14 +808,34 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
 function MarkerLegendIcon({
   kind,
   side,
+  hardStop = false,
 }: {
   kind: 'open' | 'close';
   side: 'long' | 'short';
+  hardStop?: boolean;
 }) {
-  const color = side === 'long' ? '#2fbd8f' : '#e2504f';
+  const baseColor = side === 'long' ? '#2fbd8f' : '#e2504f';
+  const color = kind === 'close' && hardStop ? '#f0a020' : baseColor;
+  const size = hardStop ? 16 : 14;
+  const badge = hardStop ? (
+    <>
+      <circle cx="12" cy="12" r="4" fill="#f0a020" stroke="#0b0e14" strokeWidth="0.8" />
+      <text
+        x="12"
+        y="12.4"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize="5.5"
+        fontWeight="700"
+        fill="#0b0e14"
+      >
+        止
+      </text>
+    </>
+  ) : null;
   if (kind === 'open') {
     return (
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
         {side === 'long' ? (
           <polygon
             points="7,1 13,12 1,12"
@@ -829,17 +851,18 @@ function MarkerLegendIcon({
             strokeWidth="1"
           />
         )}
+        {badge}
       </svg>
     );
   }
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
       <rect
         x="1.5"
         y="1.5"
         width="11"
         height="11"
-        fill="#0b0e14"
+        fill={hardStop ? 'rgba(240,160,32,0.18)' : '#0b0e14'}
         stroke={color}
         strokeWidth="2"
       />
@@ -854,6 +877,7 @@ function MarkerLegendIcon({
           <path d="M7 3.4 L4.4 6.6 L9.6 6.6 Z" fill={color} />
         </>
       )}
+      {badge}
     </svg>
   );
 }
@@ -1220,6 +1244,25 @@ export function ChartPanel({
     ctx.textBaseline = 'middle';
 
     let lastEntryX = Number.NEGATIVE_INFINITY;
+    let lastExitLabelX = Number.NEGATIVE_INFINITY;
+
+    /** 硬止损徽标：橙色圆底 + 「止」 */
+    const drawStopBadge = (x: number, y: number) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#f0a020';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(9,12,18,0.85)';
+      ctx.stroke();
+      ctx.fillStyle = '#0b0e14';
+      ctx.font = '700 8px -apple-system, "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('止', x, y + 0.5);
+      ctx.restore();
+    };
 
     /** 开仓：实心三角，开多向上（绿）/ 开空向下（红） */
     const drawOpen = (x: number, y: number, long: boolean) => {
@@ -1243,13 +1286,18 @@ export function ChartPanel({
       return { tipY, baseY };
     };
 
-    /** 平仓：空心方块 + 方向箭头，平多向下（绿）/ 平空向上（红） */
-    const drawClose = (x: number, y: number, long: boolean) => {
-      const stroke = long ? '#2fbd8f' : '#e2504f';
-      const size = 13;
+    /** 平仓：空心方块 + 方向箭头，平多向下（绿）/ 平空向上（红）；硬止损为橙色并带「止」徽标 */
+    const drawClose = (
+      x: number,
+      y: number,
+      long: boolean,
+      hardStop = false,
+    ) => {
+      const stroke = hardStop ? '#f0a020' : long ? '#2fbd8f' : '#e2504f';
+      const size = hardStop ? 14 : 13;
       ctx.beginPath();
       ctx.rect(x - size / 2, y - size / 2, size, size);
-      ctx.fillStyle = 'rgba(9,12,18,0.9)';
+      ctx.fillStyle = hardStop ? 'rgba(240,160,32,0.18)' : 'rgba(9,12,18,0.9)';
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = stroke;
@@ -1376,9 +1424,23 @@ export function ChartPanel({
 
       if (showEntry) {
         const { baseY } = drawOpen(entry.x, entryY, long);
+        const entryHardStop = Boolean(marker.entryHardStop);
+        if (entryHardStop) {
+          drawStopBadge(entry.x + 12, entryY + (long ? -10 : 10));
+        }
         if (Math.abs(entry.x - lastEntryX) >= 46) {
-          ctx.fillStyle = labelColor;
-          ctx.fillText(long ? '开多' : '开空', entry.x, baseY + (long ? 11 : -11));
+          ctx.fillStyle = entryHardStop ? '#f0a020' : labelColor;
+          ctx.fillText(
+            entryHardStop
+              ? long
+                ? '开多·止'
+                : '开空·止'
+              : long
+                ? '开多'
+                : '开空',
+            entry.x,
+            baseY + (long ? 11 : -11),
+          );
           lastEntryX = entry.x;
         }
         if (
@@ -1403,7 +1465,25 @@ export function ChartPanel({
       }
 
       if (showExit && !marker.open) {
-        drawClose(exit.x, exitY, long);
+        const exitHardStop = marker.reason === 'stop';
+        drawClose(exit.x, exitY, long, exitHardStop);
+        if (exitHardStop) {
+          drawStopBadge(exit.x - 12, exitY + (long ? 10 : -10));
+          if (Math.abs(exit.x - lastExitLabelX) >= 70) {
+            ctx.save();
+            ctx.fillStyle = '#f0a020';
+            ctx.font = '600 10px -apple-system, "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(
+              long ? '平多·硬止损' : '平空·硬止损',
+              exit.x,
+              exitY + (long ? 22 : -22),
+            );
+            ctx.restore();
+            lastExitLabelX = exit.x;
+          }
+        }
         hitsRef.current.push({
           x: exit.x,
           y: exitY,
@@ -2189,42 +2269,59 @@ export function ChartPanel({
                       距实时价<b style={{ color: block.ohlc.color }}>{block.ohlc.fromLast}</b>
                     </span>
                   </div>
-                  {markers && markers.length ? (
-                    <div className="marker-legend">
-                      <span className="marker-legend-item">
-                        <MarkerLegendIcon kind="open" side="long" />
-                        开多（买入开多）
-                      </span>
-                      <span className="marker-legend-item">
-                        <MarkerLegendIcon kind="close" side="long" />
-                        平多（卖出平多）
-                      </span>
-                      <span className="marker-legend-item">
-                        <MarkerLegendIcon kind="open" side="short" />
-                        开空（卖出开空）
-                      </span>
-                      <span className="marker-legend-item">
-                        <MarkerLegendIcon kind="close" side="short" />
-                        平空（买入平空）
-                      </span>
-                    </div>
-                  ) : null}
-                  {signalMarkers && signalMarkers.length ? (
-                    <div className="marker-legend">
-                      <span className="marker-legend-item">
-                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-                          <polygon
-                            points="7,2 12,7 7,12 2,7"
-                            fill="#0b0e14"
-                            stroke="#f0a020"
-                            strokeWidth="1.6"
-                          />
-                        </svg>
-                        趋势/反转信号 K 线（绿多红空，hover 看说明）
-                      </span>
-                    </div>
-                  ) : null}
                 </div>
+                {((markers && markers.length) ||
+                  (signalMarkers && signalMarkers.length)) ? (
+                  <div className="legend-marker-row">
+                    {markers && markers.length ? (
+                      <div className="marker-legend">
+                        <span className="marker-legend-item">
+                          <MarkerLegendIcon kind="open" side="long" />
+                          开多（买入开多）
+                        </span>
+                        <span className="marker-legend-item">
+                          <MarkerLegendIcon kind="close" side="long" />
+                          平多（卖出平多）
+                        </span>
+                        <span className="marker-legend-item">
+                          <MarkerLegendIcon kind="open" side="short" />
+                          开空（卖出开空）
+                        </span>
+                        <span className="marker-legend-item">
+                          <MarkerLegendIcon kind="close" side="short" />
+                          平空（买入平空）
+                        </span>
+                        {markers.some((marker) => marker.entryHardStop) ? (
+                          <span className="marker-legend-item">
+                            <MarkerLegendIcon kind="open" side="long" hardStop />
+                            开仓带「止」= 该轮后续触发硬止损
+                          </span>
+                        ) : null}
+                        {markers.some((marker) => marker.reason === 'stop') ? (
+                          <span className="marker-legend-item">
+                            <MarkerLegendIcon kind="close" side="long" hardStop />
+                            橙色方块带「止」= 硬止损平仓
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {signalMarkers && signalMarkers.length ? (
+                      <div className="marker-legend">
+                        <span className="marker-legend-item">
+                          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+                            <polygon
+                              points="7,2 12,7 7,12 2,7"
+                              fill="#0b0e14"
+                              stroke="#f0a020"
+                              strokeWidth="1.6"
+                            />
+                          </svg>
+                          趋势/反转信号 K 线（绿多红空，hover 看说明）
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </>
             ) : null}
 
@@ -2325,8 +2422,12 @@ export function ChartPanel({
               {markerHover.kind === 'entry'
                 ? markerHover.marker.open
                   ? '开仓依据 · 持仓中'
-                  : '开仓依据'
-                : '平仓结算'}
+                  : markerHover.marker.entryHardStop
+                    ? '开仓依据 · 后续硬止损'
+                    : '开仓依据'
+                : markerHover.marker.reason === 'stop'
+                  ? '平仓结算 · 硬止损'
+                  : '平仓结算'}
             </span>
             <span
               className={`marker-tip-pnl ${markerHover.marker.pnl >= 0 ? 'up' : 'down'}`}

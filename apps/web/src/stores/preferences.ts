@@ -17,6 +17,7 @@ import type {
   KdjLeverage,
   KdjMarginMode,
   KdjRiskSchemeId,
+  MartingaleAtrMultiple,
   MartingaleMarginMode,
 } from '@/types/custom';
 import type { Timeframe } from '@/types/market';
@@ -59,8 +60,10 @@ const MARTINGALE_MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
 const MARTINGALE_LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
 const MARTINGALE_TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
 const MARTINGALE_M8_RULE_STORAGE_KEY = 'btc-smart-order:martingale-m8-rule';
+const MARTINGALE_ATR_STORAGE_KEY = 'btc-smart-order:martingale-atr';
 const MARTINGALE_LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
 const MARTINGALE_TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const MARTINGALE_ATR_OPTIONS: MartingaleAtrMultiple[] = [2, 3, 4, 6, 8, 10];
 const MARTINGALE_M8_RULE_OPTIONS: MartingaleTrendRule[] = [
   'early',
   'accurate',
@@ -70,6 +73,7 @@ const MARTINGALE_M8_RULE_OPTIONS: MartingaleTrendRule[] = [
 const DEFAULT_MARTINGALE_MARGIN: MartingaleMarginMode = 'isolated';
 const DEFAULT_MARTINGALE_LAYERS: 5 | 8 | 10 = 5;
 const DEFAULT_MARTINGALE_TP: MartingaleTakeProfitTier = 0.8;
+const DEFAULT_MARTINGALE_ATR: MartingaleAtrMultiple = 2;
 const DEFAULT_MARTINGALE_M8_RULE: MartingaleTrendRule = 'early';
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
@@ -305,6 +309,26 @@ function saveMartingaleTakeProfit(tier: MartingaleTakeProfitTier): void {
   }
 }
 
+function loadMartingaleAtrMultiple(): MartingaleAtrMultiple {
+  try {
+    const saved = Number(window.localStorage.getItem(MARTINGALE_ATR_STORAGE_KEY));
+    if (MARTINGALE_ATR_OPTIONS.includes(saved as MartingaleAtrMultiple)) {
+      return saved as MartingaleAtrMultiple;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认 ATR 间距倍数
+  }
+  return DEFAULT_MARTINGALE_ATR;
+}
+
+function saveMartingaleAtrMultiple(multiple: MartingaleAtrMultiple): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_ATR_STORAGE_KEY, String(multiple));
+  } catch {
+    // 同上
+  }
+}
+
 function loadMartingaleM8Rule(): MartingaleTrendRule {
   try {
     const saved = window.localStorage.getItem(MARTINGALE_M8_RULE_STORAGE_KEY);
@@ -346,6 +370,8 @@ interface PreferencesState {
   martingaleMarginMode: MartingaleMarginMode;
   martingaleLayers: 5 | 8 | 10;
   martingaleTakeProfit: MartingaleTakeProfitTier;
+  /** M3 / M3L 的 ATR 动态间距倍数：2 / 3 / 4 / 6 / 8 / 10×，默认 2× */
+  martingaleAtrMultiple: MartingaleAtrMultiple;
   martingaleM8Rule: MartingaleTrendRule;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
@@ -359,6 +385,7 @@ interface PreferencesState {
   setMartingaleMarginMode: (mode: MartingaleMarginMode) => void;
   setMartingaleLayers: (layers: 5 | 8 | 10) => void;
   setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
+  setMartingaleAtrMultiple: (multiple: MartingaleAtrMultiple) => void;
   setMartingaleM8Rule: (rule: MartingaleTrendRule) => void;
 }
 
@@ -375,6 +402,7 @@ export const usePreferences = create<PreferencesState>((set) => ({
   martingaleMarginMode: loadMartingaleMarginMode(),
   martingaleLayers: loadMartingaleLayers(),
   martingaleTakeProfit: loadMartingaleTakeProfit(),
+  martingaleAtrMultiple: loadMartingaleAtrMultiple(),
   martingaleM8Rule: loadMartingaleM8Rule(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
@@ -417,6 +445,10 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setMartingaleTakeProfit: (tier) => {
     saveMartingaleTakeProfit(tier);
     set({ martingaleTakeProfit: tier });
+  },
+  setMartingaleAtrMultiple: (multiple) => {
+    saveMartingaleAtrMultiple(multiple);
+    set({ martingaleAtrMultiple: multiple });
   },
   setMartingaleM8Rule: (rule) => {
     saveMartingaleM8Rule(rule);

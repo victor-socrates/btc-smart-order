@@ -47,6 +47,7 @@ const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
 const MARTINGALE_IDS = [
   'M1',
   'M2',
+  'M3L',
   'M3',
   'M4',
   'M4R',
@@ -425,6 +426,9 @@ export function StrategySummaryPage() {
   const martingaleTakeProfit = usePreferences(
     (state) => state.martingaleTakeProfit,
   );
+  const martingaleAtrMultiple = usePreferences(
+    (state) => state.martingaleAtrMultiple,
+  );
   const martingaleM8Rule = usePreferences((state) => state.martingaleM8Rule);
 
   const overview = useSignals();
@@ -437,6 +441,7 @@ export function StrategySummaryPage() {
     martingaleLayers,
     martingaleTakeProfit,
     martingaleM8Rule,
+    martingaleAtrMultiple,
   );
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
@@ -682,6 +687,7 @@ export function StrategySummaryPage() {
     martingaleMarginMode,
     martingaleLayers,
     martingaleTakeProfit,
+    martingaleAtrMultiple,
     martingaleM8Rule,
     overview.data,
     overview.isLoading,

@@ -156,6 +156,7 @@ export type MartingaleSchemeId =
   | 'M1'
   | 'M2'
   | 'M3'
+  | 'M3L'
   | 'M4'
   | 'M4R'
   | 'M5'
@@ -167,6 +168,7 @@ export type MartingaleTrendRule =
   | 'accurate'
   | 'two_stage'
   | 'steady';
+export type MartingaleAtrMultiple = 2 | 3 | 4 | 6 | 8 | 10;
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 export type MartingaleMarginMode = 'isolated' | 'cross';
@@ -393,6 +395,7 @@ export interface MartingaleResponse {
     feeRate: number;
     maintenanceMarginRate: number;
     atrPeriod: number;
+    atrMultiple: number;
     emaFast: number;
     emaSlow: number;
     warmupBars: number;

@@ -18,6 +18,19 @@ interface Props {
   onClose: () => void;
 }
 
+/** 文档中的 **重点** 用主题色加粗，提示口径 / 参数变化点 */
+function renderGuideEmphasis(text: string) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
+    part.startsWith('**') && part.endsWith('**') ? (
+      <strong key={index} className="guide-emphasis">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** 策略说明对话框：与指标说明共用遮罩、面板与关闭交互（点遮罩 / Esc / 关闭按钮），正文按列表分节展示 */
 export function StrategyDescriptionDialog({ title, sections, onClose }: Props) {
   const titleId = useId();
@@ -94,7 +107,7 @@ export function StrategyDescriptionDialog({ title, sections, onClose }: Props) {
                     {item.label ? (
                       <strong className="strategy-desc-label">{item.label}</strong>
                     ) : null}
-                    <span>{item.text}</span>
+                    <span>{renderGuideEmphasis(item.text)}</span>
                   </li>
                 ))}
               </ul>

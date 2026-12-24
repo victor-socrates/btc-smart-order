@@ -33,7 +33,6 @@ import { TopBar } from './components/TopBar';
 import { useMarket } from './hooks/useMarket';
 import { usePulse } from './hooks/usePulse';
 import {
-  MARTINGALE_M4_FAMILY,
   MARTINGALE_NAV_GROUPS,
   VIEW_GROUPS,
   VIEW_TABS,
@@ -152,7 +151,18 @@ export function MarketView() {
     );
   };
   const subTabButtons = activeGroup.views.map((id) => makeTabButton(id));
-  const m4TabButtons = MARTINGALE_M4_FAMILY.map((id) => makeTabButton(id));
+  const activeMartingaleFamily = MARTINGALE_NAV_GROUPS.find(
+    (group) => group.views.length > 1 && group.views.includes(view),
+  );
+  const familyTabButtons = (activeMartingaleFamily?.views ?? []).map((id) =>
+    makeTabButton(id),
+  );
+  const activeFamilyLabel =
+    activeMartingaleFamily?.id === 'M3-family'
+      ? 'M3 子策略'
+      : activeMartingaleFamily?.id === 'M4-family'
+        ? 'M4 子策略'
+        : '';
   const martingaleGroupButtons = MARTINGALE_NAV_GROUPS.map((group) => {
     const active = !summaryOpen && group.views.includes(view);
     return (
@@ -173,8 +183,6 @@ export function MarketView() {
       </button>
     );
   });
-  const inM4Family = MARTINGALE_M4_FAMILY.includes(view);
-
   return (
     <div className="app">
       <TopBar
@@ -275,19 +283,30 @@ export function MarketView() {
                 {martingaleGroupButtons}
               </div>
             </nav>
-            {inM4Family && !summaryOpen ? (
+            {activeMartingaleFamily && !summaryOpen ? (
               <nav
                 className="view-subtabs martingale-subtabs martingale-m4-subtabs"
-                aria-label="M4 系列子策略"
+                aria-label={`${activeFamilyLabel}系列子策略`}
               >
-                <span className="martingale-subtabs-label">M4 子策略</span>
+                <span className="martingale-subtabs-label">{activeFamilyLabel}</span>
                 <div
                   className="segmented-control"
                   role="tablist"
-                  aria-label="M4 系列子策略"
+                  aria-label={`${activeFamilyLabel}系列子策略`}
                 >
-                  {m4TabButtons}
+                  {familyTabButtons}
                 </div>
+                {martingaleHelp ? (
+                  <button
+                    type="button"
+                    className="martingale-doc-btn"
+                    aria-haspopup="dialog"
+                    onClick={() => setMartingaleHelpOpen(true)}
+                  >
+                    <BookOpen className="ui-icon" size={13} />
+                    策略说明
+                  </button>
+                ) : null}
               </nav>
             ) : null}
           </>
@@ -389,6 +408,7 @@ export function MarketView() {
         ) : view === 'M1' ||
           view === 'M2' ||
           view === 'M3' ||
+          view === 'M3L' ||
           view === 'M4' ||
           view === 'M4R' ||
           view === 'M5' ||

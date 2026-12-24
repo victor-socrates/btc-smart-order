@@ -27,16 +27,18 @@ export class CustomController {
     return this.fearGreedStrategy.run();
   }
 
-  /** 八、合约马丁格尔（2025-01-01 起全部，9 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径） */
+  /** 八、合约马丁格尔（2025-01-01 起全部，10 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数） */
   @Get('martingale')
   martingaleBacktest(
     @Query('margin') margin?: string,
     @Query('layers') layers?: string,
     @Query('tp') tp?: string,
     @Query('rule') rule?: string,
+    @Query('atr') atr?: string,
   ) {
     const parsedLayers = Number(layers);
     const parsedTp = Number(tp);
+    const parsedAtr = Number(atr);
     const takeProfitPct = [0.8, 1, 2, 3].includes(parsedTp)
       ? parsedTp / 100
       : 0.008;
@@ -44,11 +46,13 @@ export class CustomController {
       rule === 'accurate' || rule === 'two_stage' || rule === 'steady'
         ? rule
         : 'early';
+    const atrMultiple = [2, 3, 4, 6, 8, 10].includes(parsedAtr) ? parsedAtr : 2;
     return this.martingale.run(
       margin === 'cross' ? 'cross' : 'isolated',
       parsedLayers === 8 || parsedLayers === 10 ? parsedLayers : 5,
       takeProfitPct,
       trendRule,
+      atrMultiple,
     );
   }
 }

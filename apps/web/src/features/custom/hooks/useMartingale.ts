@@ -8,6 +8,7 @@ import {
   useRefreshOnNewBar,
 } from '@/features/backtest/useFreshness';
 import type {
+  MartingaleAtrMultiple,
   MartingaleMarginMode,
   MartingaleTrendRule,
 } from '@/types/custom';
@@ -23,6 +24,7 @@ export function useMartingale(
   layers: 5 | 8 | 10 = 5,
   takeProfitTier: MartingaleTakeProfitTier = 0.8,
   m8Rule: MartingaleTrendRule = 'early',
+  atrMultiple: MartingaleAtrMultiple = 2,
 ) {
   const latest = useLatestClosedBar('15m');
   const queryKey = [
@@ -31,11 +33,12 @@ export function useMartingale(
     layers,
     takeProfitTier,
     m8Rule,
+    atrMultiple,
   ] as const;
   const query = useQuery({
     queryKey,
     queryFn: () =>
-      fetchMartingale(marginMode, layers, takeProfitTier, m8Rule),
+      fetchMartingale(marginMode, layers, takeProfitTier, m8Rule, atrMultiple),
     staleTime: 30_000,
     retry: 1,
     retryDelay: 3_000,
