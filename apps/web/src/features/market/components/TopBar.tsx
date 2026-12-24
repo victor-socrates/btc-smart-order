@@ -167,23 +167,22 @@ export function TopBar({
     <>
       <header className="topbar">
         <div className="brand">
-          <span className="brand-logo">
+          <span className="brand-logo brand-logo-full">
             <img
               className="logo-dark"
-              src="/logo-dark.png"
-              alt=""
-              width={32}
+              src="/logo-full-dark.png"
+              alt="AIorder"
+              width={123}
               height={32}
             />
             <img
               className="logo-light"
-              src="/logo.png"
-              alt=""
-              width={32}
+              src="/logo-full.png"
+              alt="AIorder"
+              width={123}
               height={32}
             />
           </span>
-          <span className="brand-mark">AIOrder</span>
         </div>
 
         <div className="symbol">

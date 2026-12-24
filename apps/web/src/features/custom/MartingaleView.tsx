@@ -924,7 +924,7 @@ export function MartingaleView({
             </h3>
             <StickyTable
               className="martingale-compare-table"
-              colWidths={[140, 112, 86, 101, 145, 70, 89, 89, 84, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
+              colWidths={[140, 144, 86, 101, 145, 70, 89, 89, 84, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
               head={
                 <>
                   <tr className="martingale-group-row">
@@ -1058,12 +1058,9 @@ export function MartingaleView({
                           </span>
                         </td>
                         <td>
-                          {scheme.category.split(' · ').map((part, index) => (
-                            <span key={part}>
-                              {index > 0 ? ' · ' : ''}
-                              <span className="martingale-cell-main">{part}</span>
-                            </span>
-                          ))}
+                          <span className="martingale-cell-main">
+                            {scheme.category}
+                          </span>
                         </td>
                         <td>
                           <span className="martingale-cell-main">

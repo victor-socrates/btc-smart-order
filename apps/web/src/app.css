@@ -150,7 +150,7 @@ button {
   flex: none;
 }
 
-/* logo 已是透明底：深色主题用浅色轨道版，浅色主题用原色版 */
+/* logo+文字整体透明底：深色主题用浅色轨道版，浅色主题用深色轨道版 */
 .brand-logo {
   display: flex;
   align-items: center;
@@ -167,6 +167,18 @@ button {
   object-fit: contain;
 }
 
+.brand-logo.brand-logo-full {
+  width: auto;
+  height: 32px;
+  justify-content: flex-start;
+}
+
+.brand-logo.brand-logo-full img {
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+}
+
 .brand-logo .logo-light {
   display: none;
 }
@@ -177,14 +189,6 @@ button {
 
 :root[data-theme='light'] .brand-logo .logo-light {
   display: block;
-}
-
-.brand-mark {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  color: var(--accent);
-  white-space: nowrap;
 }
 
 .symbol {
@@ -367,6 +371,11 @@ button {
 
   .brand-logo {
     width: 28px;
+    height: 28px;
+  }
+
+  .brand-logo.brand-logo-full {
+    width: auto;
     height: 28px;
   }
 
@@ -2497,6 +2506,9 @@ button {
   border-radius: 5px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
+  max-height: calc(100% - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .marker-tip-head {

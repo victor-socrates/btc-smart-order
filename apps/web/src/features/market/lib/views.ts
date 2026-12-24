@@ -197,6 +197,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: 'M3 · ATR 动态间距马丁 2x（多空双向）',
     icon: ShieldAlert,
     tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
       { label: 'ATR(14)', id: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],

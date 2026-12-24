@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { LoaderCircle } from 'lucide-react';
 import {
   ActionType,
@@ -944,6 +951,8 @@ export function ChartPanel({
   const [revision, setRevision] = useState(0);
   const [countdown, setCountdown] = useState('--:--');
   const [markerHover, setMarkerHover] = useState<MarkerHover | null>(null);
+  /** hover 卡片实际高度：随内容变化重新测量，用于把卡片完整限制在图表容器内 */
+  const [tipHeight, setTipHeight] = useState(0);
   /** 覆盖层热区：随每次重绘重建 */
   const hitsRef = useRef<MarkerHit[]>([]);
   const drawFrameRef = useRef(0);
@@ -2194,11 +2203,35 @@ export function ChartPanel({
   // hover 卡片：避开十字光标（向右下偏移），靠近边缘时翻转到另一侧；
   // 带订单阶梯的开仓点优先放左侧，避免卡片盖住从开仓点向右延伸的阶梯线
   const tipWidth = 272;
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!markerHover || !card) {
+      setTipHeight(0);
+      return;
+    }
+    const measure = () => setTipHeight(card.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [markerHover]);
   const tipLeft = markerHover
     ? (() => {
         const shellWidth = containerRef.current?.clientWidth ?? 0;
         const shellHeight = containerRef.current?.clientHeight ?? 0;
-        const top = Math.max(6, Math.min(markerHover.y + 16, shellHeight - 176));
+        const margin = 6;
+        const cardHeight = tipHeight || 176;
+        const belowTop = markerHover.y + 16;
+        const aboveTop = markerHover.y - cardHeight - 16;
+        // 下方放不下时优先翻到标记上方，仍放不下就贴底/贴顶，保证卡片完整可见
+        let top =
+          belowTop + cardHeight <= shellHeight - margin
+            ? belowTop
+            : aboveTop >= margin
+              ? aboveTop
+              : shellHeight - cardHeight - margin;
+        top = Math.max(margin, Math.min(top, shellHeight - cardHeight - margin));
         const hasLadder =
           markerHover.kind === 'entry' &&
           Boolean(markerHover.marker.orderLadder?.length);
