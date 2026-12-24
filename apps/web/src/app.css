@@ -996,7 +996,7 @@ button {
   flex: none;
 }
 
-/* 合约马丁格尔 M1–M5：参考离场口径切换的分段控件，整体一个圆角容器 */
+/* 合约马丁格尔：参考离场口径切换的分段控件，整体一个圆角容器 */
 .martingale-subtabs {
   height: auto;
   padding: 8px 14px;
@@ -1009,7 +1009,7 @@ button {
   flex: none;
 }
 
-/* 三级导航：M4 系列子策略（归拢 M4 / M4R / M6 / M7 / M8） */
+/* 三级导航：M4 系列子策略（归拢 M4 / M5 / M6 / M7 / M8 / M9 / M10） */
 .martingale-m4-subtabs {
   align-items: center;
   padding: 8px 14px 8px 28px;

@@ -24,11 +24,12 @@ export type MartingaleSchemeId =
   | 'M3'
   | 'M3L'
   | 'M4'
-  | 'M4R'
   | 'M5'
   | 'M6'
   | 'M7'
-  | 'M8';
+  | 'M8'
+  | 'M9'
+  | 'M10';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 /** 保证金模式：逐仓（单轮保证金独立，亏损以本轮保证金为限）或全仓（全账户权益共同担保） */
@@ -70,12 +71,16 @@ export interface MartingaleConfig {
   takeProfitPct: number;
   /** 硬止损比例（相对均价的价差百分比），不设则为空 */
   stopLossPct?: number;
-  /** 反向马丁：只在盈利方向加仓（金字塔），默认在亏损方向加仓 */
+  /** 盈利方向加仓开关（当前方案均不使用） */
   pyramiding?: boolean;
   /** 趋势过滤：EMA20 ≥ EMA60 做多、否则做空；不设则固定做多 */
   trendFilter?: boolean;
   /** 趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根收盘立即平仓并反向开新一轮 */
   reversalOnTrend?: boolean;
+  /** 开首单需趋势市信号与 EMA 方向同向确认（M9） */
+  entryConfirmTrend?: boolean;
+  /** 止盈滚动续单不重复做趋势确认（仅普通开首单 / 反手后开仓确认，M10） */
+  skipConfirmOnRollover?: boolean;
   /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不受影响 */
   breakoutReversal?: boolean;
   /** 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追 */
@@ -367,8 +372,10 @@ export function runMartingale(input: {
   ema60: number[];
   /** 放量向上 / 向下突破信号（逐根，由 buildBreakoutFlags 按当根收盘判定） */
   breakouts?: MartingaleBreakoutFlags;
-  /** 趋势市向上 / 向下信号（逐根，由 buildTrendFlags 按当根收盘判定，仅 M8 使用） */
+  /** 趋势市向上 / 向下信号（逐根，由 buildTrendFlags 按当根收盘判定，M8 使用） */
   trends?: MartingaleTrendFlags;
+  /** 开仓 / 反手趋势确认信号（M9 使用；不传时退回 trends） */
+  confirmTrends?: MartingaleTrendFlags;
   regimes: (RegimeEvidence | null)[];
   config: MartingaleConfig;
   warmupBars?: number;
@@ -383,6 +390,7 @@ export function runMartingale(input: {
     ema60,
     breakouts,
     trends,
+    confirmTrends,
     regimes,
     config,
     warmupBars = 60,
@@ -399,6 +407,8 @@ export function runMartingale(input: {
     pyramiding = false,
     trendFilter = false,
     reversalOnTrend = false,
+    entryConfirmTrend = false,
+    skipConfirmOnRollover = false,
     breakoutReversal = false,
     trendRegimeReversal = false,
     rolloverOnTakeProfit = false,
@@ -409,6 +419,7 @@ export function runMartingale(input: {
   } = config;
   const isCross = marginMode === 'cross';
   const marginModeLabel = isCross ? '全仓' : '逐仓';
+  const confirmTrendSource = confirmTrends ?? trends;
 
   const layerWeights: number[] = [];
   let weightSum = 0;
@@ -472,7 +483,7 @@ export function runMartingale(input: {
   /**
    * 下一张加仓单的价格：
    * - grid（按图示）：锚定首单价线性等距，第 k 张加仓单 = 首单价 × (1 ∓ 0.5% × k)，k 从 1 开始
-   *   经典马丁沿不利方向（多单下方 / 空单上方），反马丁沿盈利方向镜像
+   *   经典马丁沿不利方向（多单下方 / 空单上方）
    * - fixed / atr：沿当前持仓均价偏移
    */
   const nextAddPrice = (open: OpenCycle, index: number): number => {
@@ -677,6 +688,18 @@ export function runMartingale(input: {
       const slow = ema60[index];
       if (!Number.isFinite(fast) || !Number.isFinite(slow)) return;
       side = fast >= slow ? 'long' : 'short';
+    }
+    if (
+      entryConfirmTrend &&
+      confirmTrendSource &&
+      !(skipConfirmOnRollover && options?.price !== undefined)
+    ) {
+      const up = confirmTrendSource.up[index];
+      const down = confirmTrendSource.down[index];
+      const aligned =
+        (side === 'long' && up && !down) ||
+        (side === 'short' && down && !up);
+      if (!aligned) return;
     }
     const price = options?.price ?? bar.close;
     if (!(price > 0)) return;

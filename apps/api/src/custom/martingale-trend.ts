@@ -34,6 +34,8 @@ export interface MartingaleTrendInputs {
   mdi: number[];
   /** RSI(14) */
   rsi: number[];
+  /** accurate 口径的价格相对 24h VWAP 偏离阈值（%），默认 1.5 */
+  accurateVwapThreshold?: number;
 }
 
 /** 前 100 根仅预热：96 根 VWAP、OBV 20、ATR% 20 均线都需要完整窗口 */
@@ -50,7 +52,15 @@ export function buildTrendFlags(
   candles: MartingaleCandle[],
   inputs: MartingaleTrendInputs,
 ): MartingaleTrendFlags {
-  const { mode, atr, adx, pdi, mdi, rsi } = inputs;
+  const {
+    mode,
+    atr,
+    adx,
+    pdi,
+    mdi,
+    rsi,
+    accurateVwapThreshold = 1.5,
+  } = inputs;
   const length = candles.length;
   const up = new Array<boolean>(length).fill(false);
   const down = new Array<boolean>(length).fill(false);
@@ -236,13 +246,13 @@ export function buildTrendFlags(
     const vwapDev = vwapDeviation[i];
     const accurateUp =
       Number.isFinite(vwapDev) &&
-      vwapDev >= 1.5 &&
+      vwapDev >= accurateVwapThreshold &&
       obvNewHigh[i] &&
       atrExpanding &&
       !ctxUp[i];
     const accurateDown =
       Number.isFinite(vwapDev) &&
-      vwapDev <= -1.5 &&
+      vwapDev <= -accurateVwapThreshold &&
       obvNewLow[i] &&
       atrExpanding &&
       !ctxDown[i];

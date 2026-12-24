@@ -10,7 +10,10 @@ import {
   isTimeframe,
 } from '@/features/market/lib/timeframes';
 import { isView, type View } from '@/features/market/lib/views';
-import type { MartingaleTakeProfitTier } from '@/api/custom';
+import type {
+  MartingaleStopLossTier,
+  MartingaleTakeProfitTier,
+} from '@/api/custom';
 import type { MartingaleTrendRule } from '@/types/custom';
 import type { ExitMode } from '@/types/backtest';
 import type {
@@ -67,10 +70,12 @@ const DEFAULT_EMA_TREND_MARGIN: EmaTrendMarginMode = 'isolated';
 const MARTINGALE_MARGIN_STORAGE_KEY = 'btc-smart-order:martingale-margin';
 const MARTINGALE_LAYERS_STORAGE_KEY = 'btc-smart-order:martingale-layers';
 const MARTINGALE_TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
+const MARTINGALE_STOP_LOSS_STORAGE_KEY = 'btc-smart-order:martingale-stop-loss';
 const MARTINGALE_M8_RULE_STORAGE_KEY = 'btc-smart-order:martingale-m8-rule';
 const MARTINGALE_ATR_STORAGE_KEY = 'btc-smart-order:martingale-atr';
 const MARTINGALE_LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
 const MARTINGALE_TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+const MARTINGALE_STOP_LOSS_OPTIONS: MartingaleStopLossTier[] = [0, 3, 5, 8];
 const MARTINGALE_ATR_OPTIONS: MartingaleAtrMultiple[] = [2, 3, 4, 6, 8, 10];
 const MARTINGALE_M8_RULE_OPTIONS: MartingaleTrendRule[] = [
   'early',
@@ -81,6 +86,7 @@ const MARTINGALE_M8_RULE_OPTIONS: MartingaleTrendRule[] = [
 const DEFAULT_MARTINGALE_MARGIN: MartingaleMarginMode = 'isolated';
 const DEFAULT_MARTINGALE_LAYERS: 5 | 8 | 10 = 5;
 const DEFAULT_MARTINGALE_TP: MartingaleTakeProfitTier = 0.8;
+const DEFAULT_MARTINGALE_STOP_LOSS: MartingaleStopLossTier = 0;
 const DEFAULT_MARTINGALE_ATR: MartingaleAtrMultiple = 2;
 const DEFAULT_MARTINGALE_M8_RULE: MartingaleTrendRule = 'early';
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
@@ -359,6 +365,30 @@ function saveMartingaleTakeProfit(tier: MartingaleTakeProfitTier): void {
   }
 }
 
+function loadMartingaleStopLossTier(): MartingaleStopLossTier {
+  try {
+    const saved = Number(
+      window.localStorage.getItem(MARTINGALE_STOP_LOSS_STORAGE_KEY),
+    );
+    if (
+      MARTINGALE_STOP_LOSS_OPTIONS.includes(saved as MartingaleStopLossTier)
+    ) {
+      return saved as MartingaleStopLossTier;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回方案默认硬止损档位
+  }
+  return DEFAULT_MARTINGALE_STOP_LOSS;
+}
+
+function saveMartingaleStopLossTier(tier: MartingaleStopLossTier): void {
+  try {
+    window.localStorage.setItem(MARTINGALE_STOP_LOSS_STORAGE_KEY, String(tier));
+  } catch {
+    // 同上
+  }
+}
+
 function loadMartingaleAtrMultiple(): MartingaleAtrMultiple {
   try {
     const saved = Number(window.localStorage.getItem(MARTINGALE_ATR_STORAGE_KEY));
@@ -424,6 +454,8 @@ interface PreferencesState {
   martingaleMarginMode: MartingaleMarginMode;
   martingaleLayers: 5 | 8 | 10;
   martingaleTakeProfit: MartingaleTakeProfitTier;
+  /** M5 / M6 / M7 / M9 / M10 硬止损档位：0 = 方案默认，3 / 5 / 8 = 覆盖对应百分比 */
+  martingaleStopLossTier: MartingaleStopLossTier;
   /** M3 / M3L 的 ATR 动态间距倍数：2 / 3 / 4 / 6 / 8 / 10×，默认 2× */
   martingaleAtrMultiple: MartingaleAtrMultiple;
   martingaleM8Rule: MartingaleTrendRule;
@@ -441,6 +473,7 @@ interface PreferencesState {
   setMartingaleMarginMode: (mode: MartingaleMarginMode) => void;
   setMartingaleLayers: (layers: 5 | 8 | 10) => void;
   setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
+  setMartingaleStopLossTier: (tier: MartingaleStopLossTier) => void;
   setMartingaleAtrMultiple: (multiple: MartingaleAtrMultiple) => void;
   setMartingaleM8Rule: (rule: MartingaleTrendRule) => void;
 }
@@ -460,6 +493,7 @@ export const usePreferences = create<PreferencesState>((set) => ({
   martingaleMarginMode: loadMartingaleMarginMode(),
   martingaleLayers: loadMartingaleLayers(),
   martingaleTakeProfit: loadMartingaleTakeProfit(),
+  martingaleStopLossTier: loadMartingaleStopLossTier(),
   martingaleAtrMultiple: loadMartingaleAtrMultiple(),
   martingaleM8Rule: loadMartingaleM8Rule(),
   setTheme: (theme) => set({ theme }),
@@ -511,6 +545,10 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setMartingaleTakeProfit: (tier) => {
     saveMartingaleTakeProfit(tier);
     set({ martingaleTakeProfit: tier });
+  },
+  setMartingaleStopLossTier: (tier) => {
+    saveMartingaleStopLossTier(tier);
+    set({ martingaleStopLossTier: tier });
   },
   setMartingaleAtrMultiple: (multiple) => {
     saveMartingaleAtrMultiple(multiple);

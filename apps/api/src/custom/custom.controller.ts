@@ -48,7 +48,7 @@ export class CustomController {
     return this.fearGreedStrategy.run();
   }
 
-  /** 八、合约马丁格尔（2025-01-01 起全部，10 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数） */
+  /** 八、合约马丁格尔（2025-01-01 起全部，11 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 硬止损档位） */
   @Get('martingale')
   martingaleBacktest(
     @Query('margin') margin?: string,
@@ -56,6 +56,7 @@ export class CustomController {
     @Query('tp') tp?: string,
     @Query('rule') rule?: string,
     @Query('atr') atr?: string,
+    @Query('stop') stop?: string,
   ) {
     const parsedLayers = Number(layers);
     const parsedTp = Number(tp);
@@ -68,12 +69,17 @@ export class CustomController {
         ? rule
         : 'early';
     const atrMultiple = [2, 3, 4, 6, 8, 10].includes(parsedAtr) ? parsedAtr : 2;
+    const parsedStop = Number(stop);
+    const stopLossOverridePct = [3, 5, 8].includes(parsedStop)
+      ? parsedStop / 100
+      : undefined;
     return this.martingale.run(
       margin === 'cross' ? 'cross' : 'isolated',
       parsedLayers === 8 || parsedLayers === 10 ? parsedLayers : 5,
       takeProfitPct,
       trendRule,
       atrMultiple,
+      stopLossOverridePct,
     );
   }
 }

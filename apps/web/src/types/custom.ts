@@ -260,11 +260,12 @@ export type MartingaleSchemeId =
   | 'M3'
   | 'M3L'
   | 'M4'
-  | 'M4R'
   | 'M5'
   | 'M6'
   | 'M7'
-  | 'M8';
+  | 'M8'
+  | 'M9'
+  | 'M10';
 export type MartingaleTrendRule =
   | 'early'
   | 'accurate'
@@ -434,7 +435,7 @@ export interface MartingaleScheme {
     rolloverOnTakeProfit: boolean;
     recheckTrendOnRollover: boolean;
     breakoutMode: 'C2' | 'C6' | null;
-    pyramiding: boolean;
+    entryConfirmTrend: boolean;
     feeRate: number;
     maintenanceMarginRate: number;
   };

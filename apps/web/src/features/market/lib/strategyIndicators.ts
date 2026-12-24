@@ -20,11 +20,12 @@ const PRESETS: Record<
   | 'M3'
   | 'M3L'
   | 'M4'
-  | 'M4R'
   | 'M5'
   | 'M6'
   | 'M7'
-  | 'M8',
+  | 'M8'
+  | 'M9'
+  | 'M10',
   Partial<IndicatorConfig>
 > = {
   // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5 + ADX(14)
@@ -93,11 +94,7 @@ const PRESETS: Record<
   M4: {
     ema: { enabled: true, periods: [20, 60] },
   },
-  // M4R：M4 的交叉反手变体，同样使用 EMA(20,60)
-  M4R: {
-    ema: { enabled: true, periods: [20, 60] },
-  },
-  // M5：反马丁盈利加仓，同样按 EMA(20,60) 判方向
+  // M5：M4 的交叉反手变体，同样使用 EMA(20,60)
   M5: {
     ema: { enabled: true, periods: [20, 60] },
   },
@@ -116,6 +113,16 @@ const PRESETS: Record<
     ema: { enabled: true, periods: [20, 60] },
     adx: { enabled: true, period: 14 },
     rsi: { enabled: true, periods: [14] },
+  },
+  // M9：EMA 交叉反手 + 标准 6 趋势确认，主图开 EMA(20,60)，量能用于 OBV / VWAP 确认
+  M9: {
+    ema: { enabled: true, periods: [20, 60] },
+    volume: { enabled: true, maPeriods: [20] },
+  },
+  // M10：M9 的净盈亏增强版，同样展示 EMA(20,60) 与量能
+  M10: {
+    ema: { enabled: true, periods: [20, 60] },
+    volume: { enabled: true, maPeriods: [20] },
   },
 };
 
@@ -150,11 +157,12 @@ export function strategyIndicators(
     | 'M3'
     | 'M3L'
     | 'M4'
-    | 'M4R'
     | 'M5'
     | 'M6'
     | 'M7'
-    | 'M8',
+    | 'M8'
+    | 'M9'
+    | 'M10',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

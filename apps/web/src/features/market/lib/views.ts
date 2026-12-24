@@ -34,11 +34,12 @@ export type View =
   | 'M3'
   | 'M3L'
   | 'M4'
-  | 'M4R'
   | 'M5'
   | 'M6'
   | 'M7'
-  | 'M8';
+  | 'M8'
+  | 'M9'
+  | 'M10';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -242,17 +243,8 @@ export const VIEW_TABS: ViewTab[] = [
     ],
   },
   {
-    id: 'M4R',
-    label: 'M4R · EMA 交叉反手马丁',
-    icon: ShieldAlert,
-    tech: [
-      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
-      { label: 'K 线主图（仅已收盘）', id: 'kline' },
-    ],
-  },
-  {
     id: 'M5',
-    label: 'M5 · 反马丁盈利金字塔',
+    label: 'M5 · EMA 交叉反手马丁',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
@@ -293,6 +285,28 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
+  {
+    id: 'M9',
+    label: 'M9 · EMA 交叉反手趋势确认 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: '成交量 / OBV / 24h VWAP（标准 6 确认）', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M10',
+    label: 'M10 · EMA 交叉反手趋势加速 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
@@ -303,10 +317,12 @@ export const MARTINGALE_M3_FAMILY: View[] = ['M3L', 'M3'];
 /** M4 及其子策略：二级导航归为一组，三级导航再展开到具体方案 */
 export const MARTINGALE_M4_FAMILY: View[] = [
   'M4',
-  'M4R',
+  'M5',
   'M6',
   'M7',
   'M8',
+  'M9',
+  'M10',
 ];
 
 export interface MartingaleNavGroup {
@@ -315,7 +331,7 @@ export interface MartingaleNavGroup {
   views: View[];
 }
 
-/** 合约马丁格尔二级导航：M1 / M2 独立，M3 与固定做多归入「M3 系列」，M4 与全部变体归入「M4 系列」，M5 独立 */
+/** 合约马丁格尔二级导航：M1 / M2 独立，M3 与固定做多归入「M3 系列」，M4 与全部变体归入「M4 系列」 */
 export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   { id: 'M1', label: 'M1 · 经典等距马丁 2x', views: ['M1'] },
   { id: 'M2', label: 'M2 · 软马丁等距 1.5x', views: ['M2'] },
@@ -326,10 +342,9 @@ export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   },
   {
     id: 'M4-family',
-    label: 'M4 系列 · 趋势过滤及 4 个变体',
+    label: 'M4 系列 · 趋势过滤及 6 个变体',
     views: MARTINGALE_M4_FAMILY,
   },
-  { id: 'M5', label: 'M5 · 反马丁盈利金字塔', views: ['M5'] },
 ];
 
 /** 一级分类：盘面 + 九个分类，第二行展示该分类下的策略页 / 方案页 */
@@ -370,7 +385,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M4R', 'M5', 'M6', 'M7', 'M8'],
+    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10'],
   },
   { id: 'emaTrend', label: '九、双均线趋势反手', views: ['T1', 'T2', 'T3'] },
 ];

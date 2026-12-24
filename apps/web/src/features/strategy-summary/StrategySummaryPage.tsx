@@ -58,11 +58,12 @@ const MARTINGALE_IDS = [
   'M3L',
   'M3',
   'M4',
-  'M4R',
   'M5',
   'M6',
   'M7',
   'M8',
+  'M9',
+  'M10',
 ] as const;
 
 const isMartingaleKey = (key: string) =>
@@ -506,6 +507,9 @@ export function StrategySummaryPage() {
     (state) => state.martingaleAtrMultiple,
   );
   const martingaleM8Rule = usePreferences((state) => state.martingaleM8Rule);
+  const martingaleStopLossTier = usePreferences(
+    (state) => state.martingaleStopLossTier,
+  );
 
   const overview = useSignals();
   const signalsBacktest = useBacktest();
@@ -524,6 +528,7 @@ export function StrategySummaryPage() {
     martingaleTakeProfit,
     martingaleM8Rule,
     martingaleAtrMultiple,
+    martingaleStopLossTier,
   );
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
@@ -795,7 +800,11 @@ export function StrategySummaryPage() {
         : scheme?.params.breakoutReversal
           ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
           : scheme?.params.reversalOnTrend
-            ? '趋势反转反手'
+            ? scheme.id === 'M10'
+              ? '趋势加速反手'
+              : scheme.params.entryConfirmTrend
+                ? '趋势确认反手'
+                : '趋势反转反手'
             : '反手';
       const riskNote = result && risk
         ? `风险：爆仓 ${risk.liquidations} 次（${fixed(risk.liquidationRatePct, 2)}%）${risk.reversals > 0 ? ` · ${reversalLabel} ${risk.reversals} 次` : ''} · 峰值保证金 ${fixed(
@@ -858,6 +867,7 @@ export function StrategySummaryPage() {
     martingaleTakeProfit,
     martingaleAtrMultiple,
     martingaleM8Rule,
+    martingaleStopLossTier,
     overview.data,
     overview.isLoading,
     signalsBacktest.data,

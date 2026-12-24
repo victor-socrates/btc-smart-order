@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchMartingale,
+  type MartingaleStopLossTier,
   type MartingaleTakeProfitTier,
 } from '@/api/custom';
 import {
@@ -25,6 +26,7 @@ export function useMartingale(
   takeProfitTier: MartingaleTakeProfitTier = 0.8,
   m8Rule: MartingaleTrendRule = 'early',
   atrMultiple: MartingaleAtrMultiple = 2,
+  stopLossTier: MartingaleStopLossTier = 0,
 ) {
   const latest = useLatestClosedBar('15m');
   const queryKey = [
@@ -34,11 +36,19 @@ export function useMartingale(
     takeProfitTier,
     m8Rule,
     atrMultiple,
+    stopLossTier,
   ] as const;
   const query = useQuery({
     queryKey,
     queryFn: () =>
-      fetchMartingale(marginMode, layers, takeProfitTier, m8Rule, atrMultiple),
+      fetchMartingale(
+        marginMode,
+        layers,
+        takeProfitTier,
+        m8Rule,
+        atrMultiple,
+        stopLossTier,
+      ),
     staleTime: 30_000,
     retry: 1,
     retryDelay: 3_000,

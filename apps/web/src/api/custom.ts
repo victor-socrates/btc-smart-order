@@ -60,8 +60,10 @@ export async function fetchFearGreedStrategy(): Promise<FearGreedStrategyResult>
   return data;
 }
 
-/** 首次要翻页取 2025-01-01 起全部 15m 历史，再跑 10 套马丁方案，给足超时时间 */
+/** 首次要翻页取 2025-01-01 起全部 15m 历史，再跑 11 套马丁方案，给足超时时间 */
 export type MartingaleTakeProfitTier = 0.8 | 1 | 2 | 3;
+/** 硬止损档位：0 = 方案默认，其余覆盖 M5 / M6 / M7 / M9 / M10 的硬止损比例（%） */
+export type MartingaleStopLossTier = 0 | 3 | 5 | 8;
 
 export async function fetchMartingale(
   marginMode: MartingaleMarginMode = 'isolated',
@@ -69,6 +71,7 @@ export async function fetchMartingale(
   takeProfitTier: MartingaleTakeProfitTier = 0.8,
   m8Rule: MartingaleTrendRule = 'early',
   atrMultiple: MartingaleAtrMultiple = 2,
+  stopLossTier: MartingaleStopLossTier = 0,
 ): Promise<MartingaleResponse> {
   const { data } = await api.get<MartingaleResponse>('/custom/martingale', {
     params: {
@@ -77,6 +80,7 @@ export async function fetchMartingale(
       tp: takeProfitTier,
       rule: m8Rule,
       atr: atrMultiple,
+      ...(stopLossTier ? { stop: stopLossTier } : {}),
     },
     timeout: 420_000,
   });
