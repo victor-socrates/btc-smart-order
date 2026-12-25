@@ -35,6 +35,7 @@ import type { TradeFocusRequest } from '@/features/market/hooks/useTradeFocus';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { tdSequential } from '@/features/market/lib/td';
 import { adxSeries } from '@/features/market/lib/adx';
+import { cciSeries } from '@/features/market/lib/cci';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 
 /** 开仓订单阶梯的一档：初始订单 / 加仓单 #k */
@@ -56,7 +57,7 @@ export interface ChartMarker {
   pnl: number;
   /** 开仓依据（含当时数值），hover 卡片里逐条展示 */
   notes?: string[];
-  /** 开仓那根 K 线的市场状态（震荡市 / 趋势市与三项投票依据） */
+  /** 开仓那根 K 线的市场状态（震荡市 / 趋势市，仅 BOLL 带宽分位） */
   market?: RegimeEvidence | null;
   /** 平仓原因 */
   reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
@@ -192,6 +193,7 @@ const SUB_PANES = [
   'pane_rsi',
   'pane_macd',
   'pane_kdj',
+  'pane_cci',
   'pane_adx',
   'pane_vol',
   'pane_mavol',
@@ -211,6 +213,7 @@ const SUB_PANE_HEIGHTS: Record<(typeof SUB_PANES)[number], number> = {
   pane_rsi: 120,
   pane_macd: 146,
   pane_kdj: 120,
+  pane_cci: 120,
   pane_adx: 120,
   pane_vol: 146,
   pane_mavol: 110,
@@ -241,6 +244,8 @@ function enabledSubPanes(config: IndicatorConfig): (typeof SUB_PANES)[number][] 
         return config.macd.enabled;
       case 'pane_kdj':
         return config.kdj.enabled;
+      case 'pane_cci':
+        return config.cci.enabled;
       case 'pane_adx':
         return config.adx.enabled;
       case 'pane_vol':
@@ -392,6 +397,22 @@ registerIndicator({
 });
 
 /**
+ * CCI：自定义指标模板，算法与后端回测同源（lib/cci.ts）。
+ * 典型价相对 20 期均线的偏离，用平均绝对偏差归一化；输出无固定边界。
+ */
+registerIndicator({
+  name: 'CCI',
+  shortName: 'CCI',
+  calcParams: [20],
+  figures: [{ key: 'cci', title: 'CCI: ', type: 'line' }],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 20;
+    const series = cciSeries(dataList, period);
+    return dataList.map((_, index) => ({ cci: series[index] }));
+  },
+});
+
+/**
  * 纵轴守卫：klinecharts 的副图纵轴按可见数据自适应，RSI 只在 20–80 波动时
  * 70 / 30 参考线和中性色带会被挤出画布。这里在副图里叠一个不可见的 0–100
  * 常量指标，把 KDJ / RSI 的纵轴固定在 AiCoin 的 0–100 口径上。
@@ -446,6 +467,8 @@ const RSI_GUIDES = [70, 30];
 const RSI_BAND: [number, number] = [30, 70];
 /** ADX 副图：25 为常见的趋势/震荡分界参考线 */
 const ADX_GUIDES = [25];
+/** CCI 副图：+100 / 0 / −100 三条参考线（超买 / 均值 / 超卖） */
+const CCI_GUIDES = [100, 0, -100];
 
 /** 参考线：1px 长虚线（10 实 10 空），比网格亮一点、比指标线淡，画在指标线之下 */
 function drawGuideLines(
@@ -535,6 +558,7 @@ function drawGuideAxisTags(
   [
     { paneId: 'pane_kdj', values: KDJ_GUIDES },
     { paneId: 'pane_rsi', values: RSI_GUIDES },
+    { paneId: 'pane_cci', values: CCI_GUIDES },
     { paneId: 'pane_adx', values: ADX_GUIDES },
   ].forEach(({ paneId, values }) => {
     const dom = chart.getDom(paneId);
@@ -747,6 +771,25 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
       { id: 'pane_kdj', height: SUB_PANE_HEIGHTS.pane_kdj, minHeight: 56 },
     );
     createRangeGuard(chart, 'pane_kdj');
+  }
+  if (config.cci.enabled) {
+    chart.createIndicator(
+      {
+        name: 'CCI',
+        calcParams: [config.cci.period],
+        precision: 2,
+        styles: {
+          lines: palette.cci.map((color) => lineStyle(color)),
+        },
+        // +100 / 0 / −100 三条横向参考线
+        draw: ({ ctx, bounding, yAxis }) => {
+          drawGuideLines(ctx, bounding, yAxis, CCI_GUIDES, palette);
+          return false;
+        },
+      },
+      false,
+      { id: 'pane_cci', height: SUB_PANE_HEIGHTS.pane_cci, minHeight: 56 },
+    );
   }
   if (config.adx.enabled) {
     chart.createIndicator(
@@ -2285,6 +2328,15 @@ export function ChartPanel({
         2,
       );
     }
+    if (config.cci.enabled) {
+      pushSubPane(
+        'pane_cci',
+        'CCI',
+        palette.cci,
+        `CCI(${config.cci.period})`,
+        2,
+      );
+    }
     if (config.adx.enabled) {
       pushSubPane(
         'pane_adx',
@@ -2636,7 +2688,9 @@ export function ChartPanel({
               >
                 {markerHover.marker.market.label === 'range' ? '震荡市' : '趋势市'}
               </b>
-              <em>{markerHover.marker.market.votes}/3 票趋势</em>
+              <em>
+                {`${markerHover.marker.market.bandPct ?? '--'}% 分位`}
+              </em>
             </div>
           ) : null}
           {markerHover.marker.market ? (

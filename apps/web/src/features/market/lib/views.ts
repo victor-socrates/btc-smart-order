@@ -39,7 +39,9 @@ export type View =
   | 'M7'
   | 'M8'
   | 'M9'
-  | 'M10';
+  | 'M10'
+  | 'M11'
+  | 'M12';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -59,8 +61,8 @@ export interface ViewTab {
 
 /**
  * 技术项取自 apps/api/src/signals/strategies.ts 里各 evaluateX 实际计算的指标：
- * 只有能在底部指标栏开关的（MA / EMA / BOLL / MACD / KDJ / RSI / ADX / VOLUME / TD）才挂 indicator，
- * CCI、BBI、ATR、一目、鳄鱼线、通道类、VPVR 等没有独立开关，只做展示。
+ * 只有能在底部指标栏开关的（MA / EMA / BOLL / MACD / KDJ / RSI / CCI / ADX / VOLUME / TD）才挂 indicator，
+ * BBI、ATR、一目、鳄鱼线、通道类、VPVR 等没有独立开关，只做展示。
  */
 export const VIEW_TABS: ViewTab[] = [
   {
@@ -76,16 +78,13 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'A',
-    label: '策略 A · 反转共振',
+    label: '策略 A · 区间波段',
     icon: Activity,
     tech: [
-      { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
-      { label: 'RSI(14)', id: 'rsi', indicator: 'rsi' },
-      { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
-      { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
-      { label: 'CCI(20)', id: 'cci' },
-      { label: 'ADX(14)', id: 'adx', indicator: 'adx' },
-      { label: '成交量/MA5', id: 'volume', indicator: 'volume' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+      { label: 'ADX(14) · 区间过滤', id: 'adx', indicator: 'adx' },
+      { label: 'ATR(14) · 区间宽度 / 止损缓冲', id: 'atr' },
+      { label: '区间上下沿（144 根高低点）' },
     ],
   },
   {
@@ -287,23 +286,46 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M9',
-    label: 'M9 · EMA 交叉反手趋势确认 2x',
+    label: 'M9 · EMA 交叉反手趋势加速 2x',
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
-      { label: '成交量 / OBV / 24h VWAP（标准 6 确认）', id: 'volume', indicator: 'volume' },
+      { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M10',
-    label: 'M10 · EMA 交叉反手趋势加速 2x',
+    label: 'M10 · M5 趋势市软马丁切换',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
+      { label: 'EMA(20,60) · 方向过滤与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M11',
+    label: 'M11 · M9 趋势市软马丁切换',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60) · 方向过滤与交叉反手', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M12',
+    label: 'M12 · M9 趋势确认软马丁',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60) · 方向过滤与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 0.7%）', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -323,6 +345,8 @@ export const MARTINGALE_M4_FAMILY: View[] = [
   'M8',
   'M9',
   'M10',
+  'M11',
+  'M12',
 ];
 
 export interface MartingaleNavGroup {
@@ -342,7 +366,7 @@ export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   },
   {
     id: 'M4-family',
-    label: 'M4 系列 · 趋势过滤及 6 个变体',
+    label: 'M4 系列 · 趋势过滤及 8 个变体',
     views: MARTINGALE_M4_FAMILY,
   },
 ];
@@ -370,7 +394,7 @@ export interface ViewGroup {
 /**
  * 分类归属按策略 meta：趋势分类 = A/B/C、通道 = E、形态 = D、量价 = F，
  * 情绪单独一页，KDJ 双周期拐点共振与恐惧指数极值确认各自单独一档。
- * meta 里没有「分类」字段，A、B 的名称分别是「反转共振」
+ * meta 里没有「分类」字段，A、B 的名称分别是「区间波段」
  * 与「趋势回调」，这里只按归属并入趋势分类，不改策略自身名称。
  */
 export const VIEW_GROUPS: ViewGroup[] = [
@@ -385,7 +409,7 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10'],
+    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
   },
   { id: 'emaTrend', label: '九、双均线趋势反手', views: ['T1', 'T2', 'T3'] },
 ];

@@ -1,7 +1,7 @@
 import { Activity, BarChart3, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
-import { TECH_DOCS, type TechId } from '@/features/signals/techInfo';
+import { TECH_DOCS, TECH_TIMINGS, techTimingSection, type TechId } from '@/features/signals/techInfo';
 
 interface Props {
   config: IndicatorConfig;
@@ -34,15 +34,16 @@ const GROUPS: BarGroup[] = [
       { key: 'ema', label: 'EMA', kind: 'main' },
       { key: 'boll', label: 'BOLL', kind: 'main' },
       { key: 'adx', label: 'ADX', kind: 'sub' },
+      { key: 'macd', label: 'MACD', kind: 'sub' },
     ],
   },
   {
     title: '动量/震荡',
     icon: Activity,
     items: [
-      { key: 'macd', label: 'MACD', kind: 'sub' },
       { key: 'kdj', label: 'KDJ', kind: 'sub' },
       { key: 'rsi', label: 'RSI', kind: 'sub' },
+      { key: 'cci', label: 'CCI', kind: 'sub' },
     ],
   },
   {
@@ -66,15 +67,18 @@ const DOC_ID: Partial<Record<ItemKey, TechId>> = {
   macd: 'macd',
   kdj: 'kdj',
   rsi: 'rsi',
+  cci: 'cci',
   adx: 'adx',
   volume: 'volume',
+  mavol: 'mavol',
   td: 'td',
 };
 
 /**
  * 盘面底部的指标栏：按类别分组，点一下即开/关对应指标。
- * 主图（MA / EMA / BOLL）可以同时叠多个，副图（MACD / KDJ / RSI / ADX / VOLUME / MAVOL / TD）
- * 各占一块独立副图，两组的选中状态互不影响。
+ * MACD 按文档口径归入趋势组（趋势加速度计）；主图（MA / EMA / BOLL）可以同时叠多个，
+ * 副图（MACD / KDJ / RSI / CCI / ADX / VOLUME / MAVOL / TD）各占一块独立副图，
+ * 每个指标标签下方附带时间属性（偏领先 / 居中 / 滞后 / 最滞后 / 实时）。
  */
 export function IndicatorBar({ config, onChange }: Props) {
   const toggle = (key: keyof IndicatorConfig) => {
@@ -109,6 +113,7 @@ export function IndicatorBar({ config, onChange }: Props) {
             const active = config[key].enabled;
             const docId = DOC_ID[item.key];
             const doc = docId ? TECH_DOCS[docId] : null;
+            const timing = docId ? TECH_TIMINGS[docId] : undefined;
             const tip = doc
               ? {
                   title: doc.name,
@@ -117,21 +122,15 @@ export function IndicatorBar({ config, onChange }: Props) {
                   width: doc.detail ? 420 : undefined,
                   sections: [
                     { label: '计算方法', content: doc.formula },
+                    ...(docId ? [techTimingSection(docId)] : []),
                     ...(doc.detail ?? []),
                     { label: '当前参数', content: doc.params(config) },
                   ],
                   footer: active ? '点击关闭该指标' : '点击开启该指标',
                 }
               : {
-                  title: 'MAVOL · 成交量均线',
+                  title: item.label,
                   meta: kindLabel,
-                  description: '成交量均线，叠加在成交量副图上。',
-                  sections: [
-                    {
-                      label: '当前参数',
-                      content: `MAVOL(${config.mavol.periods.join(', ')})`,
-                    },
-                  ],
                   footer: active ? '点击关闭该指标' : '点击开启该指标',
                 };
             return (
@@ -142,7 +141,12 @@ export function IndicatorBar({ config, onChange }: Props) {
                   aria-pressed={active}
                   onClick={() => toggle(key)}
                 >
-                  {item.label}
+                  <span className="indicator-chip-label">{item.label}</span>
+                  {timing ? (
+                    <span className={`indicator-timing timing-${timing.tone}`}>
+                      {timing.label}
+                    </span>
+                  ) : null}
                 </button>
               </Tooltip>
             );

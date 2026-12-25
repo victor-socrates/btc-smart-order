@@ -13,6 +13,7 @@ export type MarketRegime = 'range' | 'trend';
 
 export interface RegimeEvidence {
   label: MarketRegime;
+  gate?: 'three-vote' | 'band-only';
   adx: number | null;
   adxTrend: boolean;
   bandWidth: number | null;

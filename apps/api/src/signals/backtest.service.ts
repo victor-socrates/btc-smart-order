@@ -19,10 +19,26 @@ import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type { StrategyId } from './types';
 
+/** 趋势策略 B / C 的止损 × 固定止盈组合回测 */
+export interface TrendExitVariant {
+  key: string;
+  /** 止损口径：ATR 止损 / 没有止损 */
+  stopMode: 'atr' | 'none';
+  /** 固定止盈百分比（按开仓价） */
+  takeProfitPct: number;
+  label: string;
+  note: string;
+  result: SimResult;
+}
+
+const TREND_TAKE_PROFITS = [1, 2, 3, 5] as const;
+
 export interface BacktestStrategyResult {
   id: StrategyId;
   /** 同一份逐根信号，按两种离场口径各回放一遍 */
   modes: Record<ExitMode, SimResult>;
+  /** 仅趋势策略 B / C：止损（ATR / 无）× 固定止盈（1% / 2% / 3% / 5%）组合 */
+  exitVariants?: TrendExitVariant[];
 }
 
 export interface BacktestResult {
@@ -136,10 +152,11 @@ export class BacktestService {
       // 每根 K 线最多一个信号，多空双向都保留
       const signals: (SimSignal | null)[] = new Array(candles.length).fill(null);
       for (let i = MIN_INDEX; i < candles.length; i += 1) {
-        // 市况闸门：与策略适用市况不匹配时，当根信号直接作废（只用当时及之前的数据）
+        // 市况闸门：与策略适用市况不匹配时，当根信号直接作废（只用当时及之前的数据）；
+        // 所有策略统一使用 BOLL 带宽分位判定（仅带宽一项）
         const regime = regimes[i]?.label;
         if (!regime) continue;
-        if (meta.regime !== 'both' && meta.regime !== regime) continue;
+        if (strategy !== 'A' && meta.regime !== 'both' && meta.regime !== regime) continue;
         const output = evaluateAt(strategy, candles, series, i);
         if (!output) continue;
         signals[i] = {
@@ -161,13 +178,61 @@ export class BacktestService {
           maxBars: meta.risk.maxBars,
           stopAtr: meta.risk.stopAtr,
           takeAtr: meta.risk.takeAtr,
+          useSignalExit: strategy === 'A',
           funding,
           signalAt: (index) => signals[index],
         });
 
+      let exitVariants: TrendExitVariant[] | undefined;
+      if (strategy === 'B' || strategy === 'C') {
+        exitVariants = [];
+        for (const stopMode of ['atr', 'none'] as const) {
+          for (const takeProfitPct of TREND_TAKE_PROFITS) {
+            const variantSignals = signals.map((signal, index) => {
+              if (!signal) return null;
+              const entry = candles[index].close;
+              const takeProfit =
+                signal.side === 'long'
+                  ? entry * (1 + takeProfitPct / 100)
+                  : entry * (1 - takeProfitPct / 100);
+              return {
+                side: signal.side,
+                stopLoss: stopMode === 'atr' ? signal.stopLoss : undefined,
+                takeProfit,
+                noStop: stopMode === 'none',
+                notes: signal.notes,
+              };
+            });
+            const result = runSimulation({
+              idPrefix: `bt-${strategy}-${stopMode}-${takeProfitPct}`,
+              candles,
+              startIndex: MIN_INDEX,
+              mode: 'atr',
+              regimes,
+              atr: series.atr,
+              maxBars: meta.risk.maxBars,
+              stopAtr: meta.risk.stopAtr,
+              takeAtr: meta.risk.takeAtr,
+              funding,
+              signalAt: (index) => variantSignals[index],
+            });
+            const stopLabel = stopMode === 'atr' ? `ATR 止损(${meta.risk.stopAtr}×ATR)` : '没有止损';
+            exitVariants.push({
+              key: `${stopMode}-${takeProfitPct}`,
+              stopMode,
+              takeProfitPct,
+              label: `${stopLabel} + 固定止盈 ${takeProfitPct}%`,
+              note: `${stopLabel}；止盈：多头 开仓价 × (1 + ${takeProfitPct}%)，空头 开仓价 × (1 − ${takeProfitPct}%)；持有满 ${meta.risk.maxBars} 根 15m 超时平仓`,
+              result,
+            });
+          }
+        }
+      }
+
       strategies[strategy] = {
         id: strategy,
         modes: { atr: run('atr'), reverse: run('reverse') },
+        ...(exitVariants ? { exitVariants } : {}),
       };
     });
 

@@ -64,6 +64,8 @@ const MARTINGALE_IDS = [
   'M8',
   'M9',
   'M10',
+  'M11',
+  'M12',
 ] as const;
 
 const isMartingaleKey = (key: string) =>
@@ -118,7 +120,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '市况判定',
-    text: 'ADX(14) ≥ 25、布林带宽近 96 根分位 ≥ 60%、偏离 MA20 的 ATR 倍数分位 ≥ 60%，三项 ≥ 2 票为趋势市，否则震荡市',
+    text: '所有策略统一仅用 BOLL 判断市况：布林带宽近 96 根分位 ≥ 60% 为趋势市，< 60% 为震荡市（至少 48 个样本）',
   },
   {
     title: '策略过滤',
@@ -548,7 +550,16 @@ export function StrategySummaryPage() {
       const base = STRATEGY_BASES[id];
       const meta = metaById.get(id);
       const rules = meta?.rules ?? [];
-      const exits = (mode === 'atr' ? meta?.exits : meta?.exitsReverse) ?? [];
+      // 趋势策略 B / C 没有反手模式：固定展示「ATR 止损 + 固定止盈 5%」默认组合，
+      // 其余组合与数据可在策略 B / C 页的「止损 × 固定止盈回测对比」里查看
+      const isTrendExit = id === 'B' || id === 'C';
+      const exits = isTrendExit
+        ? meta?.exits ?? []
+        : (mode === 'atr' ? meta?.exits : meta?.exitsReverse) ?? [];
+      const variants = signalsBacktest.data?.strategies[id]?.exitVariants;
+      const result = isTrendExit && variants?.length
+        ? (variants.find((variant) => variant.key === 'atr-5')?.result ?? variants[0].result)
+        : signalsBacktest.data?.strategies[id]?.modes[mode] ?? null;
       cardMap[id] = {
         key: id,
         label: meta?.label ?? base.label,
@@ -564,7 +575,7 @@ export function StrategySummaryPage() {
           {
             key: id,
             label: '',
-            result: signalsBacktest.data?.strategies[id]?.modes[mode] ?? null,
+            result,
             from: signalsBacktest.data?.from ?? null,
             to: signalsBacktest.data?.to ?? null,
           },
@@ -800,7 +811,7 @@ export function StrategySummaryPage() {
         : scheme?.params.breakoutReversal
           ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
           : scheme?.params.reversalOnTrend
-            ? scheme.id === 'M10'
+            ? scheme.id === 'M9' || scheme.id === 'M11'
               ? '趋势加速反手'
               : scheme.params.entryConfirmTrend
                 ? '趋势确认反手'

@@ -115,6 +115,8 @@ export interface SimSignal {
   side: Side;
   stopLoss?: number;
   takeProfit?: number;
+  /** ATR 口径下不设止损（只靠止盈与超时离场） */
+  noStop?: boolean;
   /** 开仓依据，写进成交明细与 K 线 hover 卡片 */
   notes: string[];
 }
@@ -152,7 +154,7 @@ export interface SimTrade {
   reason: TradeReason;
   barsHeld: number;
   entryNotes: string[];
-  /** 开仓那根 K 线的市场状态（ADX + 布林带宽 + 均线偏离三项投票） */
+  /** 开仓那根 K 线的市场状态（仅 BOLL 带宽分位判定趋势市 / 震荡市） */
   regime: MarketRegime | null;
   /** 判定依据，鼠标悬停时展示 */
   market: RegimeEvidence | null;
@@ -350,7 +352,7 @@ export const MODE_META: Record<ExitMode, { label: string; note: string }> = {
   },
   reverse: {
     label: '反手模式',
-    note: '无止损无止盈无超时，反向信号即平旧仓并同时反向开仓，手续费按「平 + 开」两笔计；按 OKX 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率）',
+    note: '默认无止损无止盈无超时，反向信号即平旧仓并同时反向开仓（策略自带区间止损 / 对侧目标时同时执行），手续费按「平 + 开」两笔计；按 OKX 8 小时结算点逐期扣资金费（多头付正费率、空头收正费率）',
   },
 };
 
@@ -380,6 +382,8 @@ export function runSimulation(input: {
   marginMode?: MarginMode;
   /** 反手模式固定止损（仅 mode='reverse' 生效）：按开仓价百分比或开仓那根的 ATR(14) 倍数；未设置则沿用无止损反手 */
   stopLoss?: ReverseStopLoss;
+  /** 反手模式是否采用信号自带的止损 / 止盈价（目前仅策略 A 的区间边界目标开启；未提供时仍走原无止损无目标口径） */
+  useSignalExit?: boolean;
   /** 补齐后的资金费率历史结算点（仅反手模式用于逐期扣费；缺失的时间段按 0 未计并标注） */
   funding?: FundingRatePoint[];
   signalAt: (index: number) => SimSignal | null;
@@ -398,6 +402,7 @@ export function runSimulation(input: {
     maintenanceMarginRate = MAINTENANCE_MARGIN_RATE,
     marginMode = 'isolated',
     stopLoss,
+    useSignalExit = false,
     funding = [],
     signalAt,
   } = input;
@@ -530,9 +535,10 @@ export function runSimulation(input: {
     if (position && mode === 'atr') {
       position.barsHeld += 1;
       const hitStop =
-        position.side === 'long'
+        position.stopLoss > 0 &&
+        (position.side === 'long'
           ? bar.low <= position.stopLoss
-          : bar.high >= position.stopLoss;
+          : bar.high >= position.stopLoss);
       const hitTake =
         position.side === 'long'
           ? bar.high >= position.takeProfit
@@ -570,6 +576,28 @@ export function runSimulation(input: {
         );
         position = null;
         stoppedThisBar = true;
+      }
+    }
+
+    // 反手模式的策略级止盈（仅 useSignalExit 且信号自带 takeProfit 时生效）：
+    // 到达策略止盈目标先按目标价平仓，当根若再有反向确认信号可在收盘反手
+    if (position && mode === 'reverse' && useSignalExit && position.takeProfit > 0) {
+      const hitTake =
+        position.side === 'long'
+          ? bar.high >= position.takeProfit
+          : bar.low <= position.takeProfit;
+      if (hitTake) {
+        balance = closePosition(
+          trades,
+          equity,
+          position,
+          position.takeProfit,
+          bar.timestamp,
+          balance,
+          'tp',
+          i,
+        );
+        position = null;
       }
     }
 
@@ -656,8 +684,10 @@ export function runSimulation(input: {
         entryPrice: bar.close,
         equityAtEntry: balance,
         qty: roundedQty,
-        stopLoss: reverseStopPrice(signal.side, bar.close, i),
-        takeProfit: 0,
+        stopLoss:
+          (useSignalExit ? signal.stopLoss : undefined) ??
+          reverseStopPrice(signal.side, bar.close, i),
+        takeProfit: useSignalExit ? (signal.takeProfit ?? 0) : 0,
         liquidationPrice: liquidationEnabled
           ? isCross
             ? crossLiquidationPrice(
@@ -686,15 +716,24 @@ export function runSimulation(input: {
 
     const entry = bar.close;
     const atrValue = atr[i];
-    const stopLoss =
-      signal.stopLoss ??
-      (signal.side === 'long' ? entry - stopAtr * atrValue : entry + stopAtr * atrValue);
+    const noStop = Boolean(signal.noStop);
+    const stopLoss = noStop
+      ? 0
+      : (signal.stopLoss ??
+        (signal.side === 'long' ? entry - stopAtr * atrValue : entry + stopAtr * atrValue));
     const takeProfit =
       signal.takeProfit ??
       (signal.side === 'long' ? entry + takeAtr * atrValue : entry - takeAtr * atrValue);
-    if (!Number.isFinite(stopLoss) || !Number.isFinite(takeProfit)) continue;
-    if (signal.side === 'long' ? !(stopLoss < entry && takeProfit > entry) : !(stopLoss > entry && takeProfit < entry)) {
-      continue;
+    if (!Number.isFinite(takeProfit)) continue;
+    if (noStop) {
+      if (signal.side === 'long' ? !(takeProfit > entry) : !(takeProfit < entry)) {
+        continue;
+      }
+    } else {
+      if (!Number.isFinite(stopLoss)) continue;
+      if (signal.side === 'long' ? !(stopLoss < entry && takeProfit > entry) : !(stopLoss > entry && takeProfit < entry)) {
+        continue;
+      }
     }
 
     // 固定本金模式：每笔保证金固定 10,000 USDT，名义 = 保证金 × 杠杆

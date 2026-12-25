@@ -27,7 +27,8 @@ import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
-import { TECH_DOCS, techUsage } from '@/features/signals/techInfo';
+import { TECH_DOCS, techTimingSection, techUsage } from '@/features/signals/techInfo';
+import { TechChipContent } from '@/features/signals/TechChipContent';
 import {
   ANNUALIZED_RETURN_TIP,
   REGIME_LABEL,
@@ -250,6 +251,7 @@ export function EmaTrendView({
       description: doc.role,
       sections: [
         { label: '计算方法', content: doc.formula },
+        techTimingSection(id),
         { label: '本策略用法', content: techUsage(id, usageKey) },
         { label: '当前参数', content: doc.params(config) },
       ],
@@ -418,7 +420,9 @@ export function EmaTrendView({
                 if (!key) {
                   return (
                     <Tooltip key={item.label} focusable {...(tip ?? { title: item.label })}>
-                      <span className="tech-chip static">{item.label}</span>
+                      <span className="tech-chip static">
+                        <TechChipContent label={item.label} id={item.id} />
+                      </span>
                     </Tooltip>
                   );
                 }
@@ -432,7 +436,7 @@ export function EmaTrendView({
                         onConfigChange({ ...config, [key]: { ...config[key], enabled: true } })
                       }
                     >
-                      {item.label}
+                      <TechChipContent label={item.label} id={item.id} />
                     </button>
                   </Tooltip>
                 );

@@ -454,7 +454,7 @@ interface PreferencesState {
   martingaleMarginMode: MartingaleMarginMode;
   martingaleLayers: 5 | 8 | 10;
   martingaleTakeProfit: MartingaleTakeProfitTier;
-  /** M5 / M6 / M7 / M9 / M10 硬止损档位：0 = 方案默认，3 / 5 / 8 = 覆盖对应百分比 */
+  /** M5 / M6 / M7 / M9 / M10 / M11 硬止损档位：0 = 方案默认，3 / 5 / 8 = 覆盖对应百分比 */
   martingaleStopLossTier: MartingaleStopLossTier;
   /** M3 / M3L 的 ATR 动态间距倍数：2 / 3 / 4 / 6 / 8 / 10×，默认 2× */
   martingaleAtrMultiple: MartingaleAtrMultiple;

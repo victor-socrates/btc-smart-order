@@ -32,74 +32,98 @@ const COLUMNS: MartingaleColumn[] = [
   { label: '开仓', width: '9.5%', mono: true, tip: '本轮首单开仓时间（第一层成交）' },
   {
     label: '持仓时长',
-    width: '6.8%',
+    width: '6.4%',
     tip: '平仓时间 − 首单开仓时间；未平仓位按首单到最新已收盘 K 线计算',
   },
   { label: '方向', width: '3%' },
-  { label: '首单价', width: '5.4%', numeric: true, tip: '第一层开仓成交价' },
+  {
+    label: '类别',
+    width: '8%',
+    tip: '按本轮开首单时确定的加仓倍数分类：2x 为经典二叉马丁，<2x 为软马丁（1.5x / 1.9x）；M10 / M11 / M12 每轮由 BOLL 带宽分位决定本轮用哪一种，一轮内固定',
+  },
+  { label: '首单价', width: '5.2%', numeric: true, tip: '第一层开仓成交价' },
   {
     label: '持仓均价',
-    width: '5.6%',
+    width: '5.4%',
     numeric: true,
     tip: '各层 BTC 数量加权后的持仓均价；悬停可看逐层加仓价格',
   },
-  { label: '出场价', width: '5.2%', numeric: true, tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按 EMA 交叉确认当根 15m 收盘价，突破止损按突破信号确认当根 15m 收盘价' },
-  { label: 'BTC 数量', width: '5.2%', numeric: true, tip: '各层 BTC 数量合计' },
+  { label: '出场价', width: '5%', numeric: true, tip: '整轮平仓价；爆仓按强平价（跳空按开盘价），趋势反转反手按 EMA 交叉确认当根 15m 收盘价，突破止损按突破信号确认当根 15m 收盘价' },
+  { label: 'BTC 数量', width: '5%', numeric: true, tip: '各层 BTC 数量合计' },
   {
     label: '名义 / 保证金',
-    width: '6.8%',
+    width: '6.5%',
     numeric: true,
     tip: '名义 = 各层开仓名义合计；保证金 = 各层名义 ÷ 杠杆（初始保证金，逐仓下为本轮占用，全仓下由整个账户权益共同担保）',
   },
   {
     label: '强平价',
-    width: '5.4%',
+    width: '5.2%',
     numeric: true,
     tip: '按所选保证金模式（逐仓按最终持仓均价，全仓按账户整体权益）、10x 杠杆与维持保证金率 0.5% 计算的强平价；悬停可看首单强平价与期间最小强平缓冲',
   },
   {
     label: '最大浮亏',
-    width: '6%',
+    width: '5.8%',
     numeric: true,
     tip: '本轮持仓期间相对本轮起始权益的最大浮亏（含已付手续费与资金费），正数展示为 −金额；百分比相对本轮起始权益',
   },
   {
     label: '盈亏',
-    width: '6.4%',
+    width: '6.2%',
     numeric: true,
     tip: '整轮净盈亏 = 方向 × (出场价 − 持仓均价) × 总数量 − 手续费（开仓 + 加仓 + 平仓）− 资金费',
   },
   {
     label: '资金费',
-    width: '5.2%',
+    width: '5%',
     numeric: true,
     tip: '按 8 小时结算点对当前持仓逐期计费：每期 = 持仓 BTC 数量 × 结算时价格 × 当期费率；多头付正费率、空头收正费率，正数 = 净支付，负数 = 净收取',
   },
   {
     label: '盈亏净值',
-    width: '5.8%',
+    width: '5.6%',
     numeric: true,
     tip: '整轮平仓后的账户盈亏净值 = 固定本金 100,000 + 截至本轮的累计已实现盈亏',
   },
   {
     label: '市场',
-    width: '6.2%',
-    tip: '按开首单那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）：≥2 票为趋势市，否则震荡市；仅作复盘标注，不参与马丁格尔开仓过滤',
+    width: '5.5%',
+    tip: '按开首单那根 K 线的市况判定（布林带宽分位）：BOLL(20,2) 带宽近 96 根分位 ≥60% 为趋势市，<60% 为震荡市；仅作复盘标注，不参与马丁格尔开仓过滤',
   },
   {
     label: '平仓原因',
-    width: '7.5%',
-    tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M5 / M9 / M10：EMA20/60 金叉死叉）/ 趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘平旧轮并同价反手，同向不动、空仓不追）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）',
+    width: '6.5%',
+    tip: '止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（M5 / M9：EMA20/60 金叉死叉）/ 趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘平旧轮并同价反手，同向不动、空仓不追）/ 突破止损（M6 C2 / M7 C6：持空遇放量向上突破或持多遇放量向下突破时，方向相反才收盘止损；下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作）/ M10 与 M5 相同：EMA20/60 金叉 / 死叉当根 15m 收盘反手；止盈与硬止损按页面档位配置（止盈默认 0.8%、硬止损默认 5%，可选 3% / 5% / 8%），离场按所选止盈、所选硬止损、趋势反转反手、强平与止盈滚动续单/ M11 与 M9 相同（放宽到 VWAP 1.0%，续单免确认）',
   },
   {
     label: '开仓依据',
-    width: '10%',
+    width: '6.2%',
     tip: '首单依据、逐层加仓记录、持仓均价、强平价、反手触发与浮亏记录；悬停查看完整内容',
   },
 ];
 
 function qtyText(qty: number): string {
   return qty.toFixed(8).replace(/\.?0+$/, '') || '0';
+}
+
+function categoryInfo(
+  multiplier: number,
+  regimeTrend: boolean | null,
+): { label: string; tip: string } {
+  const soft = multiplier < 1.999999;
+  const kind = soft ? '软马丁' : '经典二叉马丁';
+  const rate = `${Number(multiplier.toFixed(2))}x`;
+  const regime =
+    regimeTrend === null
+      ? ''
+      : `；本轮 BOLL 带宽分位 ${regimeTrend ? '≥ 阈值 → 宽幅/趋势市' : '< 阈值 → 常态/震荡市'}`;
+  return {
+    label: `${kind} ${rate}`,
+    tip: soft
+      ? `软马丁（本轮加仓倍数 ${rate}）：首单名义更大、加仓斜率更小，满层摊低均价能力弱于 2x；按开首单时的倍数计算${regime}。`
+      : `经典二叉马丁（本轮加仓倍数 ${rate}）：每层按上一层的 ${rate} 名义加仓${regime}。`,
+  };
 }
 
 function formatDuration(entryTs: number, exitTs: number): string {
@@ -432,6 +456,16 @@ export function MartingaleTradeTable({
                     {SIDE_LABEL[trade.side]}
                   </span>
                 </td>
+                <td>
+                  <Tooltip
+                    title="类别"
+                    meta={categoryInfo(trade.multiplier, trade.regimeTrend).label}
+                    content={categoryInfo(trade.multiplier, trade.regimeTrend).tip}
+                    focusable
+                  >
+                    <span>{categoryInfo(trade.multiplier, trade.regimeTrend).label}</span>
+                  </Tooltip>
+                </td>
                 <td className="num-cell">{fixed(trade.firstEntryPrice, 1)}</td>
                 <td className="num-cell">
                   <Tooltip {...avgTip(trade)} focusable>
@@ -521,12 +555,6 @@ export function MartingaleTradeTable({
                         : trade.regime === 'range'
                           ? REGIME_LABEL.range
                           : '—'}
-                      {trade.market ? (
-                        <span className="regime-votes">
-                          {' '}
-                          {trade.market.votes}/3
-                        </span>
-                      ) : null}
                     </span>
                   </Tooltip>
                 </td>
@@ -588,6 +616,16 @@ export function MartingaleTradeTable({
                 <span className={`side-badge ${floating.side}`}>
                   {SIDE_LABEL[floating.side]}
                 </span>
+              </td>
+              <td>
+                <Tooltip
+                  title="类别"
+                  meta={categoryInfo(floating.multiplier, floating.regimeTrend).label}
+                  content={categoryInfo(floating.multiplier, floating.regimeTrend).tip}
+                  focusable
+                >
+                  <span>{categoryInfo(floating.multiplier, floating.regimeTrend).label}</span>
+                </Tooltip>
               </td>
               <td className="num-cell">{fixed(floating.firstEntryPrice, 1)}</td>
               <td className="num-cell">

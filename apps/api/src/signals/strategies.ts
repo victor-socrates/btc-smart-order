@@ -11,6 +11,7 @@ import {
 import { MARKET_REGIME_RULE, type RegimeApplicability } from '../backtest/regime';
 import { channels, parabolicSar } from './channels';
 import { adx, atr, boll, cci, ema, kdj, macd, rsi, sma } from './indicators';
+import { buildRangeZones, RANGE_ZONE_PARAMS, type RangeZoneBar } from './rangeZone';
 import { alligator, ichimoku } from './shape';
 import { tdSequential } from './td';
 import type { Hit, StrategyMeta, StrategyOutput } from './types';
@@ -33,26 +34,40 @@ export const STRATEGY_META: StrategyMeta[] = [
   {
     id: 'A',
     regime: 'range',
-    label: '策略 A · 反转共振（多空双向）',
+    label: '策略 A · 区间波段（多空双向）',
     timeframe: '15m',
     description:
-      '震荡市里做超买超卖回归：多个指标家族同向共振才进场，ADX<25 才允许交易；超卖侧共振做多、超买侧共振做空。',
+      '把行情切成有边界、有持续时间的震荡区间，只在区间上下沿做多做空：下沿受阻做多、上沿受阻做空，止盈取区间中轴略偏对侧的 52% 高度并可反手；收盘突破边界即区间失效。',
     rules: [
-      'ADX(14) < 25 视为震荡，否则多空都不做',
-      '做多：BOLL / RSI / KDJ / MACD / CCI / 量能 六项里 ≥3 命中且覆盖 ≥2 个家族（超卖侧：触及布林下轨、RSI<32、KDJ 低位金叉、MACD 柱由负转强、CCI<−100、放量 1.5×）',
-      '做空：同样 ≥3 命中且覆盖 ≥2 个家族（超买侧：触及布林上轨、RSI>68、KDJ 高位死叉、MACD 柱由正转弱、CCI>100、放量 1.5×）',
-      '多空同时成立时只取命中更多的一侧，命中数相同视为冲突、不开仓',
+      `区间识别：ADX(14) < ${RANGE_ZONE_PARAMS.adxMax} 时，取最近 ${RANGE_ZONE_PARAMS.lookback} 根（36h）最高价 / 最低价作为区间上沿 / 下沿；区间高度需在 ${RANGE_ZONE_PARAMS.minWidthAtr}～${RANGE_ZONE_PARAMS.maxWidthAtr}×ATR(14) 之间`,
+      `区间持续：上下沿固定，至少持续 ${RANGE_ZONE_PARAMS.minDuration} 根（4h）且上下沿都被触碰过，才允许按边界交易`,
+      `做多：前一根在下沿 ${RANGE_ZONE_PARAMS.entryBand * 100}% 区间带内受阻并收回，当根收盘站上前一根高点、且收盘在下沿 + ${RANGE_ZONE_PARAMS.closeBack * 100}% 高度上方并仍低于中轴`,
+      `做空：前一根在上沿 ${RANGE_ZONE_PARAMS.entryBand * 100}% 区间带内受阻并回落，当根收盘跌破前一根低点、且收盘在上沿 − ${RANGE_ZONE_PARAMS.closeBack * 100}% 高度下方并仍高于中轴`,
+      `止盈：从入场侧边界向对侧量 ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 区间高度（略过中轴），不再强制拿到对侧边界`,
+      '反向确认：持多遇到上沿做空确认 / 持空遇到下沿做多确认时，平旧仓并反手开新仓',
+      `区间失效：收盘突破上沿或下沿超过 ${RANGE_ZONE_PARAMS.breakBufferAtr}×ATR(14) 时区间作废，之后等待新区间重新形成`,
       '只用已收盘的 15m K 线计算，盘中不触发',
     ],
     exits: [
-      '止损：多头 开仓价 − 1.2×ATR(14)，空头 开仓价 + 1.2×ATR(14)，最低/最高价触及即按该价成交',
-      '止盈：多头 开仓价 + 1.8×ATR(14)，空头 开仓价 − 1.8×ATR(14)',
-      '超时：持有满 12 根 15m（3 小时）按当根收盘价平仓',
+      `止损：多头 区间下沿 − ${RANGE_ZONE_PARAMS.stopBufferAtr}×ATR(14)，空头 区间上沿 + ${RANGE_ZONE_PARAMS.stopBufferAtr}×ATR(14)，最低/最高价触及即按该价成交`,
+      `止盈：多头 下沿 + ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 区间高度，空头 上沿 − ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 区间高度`,
+      `超时：持有满 ${RANGE_ZONE_PARAMS.maxBars} 根 15m（${(RANGE_ZONE_PARAMS.maxBars * 15 / 60).toFixed(0)} 小时）按当根收盘价平仓`,
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
-      '不因指标转弱或出现反向信号提前离场',
+      '区间失效后旧区间不再开新仓，持仓由止损、止盈目标或超时离场',
     ],
-    exitsReverse: REVERSE_EXITS,
-    risk: { riskPerTrade: 0.5, stopAtr: 1.2, takeAtr: 1.8, maxBars: 12 },
+    exitsReverse: [
+      '反向确认反手：持多遇到上沿做空确认 → 当根收盘平多并反手开空；持空遇到下沿做多确认 → 平空并反手开多',
+      `止损：多头 区间下沿 − ${RANGE_ZONE_PARAMS.stopBufferAtr}×ATR(14)，空头 区间上沿 + ${RANGE_ZONE_PARAMS.stopBufferAtr}×ATR(14)，最低/最高价触及即按该价平仓`,
+      `止盈：到达区间 ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 高度目标价（多头 下沿 + ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 高度 / 空头 上沿 − ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 高度）即平仓；若当根同时出现反向确认，按当根收盘反手`,
+      '不设超时；区间失效后旧区间不再开新仓，等新区间持续满 16 根再交易',
+      REVERSE_POSITION_RULE,
+      LEVERAGE_RULE,
+      FEE_RULE,
+      FUNDING_RULE,
+      REVERSE_PNL_RULE,
+      '数据末尾未平仓位按最后收盘价计浮动，不计入已平仓笔数与胜负统计',
+    ],
+    risk: { riskPerTrade: 0.5, stopAtr: 1.2, takeAtr: 0, maxBars: RANGE_ZONE_PARAMS.maxBars },
   },
   {
     id: 'B',
@@ -69,8 +84,8 @@ export const STRATEGY_META: StrategyMeta[] = [
       '只用已收盘的 15m K 线计算',
     ],
     exits: [
-      '止损：多头 开仓价 − 1.5×ATR(14)，空头 开仓价 + 1.5×ATR(14)',
-      '止盈：多头 开仓价 + 3×ATR(14)，空头 开仓价 − 3×ATR(14)',
+      '止损：可选 ATR 止损（多头 开仓价 − 1.5×ATR(14)，空头 开仓价 + 1.5×ATR(14)）或 没有止损',
+      '止盈：可选固定止盈 1% / 2% / 3% / 5%（多头 开仓价 × (1 + p%)，空头 开仓价 × (1 − p%)）',
       '超时：持有满 16 根 15m（4 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
       '不因 EMA 反向排列或指标转弱提前离场',
@@ -92,8 +107,8 @@ export const STRATEGY_META: StrategyMeta[] = [
       'ADX(14) ≥ 18 视为有趋势，才允许进场',
     ],
     exits: [
-      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
-      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
+      '止损：可选 ATR 止损（多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)）或 没有止损',
+      '止盈：可选固定止盈 1% / 2% / 3% / 5%（多头 开仓价 × (1 + p%)，空头 开仓价 × (1 − p%)）',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
       '不因均线重新反向穿越或趋势分类翻转提前离场',
@@ -172,19 +187,22 @@ export const STRATEGY_META: StrategyMeta[] = [
   },
 ];
 
-/** 各类策略的市况闸门说明，统一追加到规则里 */
+/** 各类策略的市况闸门说明，统一追加到规则里（所有策略统一只用 BOLL 带宽分位） */
 export const REGIME_GATE_TEXT: Record<RegimeApplicability, string> = {
   range:
-    '市况闸门：只在震荡市开仓，判定为趋势市时当根信号直接作废（偏反转 / 回归类指标）',
+    '市况闸门：只在震荡市开仓（BOLL 带宽近 96 根分位 <60%），判定为趋势市时当根信号直接作废（偏反转 / 回归类指标）',
   trend:
-    '市况闸门：只在趋势市开仓，判定为震荡市时当根信号直接作废（偏趋势跟随类指标）',
+    '市况闸门：只在趋势市开仓（BOLL 带宽近 96 根分位 ≥60%），判定为震荡市时当根信号直接作废（偏趋势跟随类指标）',
   both: '市况闸门：不限市况，震荡市与趋势市都可以开仓（量价类信号两边都适用）',
 };
 
-// 所有策略统一附带市况闸门与市场状态判定口径，避免每个策略页各写一套说明
+// 所有策略统一附带市况闸门与市场状态判定口径，避免每个策略页各写一套说明；
+// 市况判定统一只用 BOLL 带宽分位；策略 A 自带区间识别，不额外套市况闸门
 STRATEGY_META.forEach((meta) => {
-  meta.rules.push(REGIME_GATE_TEXT[meta.regime]);
-  meta.rules.push(MARKET_REGIME_RULE);
+  if (meta.id !== 'A') {
+    meta.rules.push(REGIME_GATE_TEXT[meta.regime]);
+    meta.rules.push(MARKET_REGIME_RULE);
+  }
   // 仓位与手续费口径：固定本金 10 万、每笔名义 1 万、1x、历史成交按新口径重跑
   meta.exits.push(ATR_POSITION_RULE, LEVERAGE_RULE, FEE_RULE, PNL_RULE);
 });
@@ -240,6 +258,8 @@ export interface IndicatorSeries {
   /** 大单 / 承接深度代理 */
   mainDelta: number[];
   buyRatio: number[];
+  /** 策略 A 的震荡区间状态（上沿 / 下沿 / 起点 / 持续根数） */
+  rangeZones: (RangeZoneBar | null)[];
 }
 
 /**
@@ -267,7 +287,7 @@ export function buildSeries(candles: Candle[]): IndicatorSeries {
   const chip = chipDistribution(candles);
   const flow = orderFlow(candles);
 
-  return {
+  const series: IndicatorSeries = {
     atr: atr(candles, 14),
     upper: bands.upper,
     lower: bands.lower,
@@ -314,126 +334,98 @@ export function buildSeries(candles: Candle[]): IndicatorSeries {
     profitRatio: chip.profitRatio,
     mainDelta: flow.mainDelta,
     buyRatio: flow.buyRatio,
+    rangeZones: [],
   };
+  series.rangeZones = buildRangeZones(candles, series.atr, series.adx);
+  return series;
 }
 
 const finite = (...values: number[]) =>
   values.every((value) => Number.isFinite(value));
 
-/** 策略 A：反转共振（震荡市） */
+/**
+ * 策略 A：区间波段（多空双向）
+ * 1) 区间识别：有状态震荡区间（见 rangeZone.ts），至少持续 16 根、上下沿都被触碰过；
+ * 2) 做多：前一根在下沿带受阻并收回，当根收盘站上前一根高点、且仍在中轴下方（不要求当根再次触边）；
+ *    做空：前一根在上沿带受阻并回落，当根收盘跌破前一根低点、且仍在中轴上方；
+ * 3) 止损：入场边界外 1.2×ATR；止盈：从入场侧边界向对侧量 52% 区间高度（略过中轴）；
+ * 4) 出现反向信号时由引擎平旧仓反手；区间失效或止损触发时离场。
+ */
 function evaluateA(
   candles: Candle[],
   series: IndicatorSeries,
   i: number,
 ): StrategyOutput | null {
-  if (i < 30) return null;
-  const bar = candles[i];
-
+  if (i < 2) return null;
   const atrValue = series.atr[i];
+  const zone = series.rangeZones[i];
+  if (!zone || !finite(atrValue) || atrValue <= 0) return null;
+  if (zone.duration < RANGE_ZONE_PARAMS.minDuration) return null;
+  if (zone.touchUp < 1 || zone.touchLo < 1) return null;
+
+  const height = zone.upper - zone.lower;
+  if (!(height > 0)) return null;
+  const bar = candles[i];
+  const prev = candles[i - 1];
+  const mid = (zone.upper + zone.lower) / 2;
+  const band = RANGE_ZONE_PARAMS.entryBand * height;
+  const closeBack = RANGE_ZONE_PARAMS.closeBack * height;
+
+  // 前一根在边界带受阻并收回区间内部
+  const prevTouchedLo = prev.low <= zone.lower + band && prev.close > zone.lower;
+  const prevTouchedHi = prev.high >= zone.upper - band && prev.close < zone.upper;
+
+  // 当根只需收盘确认越过前一根高低点并收回区间内部，不要求再次触边
+  const closeBackLong = bar.close > zone.lower + closeBack && bar.close < mid;
+  const closeBackShort = bar.close < zone.upper - closeBack && bar.close > mid;
+  const long = prevTouchedLo && bar.close > prev.high && closeBackLong;
+  const short = prevTouchedHi && bar.close < prev.low && closeBackShort;
+  if (long === short) return null;
+
+  const side = long ? 'long' : 'short';
+  const stopBuf = RANGE_ZONE_PARAMS.stopBufferAtr * atrValue;
+  const stopLoss = long ? zone.lower - stopBuf : zone.upper + stopBuf;
+  const takeProfit = long
+    ? zone.lower + RANGE_ZONE_PARAMS.targetFraction * height
+    : zone.upper - RANGE_ZONE_PARAMS.targetFraction * height;
+  const entry = bar.close;
   if (
-    !finite(
-      atrValue,
-      series.upper[i],
-      series.lower[i],
-      series.rsi[i],
-      series.k[i],
-      series.d[i],
-      series.k[i - 1],
-      series.d[i - 1],
-      series.hist[i],
-      series.hist[i - 1],
-      series.cci[i],
-      series.adx[i],
-      series.volMa5[i],
-    )
+    long
+      ? !(stopLoss < entry && takeProfit > entry)
+      : !(stopLoss > entry && takeProfit < entry)
   ) {
     return null;
   }
 
-  if (series.adx[i] >= 25) return null;
-
-  const volumeBurst = bar.volume > series.volMa5[i] * 1.5;
-
-  const longHits: Hit[] = [];
-  if (bar.close <= series.lower[i] * 1.001) {
-    longHits.push({ key: 'boll', label: '触及布林下轨', family: '波动' });
-  }
-  if (series.rsi[i] < 32) {
-    longHits.push({
-      key: 'rsi',
-      label: `RSI 超卖 ${series.rsi[i].toFixed(1)}`,
+  const hits: Hit[] = [
+    {
+      key: 'zone',
+      label: `区间持续 ${zone.duration} 根（上沿 ${zone.upper.toFixed(1)} / 下沿 ${zone.lower.toFixed(1)}）`,
+      family: '波动',
+    },
+    {
+      key: 'zoneEdge',
+      label: long ? '前一根下沿受阻收回' : '前一根上沿受阻回落',
+      family: '趋势',
+    },
+    {
+      key: 'zoneConfirm',
+      label: long
+        ? `当根收盘站上 ${prev.high.toFixed(1)}，目标区间 ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 高度`
+        : `当根收盘跌破 ${prev.low.toFixed(1)}，目标区间 ${Math.round(RANGE_ZONE_PARAMS.targetFraction * 100)}% 高度`,
       family: '动量',
-    });
-  }
-  if (series.k[i] < 25 && series.k[i] > series.d[i] && series.k[i - 1] <= series.d[i - 1]) {
-    longHits.push({ key: 'kdj', label: 'KDJ 低位金叉', family: '动量' });
-  }
-  if (series.hist[i] > series.hist[i - 1] && series.hist[i - 1] < 0) {
-    longHits.push({ key: 'macd', label: 'MACD 柱转强', family: '趋势' });
-  }
-  if (series.cci[i] < -100) {
-    longHits.push({
-      key: 'cci',
-      label: `CCI 超卖 ${series.cci[i].toFixed(0)}`,
-      family: '动量',
-    });
-  }
-  if (volumeBurst) {
-    longHits.push({ key: 'volume', label: '成交量放大 1.5×', family: '量能' });
-  }
+    },
+  ];
 
-  const shortHits: Hit[] = [];
-  if (bar.close >= series.upper[i] * 0.999) {
-    shortHits.push({ key: 'boll', label: '触及布林上轨', family: '波动' });
-  }
-  if (series.rsi[i] > 68) {
-    shortHits.push({
-      key: 'rsi',
-      label: `RSI 超买 ${series.rsi[i].toFixed(1)}`,
-      family: '动量',
-    });
-  }
-  if (series.k[i] > 75 && series.k[i] < series.d[i] && series.k[i - 1] >= series.d[i - 1]) {
-    shortHits.push({ key: 'kdj', label: 'KDJ 高位死叉', family: '动量' });
-  }
-  if (series.hist[i] < series.hist[i - 1] && series.hist[i - 1] > 0) {
-    shortHits.push({ key: 'macd', label: 'MACD 柱转弱', family: '趋势' });
-  }
-  if (series.cci[i] > 100) {
-    shortHits.push({
-      key: 'cci',
-      label: `CCI 超买 ${series.cci[i].toFixed(0)}`,
-      family: '动量',
-    });
-  }
-  if (volumeBurst) {
-    shortHits.push({ key: 'volume', label: '成交量放大 1.5×', family: '量能' });
-  }
-
-  const pick = (hits: Hit[], side: 'long' | 'short'): StrategyOutput | null => {
-    const families = new Set(hits.map((hit) => hit.family));
-    if (hits.length < 3 || families.size < 2) return null;
-    return {
-      side,
-      score: hits.length,
-      total: 6,
-      hits,
-      atr: atrValue,
-      stopLoss:
-        side === 'long' ? bar.close - atrValue * 1.2 : bar.close + atrValue * 1.2,
-      takeProfit:
-        side === 'long' ? bar.close + atrValue * 1.8 : bar.close - atrValue * 1.8,
-    };
+  return {
+    side,
+    score: hits.length,
+    total: 3,
+    hits,
+    atr: atrValue,
+    stopLoss,
+    takeProfit,
   };
-
-  // 多空同时成立时取命中更多的一侧，命中数相同视为冲突
-  const long = longHits.length >= 3 ? pick(longHits, 'long') : null;
-  const short = shortHits.length >= 3 ? pick(shortHits, 'short') : null;
-  if (long && short) {
-    if (longHits.length === shortHits.length) return null;
-    return longHits.length > shortHits.length ? long : short;
-  }
-  return long ?? short;
 }
 
 /** 策略 B：趋势回调顺势 */

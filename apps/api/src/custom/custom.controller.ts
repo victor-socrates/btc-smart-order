@@ -48,7 +48,22 @@ export class CustomController {
     return this.fearGreedStrategy.run();
   }
 
-  /** 八、合约马丁格尔（2025-01-01 起全部，11 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 硬止损档位） */
+  /** 八、合约马丁格尔（2025-01-01 起全部，13 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 / M11 / M12 硬止损档位） */
+  @Get('martingale-scan')
+  martingaleScan(
+    @Query('scheme') scheme?: string,
+    @Query('margin') margin?: string,
+    @Query('rule') rule?: string,
+    @Query('atr') atr?: string,
+  ) {
+    return this.martingale.scan(
+      scheme ?? 'M12',
+      margin === 'isolated' ? 'isolated' : 'cross',
+      rule === 'accurate' || rule === 'two_stage' || rule === 'steady' ? rule : 'early',
+      Number(atr) === 3 || Number(atr) === 4 || Number(atr) === 6 || Number(atr) === 8 || Number(atr) === 10 ? Number(atr) : 2,
+    );
+  }
+
   @Get('martingale')
   martingaleBacktest(
     @Query('margin') margin?: string,

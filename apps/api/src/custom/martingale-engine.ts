@@ -29,7 +29,8 @@ export type MartingaleSchemeId =
   | 'M7'
   | 'M8'
   | 'M9'
-  | 'M10';
+  | 'M10'
+  | 'M11';
 export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
 export type MartingaleSide = 'long' | 'short';
 /** 保证金模式：逐仓（单轮保证金独立，亏损以本轮保证金为限）或全仓（全账户权益共同担保） */
@@ -65,6 +66,14 @@ export interface MartingaleConfig {
   maxLayers: number;
   /** 每层加仓名义倍数 */
   multiplier: number;
+  /** 每轮开首单时按 BOLL 带宽分位闸门切换加仓倍数：趋势市 trend / 震荡市 range；一轮内固定（M10 / M11） */
+  regimeMultiplier?: { trend: number; range: number };
+  /** BOLL 带宽分位判定趋势市的阈值（百分位，默认 60） */
+  regimeThresholdPct?: number;
+  /** 趋势市软马丁是否还要求趋势确认信号与持仓方向同向（不满足则本轮沿用 range 倍率，不空仓等待） */
+  regimeRequireConfirm?: boolean;
+  /** 趋势市轮次的止盈倍数（相对页面所选止盈档位，不设则 1 倍） */
+  regimeTakeProfitScale?: number;
   /** 加仓间距：固定百分比或 ATR 倍数 */
   spacing: MartingaleSpacing;
   /** 固定止盈比例：相对持仓均价的价差百分比 */
@@ -77,9 +86,15 @@ export interface MartingaleConfig {
   trendFilter?: boolean;
   /** 趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根收盘立即平仓并反向开新一轮 */
   reversalOnTrend?: boolean;
-  /** 开首单需趋势市信号与 EMA 方向同向确认（M9） */
+  /** 仅当 BOLL 带宽分位 ≥ 该阈值时才允许 EMA 交叉反手（不设则每次交叉都反手） */
+  reversalMinBandPct?: number;
+  /** EMA 交叉反手还需趋势确认信号与新方向同向；不满足时不反手、继续持有原轮（不空仓等待） */
+  reversalRequireConfirm?: boolean;
+  /** 本轮持仓至少满 N 根 15m 后才允许 EMA 交叉反手（避免刚开仓就被反向交叉打脸） */
+  reversalMinHoldingBars?: number;
+  /** 开首单需趋势市信号与 EMA 方向同向确认（M9 / M11） */
   entryConfirmTrend?: boolean;
-  /** 止盈滚动续单不重复做趋势确认（仅普通开首单 / 反手后开仓确认，M10） */
+  /** 止盈滚动续单不重复做趋势确认（仅普通开首单 / 反手后开仓确认，M9） */
   skipConfirmOnRollover?: boolean;
   /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不受影响 */
   breakoutReversal?: boolean;
@@ -134,6 +149,10 @@ export interface MartingaleTrade {
   entryNotes: string[];
   regime: 'range' | 'trend' | null;
   market: RegimeEvidence | null;
+  /** 本轮实际生效的加仓倍数（2 = 经典二叉马丁，<2 = 软马丁） */
+  multiplier: number;
+  /** 本轮开首单时 BOLL 带宽分位闸门判定（非切换方案为 null） */
+  regimeTrend: boolean | null;
   /** 本轮峰值保证金占用（USDT） */
   marginUsed: number;
   /** 本轮峰值保证金 / 账户权益 */
@@ -163,6 +182,8 @@ export interface MartingaleTrade {
 export interface MartingaleFloating {
   side: MartingaleSide;
   entryTs: number;
+  multiplier: number;
+  regimeTrend: boolean | null;
   /** 当前持仓均价 */
   entryPrice: number;
   firstEntryPrice: number;
@@ -261,6 +282,15 @@ interface OpenCycle {
   side: MartingaleSide;
   entryTs: number;
   entryIndex: number;
+  /** 本轮实际生效的加仓倍数（M10 / M11 按 BOLL 市况在开首单时固定） */
+  multiplier: number;
+  /** 本轮首单名义与各层权重（由本轮 multiplier 决定，一轮内不变） */
+  baseNotional: number;
+  layerWeights: number[];
+  /** 本轮开首单时的 BOLL 带宽分位闸门判定（非 M10 / M11 为 null） */
+  regimeTrend: boolean | null;
+  /** 本轮生效的固定止盈比例（趋势市可按 regimeTakeProfitScale 放大） */
+  takeProfitPct: number;
   firstEntryPrice: number;
   equityAtEntry: number;
   qty: number;
@@ -374,7 +404,7 @@ export function runMartingale(input: {
   breakouts?: MartingaleBreakoutFlags;
   /** 趋势市向上 / 向下信号（逐根，由 buildTrendFlags 按当根收盘判定，M8 使用） */
   trends?: MartingaleTrendFlags;
-  /** 开仓 / 反手趋势确认信号（M9 使用；不传时退回 trends） */
+  /** 开仓 / 反手趋势确认信号（M9 / M11 使用；不传时退回 trends） */
   confirmTrends?: MartingaleTrendFlags;
   regimes: (RegimeEvidence | null)[];
   config: MartingaleConfig;
@@ -401,12 +431,16 @@ export function runMartingale(input: {
     marginBudget,
     maxLayers,
     multiplier,
+    regimeMultiplier,
     spacing,
     takeProfitPct,
     stopLossPct,
     pyramiding = false,
     trendFilter = false,
     reversalOnTrend = false,
+    reversalMinBandPct,
+    reversalRequireConfirm = false,
+    reversalMinHoldingBars = 0,
     entryConfirmTrend = false,
     skipConfirmOnRollover = false,
     breakoutReversal = false,
@@ -421,14 +455,51 @@ export function runMartingale(input: {
   const marginModeLabel = isCross ? '全仓' : '逐仓';
   const confirmTrendSource = confirmTrends ?? trends;
 
-  const layerWeights: number[] = [];
-  let weightSum = 0;
-  for (let i = 0; i < maxLayers; i += 1) {
-    const weight = multiplier ** i;
-    layerWeights.push(weight);
-    weightSum += weight;
-  }
-  const baseNotional = (marginBudget * leverage) / weightSum;
+  const sizingFor = (value: number): { weights: number[]; base: number } => {
+    const weights: number[] = [];
+    let sum = 0;
+    for (let i = 0; i < maxLayers; i += 1) {
+      const weight = value ** i;
+      weights.push(weight);
+      sum += weight;
+    }
+    return { weights, base: (marginBudget * leverage) / sum };
+  };
+  const defaultSizing = sizingFor(multiplier);
+  /** 本轮开首单时确定的加仓倍数：M10 / M11 按当根 BOLL 带宽分位闸门在趋势市 / 震荡市之间切换 */
+  const roundSizingAt = (index: number, side: MartingaleSide) => {
+    if (regimeMultiplier) {
+      const bandPct = regimes[index]?.bandPct;
+      const bandTrend =
+        bandPct !== null && bandPct !== undefined
+          ? bandPct >= (config.regimeThresholdPct ?? 60)
+          : Boolean(regimes[index]?.bandTrend);
+      let confirmAligned = true;
+      if (config.regimeRequireConfirm) {
+        const up = confirmTrendSource?.up[index];
+        const down = confirmTrendSource?.down[index];
+        confirmAligned =
+          (side === 'long' && Boolean(up) && !down) ||
+          (side === 'short' && Boolean(down) && !up);
+      }
+      const regimeTrend = bandTrend && confirmAligned;
+      const active =
+        regimeTrend ? regimeMultiplier.trend : regimeMultiplier.range;
+      const sizing = sizingFor(active);
+      return {
+        multiplier: active,
+        weights: sizing.weights,
+        base: sizing.base,
+        regimeTrend,
+      };
+    }
+    return {
+      multiplier,
+      weights: defaultSizing.weights,
+      base: defaultSizing.base,
+      regimeTrend: null as boolean | null,
+    };
+  };
 
   const fundingByBucket = new Map<number, number>();
   let coverageFrom: number | null = null;
@@ -627,7 +698,7 @@ export function runMartingale(input: {
     ts: number,
   ): boolean => {
     if (open.layers >= maxLayers) return false;
-    const layerNotional = baseNotional * layerWeights[open.layers];
+    const layerNotional = open.baseNotional * open.layerWeights[open.layers];
     const layerMargin = layerNotional / leverage;
     const avg = open.costBasis / open.qty;
     const gross = unrealizedGross(open.side, open.qty, avg, price);
@@ -704,7 +775,12 @@ export function runMartingale(input: {
     const price = options?.price ?? bar.close;
     if (!(price > 0)) return;
     const entryTs = options?.ts ?? bar.timestamp;
-    const firstNotional = baseNotional;
+    const sizing = roundSizingAt(index, side);
+    const activeTakeProfitPct =
+      sizing.regimeTrend && config.regimeTakeProfitScale
+        ? takeProfitPct * config.regimeTakeProfitScale
+        : takeProfitPct;
+    const firstNotional = sizing.base;
     const qty = firstNotional / price;
     const margin = firstNotional / leverage;
     const fee = options?.entryFee ?? firstNotional * feeRate;
@@ -755,6 +831,15 @@ export function runMartingale(input: {
               : '（无趋势过滤，固定做多）'
       }`,
       ...(triggerNote ? [triggerNote] : []),
+      ...(sizing.regimeTrend !== null
+        ? [
+            `本轮倍率（BOLL 带宽分位，只选倍率、不改变 EMA 方向）：${
+              sizing.regimeTrend
+                ? `趋势市 → 软马丁 ${sizing.multiplier}x`
+                : `震荡市 → 二叉马丁 ${sizing.multiplier}x`
+            }；本轮内加仓倍数固定为 ${sizing.multiplier}x`,
+          ]
+        : []),
       `仓位：杠杆 ${leverage}x，${
         isCross
           ? `全仓模式（账户钱包余额 ${fmt(balance, 2)} USDT 全部作为共同担保）`
@@ -762,11 +847,11 @@ export function runMartingale(input: {
       }，初始订单名义 ${fmt(
         firstNotional,
         2,
-      )} USDT，每层 ×${multiplier}，共 ${maxLayers} 层（初始订单 + ${
+      )} USDT，每层 ×${sizing.multiplier}，共 ${maxLayers} 层（初始订单 + ${
         maxLayers - 1
       } 张加仓单）`,
       `${gridDirectionText}；止盈：均价 ${pyramidingSign(side)}${(
-        takeProfitPct * 100
+        activeTakeProfitPct * 100
       ).toFixed(2)}%${
         stopLossPct
           ? `；硬止损：均价 ${
@@ -780,6 +865,11 @@ export function runMartingale(input: {
       side,
       entryTs,
       entryIndex: index,
+      multiplier: sizing.multiplier,
+      baseNotional: sizing.base,
+      layerWeights: sizing.weights,
+      regimeTrend: sizing.regimeTrend,
+      takeProfitPct: activeTakeProfitPct,
       firstEntryPrice: price,
       equityAtEntry,
       qty,
@@ -958,6 +1048,8 @@ export function runMartingale(input: {
       entryNotes: notes,
       regime: market?.label ?? null,
       market,
+      multiplier: open.multiplier,
+      regimeTrend: open.regimeTrend,
       marginUsed: open.peakMarginUsed,
       peakMarginRatioPct: open.peakMarginRatioPct,
       peakExposurePct: open.peakExposurePct,
@@ -1018,6 +1110,7 @@ export function runMartingale(input: {
         ? 'long'
         : 'short'
       : open.side;
+    const nextSizing = roundSizingAt(index, nextSide);
     const sideText = (value: MartingaleSide) =>
       value === 'long' ? '做多' : '做空';
     const emaText = recheck
@@ -1045,7 +1138,7 @@ export function runMartingale(input: {
     }
 
     const side = nextSide;
-    const keepQty = baseNotional / price;
+    const keepQty = nextSizing.base / price;
     if (open.layers > 1 && open.qty > keepQty + 1e-8) {
       const closedQty = open.qty - keepQty;
       const rolloverNote = `滚动止盈：${timeLabel(ts)} 触发止盈价 ${fmt(
@@ -1053,17 +1146,25 @@ export function runMartingale(input: {
       )}（本轮均价 ${fmt(avg)}，共 ${
         open.layers
       } 层）；平掉超出下一轮首单名义 ${fmt(
-        baseNotional,
+        nextSizing.base,
         2,
       )} USDT 的 ${fmt(
         closedQty,
         8,
       )} BTC 锁定利润，保留 ${fmt(keepQty, 8)} BTC（按止盈价折合 ${fmt(
-        baseNotional,
+        nextSizing.base,
         2,
       )} USDT）作为新一轮首单底仓，立即同价无缝续单，不等下一根 15m${
         recheck ? `；当前 ${emaText}，方向维持${sideText(side)}` : ''
-      }`;
+      }${
+        nextSizing.regimeTrend !== null
+          ? `；下一轮 ${
+              nextSizing.regimeTrend
+                ? `趋势市 → 软马丁 ${nextSizing.multiplier}x`
+                : `震荡市 → 二叉马丁 ${nextSizing.multiplier}x`
+            }`
+          : ''
+      }（倍率只按 BOLL 带宽分位选择，方向仍按 EMA20/60）`;
       closeCycle(open, price, ts, 'tp', index, undefined, {
         closeFeeQty: closedQty,
         extraNotes: [rolloverNote],
@@ -1185,8 +1286,8 @@ export function runMartingale(input: {
 
       // 2) 有利方向：检查固定止盈
       const tpPrice = long
-        ? avgAfter * (1 + takeProfitPct)
-        : avgAfter * (1 - takeProfitPct);
+        ? avgAfter * (1 + open.takeProfitPct)
+        : avgAfter * (1 - open.takeProfitPct);
       const tpHit = long ? bar.high >= tpPrice : bar.low <= tpPrice;
       if (tpHit) {
         const fill = long ? Math.max(bar.open, tpPrice) : Math.min(bar.open, tpPrice);
@@ -1220,8 +1321,8 @@ export function runMartingale(input: {
     const adverse = long ? bar.low : bar.high;
     updateRisk(open, adverse, adverse);
     const tpPrice = long
-      ? avgAfter * (1 + takeProfitPct)
-      : avgAfter * (1 - takeProfitPct);
+      ? avgAfter * (1 + open.takeProfitPct)
+      : avgAfter * (1 - open.takeProfitPct);
     const tpHit = long ? bar.high >= tpPrice : bar.low <= tpPrice;
     if (tpHit) {
       const fill = long ? Math.max(bar.open, tpPrice) : Math.min(bar.open, tpPrice);
@@ -1285,7 +1386,29 @@ export function runMartingale(input: {
           : deathCross
             ? 'short'
             : null;
-        if (nextSide && nextSide !== beforeReverse.side) {
+        const reversalBandPct = regimes[i]?.bandPct;
+        const reversalBandOk =
+          reversalMinBandPct === undefined ||
+          (reversalBandPct !== null &&
+            reversalBandPct !== undefined &&
+            reversalBandPct >= reversalMinBandPct);
+        let reversalConfirmOk = true;
+        if (reversalRequireConfirm && nextSide) {
+          const up = confirmTrendSource?.up[i];
+          const down = confirmTrendSource?.down[i];
+          reversalConfirmOk =
+            (nextSide === 'long' && Boolean(up) && !down) ||
+            (nextSide === 'short' && Boolean(down) && !up);
+        }
+        const reversalHeldEnough =
+          i - beforeReverse.entryIndex >= reversalMinHoldingBars;
+        if (
+          reversalBandOk &&
+          reversalConfirmOk &&
+          reversalHeldEnough &&
+          nextSide &&
+          nextSide !== beforeReverse.side
+        ) {
           const crossLabel = goldenCross
             ? 'EMA20 上穿 EMA60（金叉）'
             : 'EMA20 下穿 EMA60（死叉）';
@@ -1384,8 +1507,8 @@ export function runMartingale(input: {
         : ((liq - lastBar.close) / lastBar.close) * 100;
     const tpPrice =
       open.side === 'long'
-        ? avg * (1 + takeProfitPct)
-        : avg * (1 - takeProfitPct);
+        ? avg * (1 + open.takeProfitPct)
+        : avg * (1 - open.takeProfitPct);
     const stopPrice =
       stopLossPct !== undefined
         ? open.side === 'long'
@@ -1407,6 +1530,8 @@ export function runMartingale(input: {
     floating = {
       side: open.side,
       entryTs: open.entryTs,
+      multiplier: open.multiplier,
+      regimeTrend: open.regimeTrend,
       entryPrice: avg,
       firstEntryPrice: open.firstEntryPrice,
       equityAtEntry: open.equityAtEntry,

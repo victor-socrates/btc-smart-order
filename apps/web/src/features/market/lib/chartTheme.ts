@@ -39,6 +39,7 @@ export interface Palette {
   rsi: string[];
   macd: string[];
   kdj: string[];
+  cci: string[];
   adx: string[];
   vol: string[];
   td: string[];
@@ -49,6 +50,7 @@ const INDICATOR_COLORS = {
   rsi: ['#30d2b3', '#ffb400', '#e848b9'],
   kdj: ['#30d2b3', '#ffb400', '#e848b9'],
   macd: ['#30d2b3', '#ffb400'],
+  cci: ['#30d2b3'],
   adx: ['#b07cf5'],
 };
 
@@ -84,6 +86,7 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
     rsi: INDICATOR_COLORS.rsi,
     macd: INDICATOR_COLORS.macd,
     kdj: INDICATOR_COLORS.kdj,
+    cci: INDICATOR_COLORS.cci,
     adx: INDICATOR_COLORS.adx,
     vol: light ? ['#2abb93', '#ffb400'] : ['#dddddd', '#ded645'],
     // TD：买入结构 / 卖出结构 / 买入计数 / 卖出计数

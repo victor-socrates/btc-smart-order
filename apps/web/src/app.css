@@ -1009,7 +1009,7 @@ button {
   flex: none;
 }
 
-/* 三级导航：M4 系列子策略（归拢 M4 / M5 / M6 / M7 / M8 / M9 / M10） */
+/* 三级导航：M4 系列子策略（归拢 M4 / M5 / M6 / M7 / M8 / M9） */
 .martingale-m4-subtabs {
   align-items: center;
   padding: 8px 14px 8px 28px;
@@ -2865,14 +2865,50 @@ button {
 }
 
 .indicator-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   flex: none;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   font-size: 12px;
-  padding: 3px 10px;
+  line-height: 1.15;
+  padding: 2px 9px;
   border-radius: 3px;
   white-space: nowrap;
+}
+
+.indicator-chip-label {
+  font-size: 12px;
+  line-height: 14px;
+}
+
+/* 指标栏芯片第二行：时间属性小字，纵向排列避免指标栏横向溢出 */
+.indicator-timing {
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--muted);
+  opacity: 0.8;
+  letter-spacing: 0;
+}
+
+.indicator-chip .indicator-timing.timing-leading,
+.indicator-chip .indicator-timing.timing-realtime {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.indicator-chip .indicator-timing.timing-mid {
+  color: var(--text);
+  opacity: 0.78;
+}
+
+.indicator-chip .indicator-timing.timing-slow {
+  color: var(--muted);
+  opacity: 0.9;
 }
 
 .indicator-chip:hover {
@@ -2913,6 +2949,9 @@ button {
 }
 
 .tech-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   color: var(--muted);
   background: transparent;
@@ -2920,6 +2959,34 @@ button {
   border-radius: 3px;
   padding: 1px 7px;
   white-space: nowrap;
+}
+
+/* 技术项芯片里的时间属性小标签：偏领先 / 实时用强调色，其余保持中性 */
+.tech-timing {
+  font-size: 10px;
+  line-height: 14px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--muted);
+  background: var(--panel-alt);
+  white-space: nowrap;
+}
+
+.tech-timing.timing-leading,
+.tech-timing.timing-realtime {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.tech-timing.timing-mid {
+  color: var(--text);
+}
+
+.tech-timing.timing-slow {
+  color: var(--text);
+  border-style: dashed;
 }
 
 .tech-chip:hover {
@@ -2941,6 +3008,161 @@ button {
 .tech-chip.static:hover {
   color: var(--muted);
   border-color: var(--border);
+}
+
+/* 策略 A 的做多 / 做空投票依据：家族、权重、时间属性与两侧条件 */
+.vote-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.vote-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.vote-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+}
+
+.vote-rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vote-rule-chip {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.vote-rule-chip.gate {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.vote-table-wrap {
+  overflow-x: auto;
+}
+
+.vote-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.vote-table th {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.vote-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: top;
+}
+
+.vote-table tr:last-child td {
+  border-bottom: none;
+}
+
+.vote-table tr.selectable {
+  cursor: pointer;
+}
+
+.vote-table tr.selectable:hover td {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.vote-table tr.selected td {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* 趋势策略 B / C 顶部：止损与固定止盈下拉 */
+.trend-exit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacer-8);
+}
+
+.trend-exit-tag {
+  gap: var(--spacer-4);
+  font-size: 11px;
+}
+
+.vote-table tr.gate-row td {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.vote-indicator {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.vote-weight {
+  white-space: nowrap;
+}
+
+.vote-family {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.vote-family[data-family='波动'] {
+  color: #4a9eff;
+  border-color: rgba(74, 158, 255, 0.42);
+}
+
+.vote-family[data-family='趋势'] {
+  color: #f0a020;
+  border-color: rgba(240, 160, 32, 0.42);
+}
+
+.vote-family[data-family='动量'] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.vote-family[data-family='量能'] {
+  color: #26a380;
+  border-color: rgba(38, 163, 128, 0.42);
+}
+
+.vote-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--muted);
 }
 
 /* ---------- 一级导航最右侧「指标说明」按钮 ---------- */
@@ -3803,6 +4025,23 @@ button {
   white-space: normal;
 }
 
+/* 类型列：允许两行，但只在 · / + / 逗号等逻辑分隔处换行，不把同一个词拆开 */
+.martingale-type-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 6px;
+  align-items: baseline;
+}
+
+.martingale-type-token {
+  white-space: nowrap;
+}
+
+/* 数值类内容（倍数 · 层数）整段不折行 */
+.martingale-nowrap {
+  white-space: nowrap;
+}
+
 /* 方案列名称按语义分最多两行展示，每行内部不折行 */
 .martingale-compare-name {
   display: flex;
@@ -4140,4 +4379,292 @@ button {
   line-height: 1.55;
   color: var(--muted);
   white-space: normal;
+}
+
+/* 马丁格尔参数扫描：标题栏入口按钮（位于标题与右侧控制条之间） */
+.strategy-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #38bdf8 45%, var(--border));
+  background: color-mix(in srgb, #38bdf8 12%, transparent);
+  color: #7dd3fc;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.strategy-scan-btn:hover {
+  background: color-mix(in srgb, #38bdf8 22%, transparent);
+  border-color: #38bdf8;
+}
+
+.strategy-scan-btn + .strategy-actions {
+  margin-left: 0;
+}
+
+/* 参数扫描弹层 */
+.scan-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 8, 18, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.scan-modal {
+  width: min(1320px, 96vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid #24304d;
+  background: #0d1428;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  color: #e2e8f0;
+}
+
+.scan-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.scan-modal-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #f1f5f9;
+}
+
+.scan-modal-head p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.scan-modal-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid #2b3a5a;
+  background: #131c34;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.scan-modal-close:hover {
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+.scan-modal-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 12px;
+  color: #94a3b8;
+  font-size: 13px;
+  justify-content: center;
+}
+
+.scan-modal-state.error {
+  color: #fca5a5;
+}
+
+.scan-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #263553;
+  background: #111a30;
+  min-width: 0;
+}
+
+.scan-card span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.scan-card b {
+  color: #38bdf8;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-card em {
+  font-style: normal;
+  color: #cbd5e1;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scan-card small {
+  color: #7c8aa5;
+  font-size: 11px;
+}
+
+.scan-card.muted b {
+  color: #cbd5e1;
+}
+
+.scan-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scan-sort {
+  display: inline-flex;
+  border: 1px solid #2b3a5a;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.scan-sort button {
+  border: 0;
+  background: #111a30;
+  color: #94a3b8;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.scan-sort button + button {
+  border-left: 1px solid #2b3a5a;
+}
+
+.scan-sort button.active {
+  background: #173253;
+  color: #7dd3fc;
+}
+
+.scan-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.scan-table-wrap {
+  overflow: auto;
+  border: 1px solid #22304a;
+  border-radius: 8px;
+  min-height: 120px;
+}
+
+.scan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.scan-table th,
+.scan-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #1c2942;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.scan-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #0f1930;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.scan-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-table tbody tr:hover {
+  background: #121e36;
+}
+
+.scan-table .score-great {
+  color: #a3e635;
+  font-weight: 600;
+}
+
+.scan-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: #94a3b8;
+}
+
+@keyframes scan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.scan-modal-state .spin {
+  animation: scan-spin 1s linear infinite;
+}
+
+/* 参数扫描列表：表头 / 表体 / 固定首列统一纯黑背景 */
+.scan-table-wrap {
+  background: #000;
+  border-color: #1f2937;
+}
+
+.scan-table-wrap .sticky-table-sticky {
+  background: #000;
+  border-bottom-color: #1f2937;
+}
+
+.scan-compare-table,
+.scan-compare-table thead,
+.scan-compare-table tbody,
+.scan-compare-table tr,
+.scan-compare-table th,
+.scan-compare-table td {
+  background: #000;
+}
+
+.scan-compare-table thead th,
+.scan-compare-table tr:not(.martingale-group-row) > th:first-child,
+.scan-compare-table tbody > tr > td:first-child {
+  background: #000 !important;
+}
+
+.scan-compare-table tbody > tr:hover > td,
+.scan-compare-table tbody > tr:hover > td:first-child {
+  background: #0a0a0a !important;
 }

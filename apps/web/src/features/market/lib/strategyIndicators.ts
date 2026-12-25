@@ -5,7 +5,7 @@ import type { IndicatorConfig } from './indicators';
  * 策略页图表要展示的指标组合，来源是 apps/api/src/signals/strategies.ts
  * 里各 evaluateX 真正参与计算的指标与周期（buildSeries 里 RSI(14)、BOLL(20,2)、
  * KDJ(9,3,3)、MACD(12,26,9)、EMA/MA/均量周期）。
- * 只列图表画得出来的：CCI、BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
+ * 只列图表画得出来的：BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
  * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
  */
 const PRESETS: Record<
@@ -25,17 +25,14 @@ const PRESETS: Record<
   | 'M7'
   | 'M8'
   | 'M9'
-  | 'M10',
+  | 'M10'
+  | 'M11'
+  | 'M12',
   Partial<IndicatorConfig>
 > = {
-  // A：BOLL(20,2) + RSI(14) + KDJ(9,3,3) + MACD(12,26,9) + 量能 1.5×MA5 + ADX(14)
+  // A：区间波段只用 ADX(14) 判断能否建立区间，其余指标可在底部指标栏自行开启
   A: {
-    boll: { enabled: true, period: 20, mult: 2 },
-    rsi: { enabled: true, periods: [14] },
-    kdj: { enabled: true, n: 9, k: 3, d: 3 },
-    macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
     adx: { enabled: true, period: 14 },
-    volume: { enabled: true, maPeriods: [5] },
   },
   // B：EMA(20,60) + MACD + KDJ + 量能 1.2×MA10 + ADX(14)
   B: {
@@ -114,15 +111,27 @@ const PRESETS: Record<
     adx: { enabled: true, period: 14 },
     rsi: { enabled: true, periods: [14] },
   },
-  // M9：EMA 交叉反手 + 标准 6 趋势确认，主图开 EMA(20,60)，量能用于 OBV / VWAP 确认
+  // M9：EMA 交叉反手 + 标准 6 趋势确认放宽版，展示 EMA(20,60) 与量能
   M9: {
     ema: { enabled: true, periods: [20, 60] },
     volume: { enabled: true, maPeriods: [20] },
   },
-  // M10：M9 的净盈亏增强版，同样展示 EMA(20,60) 与量能
+  // M10：BOLL 带宽分位闸门 + EMA(20,60) 方向过滤
   M10: {
     ema: { enabled: true, periods: [20, 60] },
+    boll: { enabled: true, period: 20, mult: 2 },
+  },
+  // M11：M9 的 BOLL 倍率切换变体，EMA + 量能（标准 6 放宽确认）+ BOLL
+  M11: {
+    ema: { enabled: true, periods: [20, 60] },
     volume: { enabled: true, maPeriods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
+  },
+  // M12：M9 趋势确认放宽版 + BOLL 宽幅软马丁
+  M12: {
+    ema: { enabled: true, periods: [20, 60] },
+    volume: { enabled: true, maPeriods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
   },
 };
 
@@ -135,6 +144,7 @@ const ALL_OFF: IndicatorConfig = {
   macd: { enabled: false, fast: 12, slow: 26, signal: 9 },
   kdj: { enabled: false, n: 9, k: 3, d: 3 },
   rsi: { enabled: false, periods: [6, 12, 24] },
+  cci: { enabled: false, period: 20 },
   adx: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
@@ -162,7 +172,9 @@ export function strategyIndicators(
     | 'M7'
     | 'M8'
     | 'M9'
-    | 'M10',
+    | 'M10'
+    | 'M11'
+  | 'M12',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

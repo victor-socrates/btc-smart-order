@@ -117,7 +117,7 @@ const TRADE_COLUMNS: TradeColumn[] = [
   {
     label: '市场',
     width: '6%',
-    title: '按开仓那根 K 线的市况判定（ADX + 布林带宽 + 均线偏离）',
+    title: '按开仓那根 K 线的市况判定（布林带宽分位）：带宽分位 ≥60% 趋势市，<60% 震荡市',
   },
   { label: '原因', width: '4.5%' },
   { label: '开仓依据', width: '15.5%' },
@@ -178,33 +178,22 @@ export function marketTip(market: RegimeEvidence | null) {
   }
   const label =
     market.label === 'trend' ? REGIME_LABEL.trend : REGIME_LABEL.range;
-  const vote = (trend: boolean) => (trend ? '计 1 票' : '不计票');
   return {
     title: `市场 · ${label}`,
-    meta: `${market.votes}/3 票趋势`,
+    meta: `带宽分位 ${market.bandPct ?? '--'}% ${market.bandTrend ? '≥' : '<'} 60%`,
     sections: [
-      {
-        label: 'ADX(14)',
-        content: `${market.adx ?? '--'} ${market.adxTrend ? '≥' : '<'} 25 · ${vote(
-          market.adxTrend,
-        )}`,
-      },
       {
         label: '布林带宽',
         content: `${market.bandWidth ?? '--'}% · 近 96 根 ${
           market.bandPct ?? '--'
-        }% 分位 ${market.bandTrend ? '≥' : '<'} 60% · ${vote(market.bandTrend)}`,
-      },
-      {
-        label: '均线偏离',
-        content: `${market.devAtr ?? '--'}×ATR · 近 96 根 ${
-          market.devPct ?? '--'
-        }% 分位 ${market.devTrend ? '≥' : '<'} 60% · ${vote(market.devTrend)}`,
+        }% 分位 ${market.bandTrend ? '≥' : '<'} 60% · ${
+          market.bandTrend ? '趋势市' : '震荡市'
+        }`,
       },
       {
         label: '判定规则',
         content:
-          '三项中 ≥ 2 项成立记为趋势市，否则记为震荡市；只用开仓那根及之前已收盘的数据',
+          '所有策略统一只用布林带宽 BOLL(20,2) 在过去 96 根（不含当根）中的分位判断：≥60% 为趋势市，<60% 为震荡市；至少 48 个历史样本；只用开仓那根及之前已收盘的数据',
       },
     ],
   };
@@ -1106,9 +1095,6 @@ export function TradeTable({
                         : trade.regime === 'range'
                           ? REGIME_LABEL.range
                           : '—'}
-                      {trade.market ? (
-                        <span className="regime-votes"> {trade.market.votes}/3</span>
-                      ) : null}
                     </span>
                   </Tooltip>
                 </td>

@@ -290,6 +290,26 @@ export function IndicatorSettings({ config, onChange }: Props) {
               <label className="check">
                 <input
                   type="checkbox"
+                  checked={config.cci.enabled}
+                  onChange={(event) =>
+                    update({ cci: { ...config.cci, enabled: event.target.checked } })
+                  }
+                />
+                <span>CCI</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.cci.period}
+                min={2}
+                max={200}
+                onChange={(period) => update({ cci: { ...config.cci, period } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
                   checked={config.adx.enabled}
                   onChange={(event) =>
                     update({ adx: { ...config.adx, enabled: event.target.checked } })

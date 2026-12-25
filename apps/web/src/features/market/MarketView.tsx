@@ -426,7 +426,9 @@ export function MarketView() {
           view === 'M7' ||
           view === 'M8' ||
           view === 'M9' ||
-          view === 'M10' ? (
+          view === 'M10' ||
+          view === 'M11' ||
+          view === 'M12' ? (
           <ErrorBoundary resetKey={view} title="合约马丁格尔视图渲染失败">
             <MartingaleView
               candles={market.candles}

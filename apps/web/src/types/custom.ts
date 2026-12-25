@@ -265,7 +265,9 @@ export type MartingaleSchemeId =
   | 'M7'
   | 'M8'
   | 'M9'
-  | 'M10';
+  | 'M10'
+  | 'M11'
+  | 'M12';
 export type MartingaleTrendRule =
   | 'early'
   | 'accurate'
@@ -311,6 +313,8 @@ export interface MartingaleTrade {
   entryNotes: string[];
   regime: 'range' | 'trend' | null;
   market: RegimeEvidence | null;
+  multiplier: number;
+  regimeTrend: boolean | null;
   marginUsed: number;
   peakMarginRatioPct: number;
   peakExposurePct: number;
@@ -331,6 +335,8 @@ export interface MartingaleTrade {
 export interface MartingaleFloating {
   side: MartingaleSide;
   entryTs: number;
+  multiplier: number;
+  regimeTrend: boolean | null;
   entryPrice: number;
   firstEntryPrice: number;
   equityAtEntry: number;
@@ -422,6 +428,7 @@ export interface MartingaleScheme {
     baseNotional: number;
     maxLayers: number;
     multiplier: number;
+    regimeMultiplier: { trend: number; range: number } | null;
     spacingType: 'fixed' | 'atr' | 'grid';
     spacingPct: number | null;
     atrMultiple: number | null;
