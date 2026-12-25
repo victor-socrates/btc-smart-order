@@ -10,6 +10,7 @@ import { KdjResonanceView } from '@/features/custom/KdjResonanceView';
 import { EmaTrendView } from '@/features/custom/EmaTrendView';
 import { FearGreedView } from '@/features/custom/FearGreedView';
 import { MartingaleView } from '@/features/custom/MartingaleView';
+import { RegimeMartingaleView } from '@/features/custom/RegimeMartingaleView';
 import {
   StrategyDescriptionDialog,
   type StrategyDescriptionSection,
@@ -416,6 +417,18 @@ export function MarketView() {
               viewId={view}
             />
           </ErrorBoundary>
+        ) : view === 'RM' ? (
+          <ErrorBoundary resetKey="RM" title="状态机马丁格尔视图渲染失败">
+            <RegimeMartingaleView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+            />
+          </ErrorBoundary>
         ) : view === 'M1' ||
           view === 'M2' ||
           view === 'M3' ||
@@ -428,7 +441,10 @@ export function MarketView() {
           view === 'M9' ||
           view === 'M10' ||
           view === 'M11' ||
-          view === 'M12' ? (
+          view === 'M12' ||
+          view === 'M13' ||
+          view === 'M14' ||
+          view === 'M15' ? (
           <ErrorBoundary resetKey={view} title="合约马丁格尔视图渲染失败">
             <MartingaleView
               candles={market.candles}

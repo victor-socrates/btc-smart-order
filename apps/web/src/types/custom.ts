@@ -267,14 +267,29 @@ export type MartingaleSchemeId =
   | 'M9'
   | 'M10'
   | 'M11'
-  | 'M12';
+  | 'M12'
+  | 'M13'
+  | 'M14'
+  | 'M15';
 export type MartingaleTrendRule =
   | 'early'
   | 'accurate'
   | 'two_stage'
   | 'steady';
 export type MartingaleAtrMultiple = 2 | 3 | 4 | 6 | 8 | 10;
-export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
+/** 每轮保证金预算：1 万 U（默认）/ 2 万 U */
+export type MartingaleMarginBudget = 10_000 | 20_000;
+export const MARTINGALE_MARGIN_BUDGET_OPTIONS: MartingaleMarginBudget[] = [
+  10_000, 20_000,
+];
+export type MartingaleReason =
+  | 'tp'
+  | 'liquidation'
+  | 'stop'
+  | 'reverse'
+  | 'trail'
+  | 'timeout'
+  | 'circuit';
 export type MartingaleSide = 'long' | 'short';
 export type MartingaleMarginMode = 'isolated' | 'cross';
 
@@ -308,6 +323,8 @@ export interface MartingaleTrade {
   balanceAfter: number;
   pnlPct: number;
   reason: TradeReason;
+  /** reason = reverse 时的实际触发来源：trendRegime 趋势市反手 / emaCross 趋势反转反手 / breakout 突破止损 */
+  reverseKind?: 'trendRegime' | 'emaCross' | 'breakout';
   marginMode: MartingaleMarginMode;
   barsHeld: number;
   entryNotes: string[];
@@ -429,6 +446,7 @@ export interface MartingaleScheme {
     maxLayers: number;
     multiplier: number;
     regimeMultiplier: { trend: number; range: number } | null;
+    regimeThresholdPct: number | null;
     spacingType: 'fixed' | 'atr' | 'grid';
     spacingPct: number | null;
     atrMultiple: number | null;
@@ -578,4 +596,96 @@ export interface FearGreedStrategyResult {
   selectionEnough: Record<ExitMode, boolean>;
   /** 选择说明，包含样本量与门槛说明 */
   selectionNote: Record<ExitMode, string>;
+}
+
+export type Regime4H = 'UP' | 'DOWN' | 'RANGE' | 'HOLD';
+
+export interface RegimeMartingaleStateSnapshot {
+  ts: number;
+  regime: Regime4H;
+  raw: Regime4H;
+  cap: number;
+  frRate: number | null;
+  frZ: number | null;
+  bbwPct: number | null;
+  er: number | null;
+  adx: number | null;
+  ddPct: number;
+  boosted: boolean;
+  headwind: boolean;
+  haltedUntil: number;
+}
+
+export interface RegimeMartingaleResponse {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  label: string;
+  summary: string;
+  rules: string[];
+  riskNotes: string[];
+  overfitNote: string;
+  params: {
+    principal: number;
+    leverage: number;
+    marginMode: 'cross';
+    l0Margin: number;
+    l0Notional: number;
+    stepMult: number;
+    maxLayers: number;
+    capBaseMargin: number;
+    capBoostMargin: number;
+    feeRate: number;
+    maintenanceMarginRate: number;
+    shallowTakeProfitPct: number;
+    trailingLockPct: number;
+    trailingDrawdownPct: number;
+    deepTakeProfitPct: number;
+    timeStopHours: number;
+    timeStopHours2: number;
+    minFirstSpacingPct: number;
+    atr1hMult: number;
+    spacingGrow: number;
+    addCooldownHours: number;
+    sfpVolumeMult: number;
+    sweepLookback: number;
+    hardStopPct: number;
+    ddLockPct: number;
+    monthlyStopPct: number;
+    monthlyStopHours: number;
+    regimeConfirmBars: number;
+    fundingInterval: string;
+  };
+  funding: {
+    points: number;
+    from: number | null;
+    to: number | null;
+    note: string;
+  };
+  regimeBars: Record<Regime4H, number>;
+  regimeTrades: Record<
+    Regime4H,
+    { trades: number; wins: number; pnl: number }
+  >;
+  regimeTimeline: { ts: number; regime: Regime4H; cap: number }[];
+  lastState: RegimeMartingaleStateSnapshot | null;
+  signals: {
+    ts: number;
+    side: 'long' | 'short';
+    label: string;
+    note: string;
+  }[];
+  counters: {
+    hardStops: number;
+    monthlyHalts: number;
+    trailingExits: number;
+    timeStops: number;
+    maxCombinedMarginUsed: number;
+  };
+  result: MartingaleResult;
 }

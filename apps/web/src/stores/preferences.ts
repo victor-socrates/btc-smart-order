@@ -23,6 +23,7 @@ import type {
   KdjMarginMode,
   KdjRiskSchemeId,
   MartingaleAtrMultiple,
+  MartingaleMarginBudget,
   MartingaleMarginMode,
 } from '@/types/custom';
 import type { Timeframe } from '@/types/market';
@@ -73,7 +74,11 @@ const MARTINGALE_TP_STORAGE_KEY = 'btc-smart-order:martingale-tp';
 const MARTINGALE_STOP_LOSS_STORAGE_KEY = 'btc-smart-order:martingale-stop-loss';
 const MARTINGALE_M8_RULE_STORAGE_KEY = 'btc-smart-order:martingale-m8-rule';
 const MARTINGALE_ATR_STORAGE_KEY = 'btc-smart-order:martingale-atr';
+const MARTINGALE_MARGIN_BUDGET_STORAGE_KEY = 'btc-smart-order:martingale-budget';
 const MARTINGALE_LAYER_OPTIONS: (5 | 8 | 10)[] = [5, 8, 10];
+const MARTINGALE_MARGIN_BUDGET_OPTIONS: MartingaleMarginBudget[] = [
+  10_000, 20_000,
+];
 const MARTINGALE_TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
 const MARTINGALE_STOP_LOSS_OPTIONS: MartingaleStopLossTier[] = [0, 3, 5, 8];
 const MARTINGALE_ATR_OPTIONS: MartingaleAtrMultiple[] = [2, 3, 4, 6, 8, 10];
@@ -88,6 +93,7 @@ const DEFAULT_MARTINGALE_LAYERS: 5 | 8 | 10 = 5;
 const DEFAULT_MARTINGALE_TP: MartingaleTakeProfitTier = 0.8;
 const DEFAULT_MARTINGALE_STOP_LOSS: MartingaleStopLossTier = 0;
 const DEFAULT_MARTINGALE_ATR: MartingaleAtrMultiple = 2;
+const DEFAULT_MARTINGALE_MARGIN_BUDGET: MartingaleMarginBudget = 10_000;
 const DEFAULT_MARTINGALE_M8_RULE: MartingaleTrendRule = 'early';
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
@@ -409,6 +415,35 @@ function saveMartingaleAtrMultiple(multiple: MartingaleAtrMultiple): void {
   }
 }
 
+function loadMartingaleMarginBudget(): MartingaleMarginBudget {
+  try {
+    const saved = Number(
+      window.localStorage.getItem(MARTINGALE_MARGIN_BUDGET_STORAGE_KEY),
+    );
+    if (
+      MARTINGALE_MARGIN_BUDGET_OPTIONS.includes(
+        saved as MartingaleMarginBudget,
+      )
+    ) {
+      return saved as MartingaleMarginBudget;
+    }
+  } catch {
+    // 隐私模式或禁用 localStorage 时退回默认每轮保证金预算
+  }
+  return DEFAULT_MARTINGALE_MARGIN_BUDGET;
+}
+
+function saveMartingaleMarginBudget(budget: MartingaleMarginBudget): void {
+  try {
+    window.localStorage.setItem(
+      MARTINGALE_MARGIN_BUDGET_STORAGE_KEY,
+      String(budget),
+    );
+  } catch {
+    // 同上
+  }
+}
+
 function loadMartingaleM8Rule(): MartingaleTrendRule {
   try {
     const saved = window.localStorage.getItem(MARTINGALE_M8_RULE_STORAGE_KEY);
@@ -458,6 +493,8 @@ interface PreferencesState {
   martingaleStopLossTier: MartingaleStopLossTier;
   /** M3 / M3L 的 ATR 动态间距倍数：2 / 3 / 4 / 6 / 8 / 10×，默认 2× */
   martingaleAtrMultiple: MartingaleAtrMultiple;
+  /** 所有马丁合约统一的每轮保证金预算：1 万 U（默认）/ 2 万 U */
+  martingaleMarginBudget: MartingaleMarginBudget;
   martingaleM8Rule: MartingaleTrendRule;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
@@ -475,6 +512,7 @@ interface PreferencesState {
   setMartingaleTakeProfit: (tier: MartingaleTakeProfitTier) => void;
   setMartingaleStopLossTier: (tier: MartingaleStopLossTier) => void;
   setMartingaleAtrMultiple: (multiple: MartingaleAtrMultiple) => void;
+  setMartingaleMarginBudget: (budget: MartingaleMarginBudget) => void;
   setMartingaleM8Rule: (rule: MartingaleTrendRule) => void;
 }
 
@@ -495,6 +533,7 @@ export const usePreferences = create<PreferencesState>((set) => ({
   martingaleTakeProfit: loadMartingaleTakeProfit(),
   martingaleStopLossTier: loadMartingaleStopLossTier(),
   martingaleAtrMultiple: loadMartingaleAtrMultiple(),
+  martingaleMarginBudget: loadMartingaleMarginBudget(),
   martingaleM8Rule: loadMartingaleM8Rule(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
@@ -553,6 +592,10 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setMartingaleAtrMultiple: (multiple) => {
     saveMartingaleAtrMultiple(multiple);
     set({ martingaleAtrMultiple: multiple });
+  },
+  setMartingaleMarginBudget: (budget) => {
+    saveMartingaleMarginBudget(budget);
+    set({ martingaleMarginBudget: budget });
   },
   setMartingaleM8Rule: (rule) => {
     saveMartingaleM8Rule(rule);

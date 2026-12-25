@@ -30,9 +30,22 @@ export type MartingaleSchemeId =
   | 'M8'
   | 'M9'
   | 'M10'
-  | 'M11';
-export type MartingaleReason = 'tp' | 'liquidation' | 'stop' | 'reverse';
+  | 'M11'
+  | 'M12'
+  | 'M13'
+  | 'M14'
+  | 'M15';
+export type MartingaleReason =
+  | 'tp'
+  | 'liquidation'
+  | 'stop'
+  | 'reverse'
+  | 'trail'
+  | 'timeout'
+  | 'circuit';
 export type MartingaleSide = 'long' | 'short';
+/** 反手类离场（reason = reverse）的实际触发来源：趋势市反手 / EMA 交叉反手 / 突破止损 */
+export type MartingaleReverseKind = 'trendRegime' | 'emaCross' | 'breakout';
 /** 保证金模式：逐仓（单轮保证金独立，亏损以本轮保证金为限）或全仓（全账户权益共同担保） */
 export type MartingaleMarginMode = 'isolated' | 'cross';
 
@@ -144,6 +157,8 @@ export interface MartingaleTrade {
   balanceAfter: number;
   pnlPct: number;
   reason: MartingaleReason;
+  /** reason = reverse 时记录实际触发来源，供页面按笔展示「趋势市反手 / 趋势反转反手 / 突破止损」 */
+  reverseKind?: MartingaleReverseKind;
   marginMode: MartingaleMarginMode;
   barsHeld: number;
   entryNotes: string[];
@@ -958,6 +973,8 @@ export function runMartingale(input: {
       /** 只对这部分数量收取平仓手续费（滚动止盈只卖出超出首单名义的部分时使用） */
       closeFeeQty?: number;
       extraNotes?: string[];
+      /** 反手类离场的实际触发来源（reason = reverse 时使用） */
+      reverseKind?: MartingaleReverseKind;
     },
   ) => {
     updateRisk(open, price, price);
@@ -974,21 +991,28 @@ export function runMartingale(input: {
     totalFunding.periods += open.fundingPeriods;
     totalFunding.missing += open.fundingMissingPeriods;
 
+    const reverseKind = options?.reverseKind;
     const reasonLabel =
       reason === 'tp'
         ? '止盈'
         : reason === 'liquidation'
           ? '爆仓强平'
           : reason === 'reverse'
-            ? trendRegimeReversal
+            ? reverseKind === 'trendRegime'
               ? '趋势市反手'
-              : breakoutReversal
+              : reverseKind === 'breakout'
                 ? '突破止损'
-                : reversalOnTrend
+                : reverseKind === 'emaCross'
                   ? '趋势反转反手'
-                  : triggerNote
-                    ? '突破止损'
-                    : '趋势反转反手'
+                  : trendRegimeReversal
+                    ? '趋势市反手'
+                    : breakoutReversal
+                      ? '突破止损'
+                      : reversalOnTrend
+                        ? '趋势反转反手'
+                        : triggerNote
+                          ? '突破止损'
+                          : '趋势反转反手'
             : '硬止损';
     const reversalNote =
       reason === 'reverse'
@@ -1043,6 +1067,7 @@ export function runMartingale(input: {
       balanceAfter: Number(balance.toFixed(2)),
       pnlPct: Number(((pnl / Math.max(1, open.costBasis)) * 100).toFixed(3)),
       reason,
+      ...(reason === 'reverse' && reverseKind ? { reverseKind } : {}),
       marginMode,
       barsHeld: Math.max(0, Math.round((ts - open.entryTs) / BAR_MS)),
       entryNotes: notes,
@@ -1355,7 +1380,9 @@ export function runMartingale(input: {
         const note = `触发趋势市反手：当根 15m 收盘确认${dirText}趋势信号，${timeLabel(
           bar.timestamp,
         )} 收盘立即平掉当前${sideText}轮，并以同一收盘价按${dirText}方向反手开新一轮`;
-        closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note);
+        closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note, {
+          reverseKind: 'trendRegime',
+        });
         reversals += 1;
         openCycle(
           i,
@@ -1418,6 +1445,8 @@ export function runMartingale(input: {
             bar.timestamp,
             'reverse',
             i,
+            undefined,
+            { reverseKind: 'emaCross' },
           );
           reversals += 1;
           openCycle(
@@ -1451,7 +1480,9 @@ export function runMartingale(input: {
         const note = `触发突破止损：放量${dirText}突破信号当根 15m 收盘确认，${timeLabel(
           bar.timestamp,
         )} 收盘立即平掉当前${sideText}轮；本轮结束后不强制反手开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向`;
-        closeCycle(beforeBreakout, bar.close, bar.timestamp, 'reverse', i, note);
+        closeCycle(beforeBreakout, bar.close, bar.timestamp, 'reverse', i, note, {
+          reverseKind: 'breakout',
+        });
         reversals += 1;
       }
     }
@@ -1641,7 +1672,7 @@ function pyramidingSign(side: MartingaleSide): string {
   return side === 'long' ? '+' : '−';
 }
 
-function computeStats(trades: MartingaleTrade[]): SimStats {
+export function computeStats(trades: MartingaleTrade[]): SimStats {
   if (!trades.length) {
     return {
       count: 0,
@@ -1700,7 +1731,7 @@ function computeStats(trades: MartingaleTrade[]): SimStats {
   };
 }
 
-function computeRisk(
+export function computeRisk(
   trades: MartingaleTrade[],
   config: MartingaleConfig,
   maxMtMDrawdownPct: number,
@@ -1792,7 +1823,7 @@ function computeRisk(
   };
 }
 
-function buildFundingNote(input: {
+export function buildFundingNote(input: {
   coverageFrom: number | null;
   coverageTo: number | null;
   points: number;

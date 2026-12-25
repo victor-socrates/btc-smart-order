@@ -21,6 +21,7 @@ import { useEmaTrend } from '@/features/custom/hooks/useEmaTrend';
 import { useTrendCompare } from '@/features/custom/hooks/useTrendCompare';
 import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
 import { useMartingale } from '@/features/custom/hooks/useMartingale';
+import { useRegimeMartingale } from '@/features/custom/hooks/useRegimeMartingale';
 import { MartingaleScoreBadge } from '@/features/custom/MartingaleScoreBadge';
 import {
   MARTINGALE_SCORE_TIP,
@@ -42,6 +43,7 @@ import {
   buildFearGreedSteps,
   buildKdjSteps,
   buildMartingaleSteps,
+  buildRegimeMartingaleSteps,
   buildSteps,
   type FlowStage,
   type FlowStep,
@@ -68,10 +70,13 @@ const MARTINGALE_IDS = [
   'M10',
   'M11',
   'M12',
+  'M13',
+  'M14',
+  'M15',
 ] as const;
 
 const isMartingaleKey = (key: string) =>
-  (MARTINGALE_IDS as readonly string[]).includes(key);
+  key === 'RM' || (MARTINGALE_IDS as readonly string[]).includes(key);
 
 /** 从回测结果中取出合约马丁格尔结果（含 risk 字段）用于综合评分 */
 const asMartingaleResult = (
@@ -138,7 +143,7 @@ const PIPELINE: { title: string; text: string }[] = [
   },
   {
     title: '结果统计',
-    text: 'A–F / 情绪 / 恐惧指数：固定本金 100,000 USDT、每笔保证金 10,000 USDT、1x 杠杆；KDJ 双周期拐点共振与双均线趋势反手（EMA / MA / 滞回带与长周期对照）：同一本金、每笔保证金 10,000 USDT、可选 1x / 3x / 5x / 8x / 10x（默认 5x），开仓名义 = 保证金 × 杠杆并逐笔检查逐仓 / 全仓强平；合约马丁格尔：同一本金、10x、每轮保证金预算 10,000 USDT（保证金模式逐仓 / 全仓可选），逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
+    text: 'A–F / 情绪 / 恐惧指数：固定本金 100,000 USDT、每笔保证金 10,000 USDT、1x 杠杆；KDJ 双周期拐点共振与双均线趋势反手（EMA / MA / 滞回带与长周期对照）：同一本金、每笔保证金 10,000 USDT、可选 1x / 3x / 5x / 8x / 10x（默认 5x），开仓名义 = 保证金 × 杠杆并逐笔检查逐仓 / 全仓强平；合约马丁格尔：同一本金、10x、每轮保证金 10,000 / 20,000 USDT 可选（默认 10,000，保证金模式逐仓 / 全仓可选），逐根建模保证金占用 / 强平价 / 最大浮亏 / 爆仓次数；所有方案按 8 小时结算点计资金费，输出笔数（马丁为轮次）/ 胜率 / 盈亏比 / 盈亏净值 / 资金费 / 最大回撤 / 当前持仓 / 风险备注',
   },
 ];
 
@@ -173,7 +178,13 @@ interface SummaryGroupData {
   cards: GroupedCard[];
 }
 
-function SummaryCardView({ card }: { card: GroupedCard }) {
+function SummaryCardView({
+  card,
+  martingaleMarginBudget,
+}: {
+  card: GroupedCard;
+  martingaleMarginBudget: number;
+}) {
   return (
     <article className="summary-card">
       <header className="summary-card-head">
@@ -221,7 +232,7 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                 yearlyPnl,
                 result: martingaleResult,
                 principal: 100_000,
-                marginBudget: 10_000,
+                marginBudget: martingaleMarginBudget,
               })
             : null;
           return (
@@ -518,6 +529,9 @@ export function StrategySummaryPage() {
   const martingaleStopLossTier = usePreferences(
     (state) => state.martingaleStopLossTier,
   );
+  const martingaleMarginBudget = usePreferences(
+    (state) => state.martingaleMarginBudget,
+  );
 
   const overview = useSignals();
   const signalsBacktest = useBacktest();
@@ -537,7 +551,9 @@ export function StrategySummaryPage() {
     martingaleM8Rule,
     martingaleAtrMultiple,
     martingaleStopLossTier,
+    martingaleMarginBudget,
   );
+  const regimeBacktest = useRegimeMartingale();
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
   const handleTableBodyScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -861,6 +877,42 @@ export function StrategySummaryPage() {
       };
     });
 
+    const regimeMartingale = regimeBacktest.data;
+    cardMap.RM = {
+      key: 'RM',
+      label: regimeMartingale?.label ?? STRATEGY_BASES.RM.label,
+      regime: 'both',
+      description: regimeMartingale?.summary ?? STRATEGY_BASES.RM.description,
+      steps: buildRegimeMartingaleSteps({
+        data: regimeMartingale ?? null,
+        loading: regimeBacktest.isLoading,
+      }),
+      stats: [
+        {
+          key: 'RM',
+          label: '',
+          result: regimeMartingale?.result ?? null,
+          note:
+            regimeMartingale && regimeMartingale.result.risk
+              ? `全仓 10x · L0 2,000 / 20,000 名义 · 1.25x 5 层 · 动态上限 10,000 / 20,000 USDT · 峰值合计保证金 ${fixed(
+                  regimeMartingale.counters.maxCombinedMarginUsed,
+                  0,
+                )} USDT · 爆仓 ${regimeMartingale.result.risk.liquidations} 次 · 硬熔断 ${
+                  regimeMartingale.counters.hardStops
+                } 次 · 月度停机 ${regimeMartingale.counters.monthlyHalts} 次 · 移动止盈 ${
+                  regimeMartingale.counters.trailingExits
+                } 次 · 时间止损 ${regimeMartingale.counters.timeStops} 次 · 含浮亏最大回撤 ${fixed(
+                  regimeMartingale.result.risk.maxMtMDrawdownPct,
+                  2,
+                )}%`
+              : undefined,
+          from: regimeMartingale?.from ?? null,
+          to: regimeMartingale?.to ?? null,
+        },
+      ],
+      loading: regimeBacktest.isLoading,
+    };
+
     return SUMMARY_GROUPS.map((group) => ({
       id: group.id,
       label: group.label,
@@ -885,6 +937,7 @@ export function StrategySummaryPage() {
     martingaleAtrMultiple,
     martingaleM8Rule,
     martingaleStopLossTier,
+    martingaleMarginBudget,
     overview.data,
     overview.isLoading,
     signalsBacktest.data,
@@ -903,6 +956,8 @@ export function StrategySummaryPage() {
     fearGreedBacktest.isLoading,
     martingaleBacktest.data,
     martingaleBacktest.isLoading,
+    regimeBacktest.data,
+    regimeBacktest.isLoading,
   ]);
 
   const overviewRowCount = grouped.reduce(
@@ -940,6 +995,9 @@ export function StrategySummaryPage() {
     martingaleBacktest.error
       ? `合约马丁格尔回测加载失败：${(martingaleBacktest.error as Error).message}`
       : null,
+    regimeBacktest.error
+      ? `状态机马丁格尔回测加载失败：${(regimeBacktest.error as Error).message}`
+      : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
   const windowFrom =
@@ -951,6 +1009,7 @@ export function StrategySummaryPage() {
     trendCompareBacktest.data?.from ??
     fearGreedBacktest.data?.from ??
     martingaleBacktest.data?.from ??
+    regimeBacktest.data?.from ??
     null;
   const windowTo =
     signalsBacktest.data?.to ??
@@ -961,6 +1020,7 @@ export function StrategySummaryPage() {
     trendCompareBacktest.data?.to ??
     fearGreedBacktest.data?.to ??
     martingaleBacktest.data?.to ??
+    regimeBacktest.data?.to ??
     null;
   const anyLoading =
     overview.isLoading ||
@@ -971,7 +1031,8 @@ export function StrategySummaryPage() {
     maTrendBacktest.isLoading ||
     trendCompareBacktest.isLoading ||
     fearGreedBacktest.isLoading ||
-    martingaleBacktest.isLoading;
+    martingaleBacktest.isLoading ||
+    regimeBacktest.isLoading;
 
   return (
     <div className="strategy-page summary-page">
@@ -1105,7 +1166,8 @@ export function StrategySummaryPage() {
                             principal:
                               martingaleBacktest.data?.params.principal ?? 100_000,
                             marginBudget:
-                              martingaleBacktest.data?.params.marginBudget ?? 10_000,
+                              martingaleBacktest.data?.params.marginBudget ??
+                              martingaleMarginBudget,
                           })
                         : null;
                       return (
@@ -1223,7 +1285,14 @@ export function StrategySummaryPage() {
               <h3 className="summary-section-title">{group.label}</h3>
               <div className="summary-group">
                 {group.cards.map((card) => (
-                  <SummaryCardView key={card.key} card={card} />
+                  <SummaryCardView
+                    key={card.key}
+                    card={card}
+                    martingaleMarginBudget={
+                      martingaleBacktest.data?.params.marginBudget ??
+                      martingaleMarginBudget
+                    }
+                  />
                 ))}
               </div>
             </section>

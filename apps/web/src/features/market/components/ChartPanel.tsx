@@ -69,7 +69,15 @@ export interface ChartMarker {
   /** 开仓那根 K 线的市场状态（震荡市 / 趋势市，仅 BOLL 带宽分位） */
   market?: RegimeEvidence | null;
   /** 平仓原因 */
-  reason?: 'tp' | 'sl' | 'timeout' | 'reverse' | 'liquidation' | 'stop';
+  reason?:
+    | 'tp'
+    | 'sl'
+    | 'timeout'
+    | 'reverse'
+    | 'liquidation'
+    | 'stop'
+    | 'trail'
+    | 'circuit';
   /** 自定义平仓原因文案（如「趋势反转反手」「突破止损」），未提供时按 reason 映射 */
   reasonLabel?: string;
   /** 该笔开仓最终以硬止损离场：在开仓点额外画「止」徽标与标签，便于回看哪些开仓被硬止损 */
@@ -674,6 +682,8 @@ const REASON_TEXT = {
   reverse: '反手',
   liquidation: '爆仓强平',
   stop: '硬止损',
+  trail: '移动止盈',
+  circuit: '硬熔断',
 } as const;
 
 const pad = (value: number) => String(value).padStart(2, '0');

@@ -26,6 +26,7 @@ const FEE_RATE = 0.0005;
 const MAINTENANCE_MARGIN_RATE = 0.005;
 const LEVERAGE = 10;
 const MARGIN_BUDGET = 10_000;
+export const MARTINGALE_MARGIN_BUDGET_OPTIONS = [10_000, 20_000] as const;
 const ATR_PERIOD = 14;
 const EMA_FAST = 20;
 const EMA_SLOW = 60;
@@ -470,12 +471,13 @@ function buildM9Spec(): SchemeSpec {
 }
 
 /** M10：M5 EMA 交叉反手马丁 2x + 按 BOLL 带宽分位在趋势市切换 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁 */
-function buildM10Spec(): SchemeSpec {
+function buildM10Spec(marginBudget: number = MARGIN_BUDGET): SchemeSpec {
   const trendBase = baseNotionalOf({
     ...M4_BASE_CONFIG,
+    marginBudget,
     multiplier: 1.5,
   });
-  const rangeBase = baseNotionalOf({ ...M4_BASE_CONFIG, multiplier: 2 });
+  const rangeBase = baseNotionalOf({ ...M4_BASE_CONFIG, marginBudget, multiplier: 2 });
   return {
     id: 'M10',
     label: 'M10 · M5 趋势市软马丁切换',
@@ -485,6 +487,7 @@ function buildM10Spec(): SchemeSpec {
       'M5 的子策略变体：主策略与 M5 完全一致（EMA20/60 定方向、多空双向、持仓期间金叉 / 死叉当根 15m 收盘平旧轮并同价反手开新一轮、1% 固定间距、最多 5 层、固定止盈按页面档位（当前 +0.8%）、硬止损按页面档位（当前反向 5%，可选 3% / 5% / 8%）、止盈滚动续单延续方向）；唯一区别是每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL(20,2) 带宽近 96 根分位选择本轮加仓倍率——≥60% 趋势市改用 1.5x 软马丁（首单名义 7,582.94 USDT），<60% 震荡市沿用 M5 原来的 2x 二叉马丁（首单名义 3,225.81 USDT）；本轮内倍率固定。止盈档位与硬止损均按页面选择动态生效，BOLL 只用于选择倍率，不参与方向判断、不过滤开仓。目的：趋势市把首单名义从 2x 的 3,225.81 提高到 1.5x 的 7,582.94 USDT，放大首单止盈收益；代价是趋势市首层敞口更大、满层摊低均价更少。',
     config: {
       ...M4_BASE_CONFIG,
+      marginBudget,
       id: 'M10',
       reversalOnTrend: true,
       stopLossPct: 0.05,
@@ -511,7 +514,7 @@ function buildM10Spec(): SchemeSpec {
 }
 
 /** M11：M9 EMA 交叉反手趋势加速 2x + 按 BOLL 带宽分位在趋势市切换 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁 */
-function buildM11Spec(): SchemeSpec {
+function buildM11Spec(marginBudget: number = MARGIN_BUDGET): SchemeSpec {
   const base = buildM9Spec();
   return {
     id: 'M11',
@@ -522,6 +525,7 @@ function buildM11Spec(): SchemeSpec {
       'M9 的子策略变体：主策略与 M9 完全一致（EMA20/60 定方向、持仓期间金叉 / 死叉当根 15m 收盘平旧轮并同价尝试反手；普通空仓开首单与反手后重新开仓要求标准 6 趋势确认且 24h VWAP 偏离阈值放宽到 1.0%，止盈滚动续单按 EMA20/60 重判方向后直接续开、不再重复确认；1% 固定间距、最多 5 层、固定止盈按页面档位（当前 +0.8%）、硬止损按页面档位（当前反向 5%，可选 3% / 5% / 8%））；唯一区别是每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL(20,2) 带宽近 96 根分位选择本轮加仓倍率——≥60% 趋势市改用 1.5x 软马丁（首单名义 7,582.94 USDT），<60% 震荡市沿用 M9 原来的 2x 二叉马丁（首单名义 3,225.81 USDT）；本轮内倍率固定。止盈档位与硬止损均按页面选择动态生效，BOLL 只用于选择倍率，不参与方向判断、不过滤开仓。目的：趋势市把首单名义从 2x 的 3,225.81 提高到 1.5x 的 7,582.94 USDT，放大首单止盈收益；代价是趋势市首层敞口更大、满层摊低均价更少。',
     config: {
       ...base.config,
+      marginBudget,
       id: 'M11',
       regimeMultiplier: { trend: 1.5, range: 2 },
     },
@@ -547,10 +551,10 @@ function buildM11Spec(): SchemeSpec {
 }
 
 /** M12：M9 趋势确认放宽版（VWAP 0.7%）+ BOLL 带宽分位 ≥50% 的宽幅行情切换 1.9x 软马丁 / 其他沿用 2x */
-function buildM12Spec(): SchemeSpec {
+function buildM12Spec(marginBudget: number = MARGIN_BUDGET): SchemeSpec {
   const base = buildM9Spec();
-  const trendBase = baseNotionalOf({ ...base.config, multiplier: 1.9 });
-  const rangeBase = baseNotionalOf({ ...base.config, multiplier: 2 });
+  const trendBase = baseNotionalOf({ ...base.config, marginBudget, multiplier: 1.9 });
+  const rangeBase = baseNotionalOf({ ...base.config, marginBudget, multiplier: 2 });
   return {
     id: 'M12',
     label: 'M12 · M9 趋势确认软马丁',
@@ -560,6 +564,7 @@ function buildM12Spec(): SchemeSpec {
       '在 M9 基础上做两处调整：① 把标准 6 趋势确认的 24h VWAP 偏离阈值从 1.0% 放宽到 0.7%（OBV 创 20 根新高 / 新低 + ATR% 扩张 + 排除 V 反插针仍保留），减少确认等待；② 每轮开首单（含止盈续单与反手后重新开仓）按 BOLL(20,2) 带宽近 96 根分位选择本轮倍率——≥50% 宽幅行情改用 1.9x 软马丁（首单名义 3,787.72 USDT），<50% 沿用 M9 的 2x 二叉马丁（首单名义 3,225.81 USDT）；本轮内倍率固定。其余与 M9 一致：EMA20/60 定方向与金叉 / 死叉反手、止盈滚动续单按 EMA20/60 重判方向后免重复确认、1% 固定间距、最多 5 层、固定止盈与硬止损按页面档位动态配置（推荐页面：全仓、5 层、止盈 1%、硬止损 5%）。BOLL 只用于选择倍率，不参与方向判断、不过滤开仓。',
     config: {
       ...base.config,
+      marginBudget,
       id: 'M12',
       regimeMultiplier: { trend: 1.9, range: 2 },
       regimeThresholdPct: 50,
@@ -579,7 +584,125 @@ function buildM12Spec(): SchemeSpec {
     riskNotes: [
       `相比 M9：BOLL 分位 ≥50% 的宽幅行情首单名义从 ${rangeBase.toFixed(2)} 提高到 ${trendBase.toFixed(2)} USDT（+17.4%），宽幅段首单止盈收益同步放大；但趋势确认未通过时仍会保持空仓等待，存在空窗期（实测空仓 15m 约 2.3 万根、最长连续空仓约 289 根），这是为了达到 90 分以上评分保留的取舍`,
       '趋势确认 VWAP 阈值从 1.0% 放宽到 0.7% 后轮次与净盈亏有所提高，但震荡市假信号磨损与连续亏损也可能增加；BOLL 只选择倍率，不能提高趋势确认通过率',
-      '默认参数（全仓、5 层、止盈 1%、硬止损 5%）下样本内结果：净盈亏约 +93,037 USDT、评分 92 分；阈值与倍率均来自 2025-01 起同一样本内参数扫描，存在过拟合与行情切换衰减风险',
+      '按默认 1 万 U 预算的样本内结果（全仓、5 层、止盈 1%、硬止损 5%）：净盈亏约 +93,037 USDT、评分 92 分；换用 2 万 U 预算时名义与盈亏按预算同比例放大，阈值与倍率均来自 2025-01 起同一样本内参数扫描，存在过拟合与行情切换衰减风险',
+    ],
+  };
+}
+
+/** 三个 M4 系列精选混合方案：在 M9 骨架上叠加 M8 趋势市反手、严格标准 6 确认、反手冷却 / 带宽过滤与 BOLL 分位倍率 */
+type HybridSchemeId = 'M13' | 'M14' | 'M15';
+
+const HYBRID_SPEC_META: Record<
+  HybridSchemeId,
+  {
+    label: string;
+    shortLabel: string;
+    category: string;
+    vwapThreshold: number;
+    spacingPct: number;
+    stopLossPct: number;
+    takeProfitPct: number;
+    holdBars: number;
+    minBandPct: number;
+    regimeThreshold: number;
+    recheckTrendOnRollover: boolean;
+    winNote: string;
+  }
+> = {
+  M13: {
+    label: 'M13 · 趋势确认精选马丁 2x',
+    shortLabel: '趋势确认精选马丁 2x',
+    category: 'M4 变体 · 趋势确认 + 精准择时（评分最高）',
+    vwapThreshold: 3.5,
+    spacingPct: 0.01,
+    stopLossPct: 0.08,
+    takeProfitPct: 0.01,
+    holdBars: 8,
+    minBandPct: 30,
+    regimeThreshold: 60,
+    recheckTrendOnRollover: true,
+    winNote: '20,000 U 口径回测：评分 98、胜率约 92.8%、盈亏比约 4.1、最大回撤约 4.5% / 5.2%、最大连亏 2 轮、成本约 14%',
+  },
+  M14: {
+    label: 'M14 · 高收益均衡趋势马丁 2x',
+    shortLabel: '高收益均衡趋势马丁 2x',
+    category: 'M4 变体 · 趋势确认 + 均衡收益',
+    vwapThreshold: 3.0,
+    spacingPct: 0.008,
+    stopLossPct: 0.08,
+    takeProfitPct: 0.01,
+    holdBars: 8,
+    minBandPct: 30,
+    regimeThreshold: 70,
+    recheckTrendOnRollover: true,
+    winNote: '20,000 U 口径回测：评分 96、净盈亏约 +159,886、胜率约 91.6%、盈亏比约 3.46、最大回撤约 4.6% / 5.4%、最大连亏 3 轮、成本约 26%',
+  },
+  M15: {
+    label: 'M15 · 超高胜率趋势确认马丁 2x',
+    shortLabel: '超高胜率趋势确认马丁 2x',
+    category: 'M4 变体 · 趋势确认 + 超低连亏',
+    vwapThreshold: 3.5,
+    spacingPct: 0.01,
+    stopLossPct: 0.06,
+    takeProfitPct: 0.006,
+    holdBars: 32,
+    minBandPct: 40,
+    regimeThreshold: 60,
+    recheckTrendOnRollover: false,
+    winNote: '20,000 U 口径回测：评分 95、净盈亏约 +121,680、胜率约 96.5%、盈亏比约 6.13、最大回撤约 2.7% / 3.8%、最大连亏 1 轮、成本约 17%',
+  },
+};
+
+function buildHybridSpec(id: HybridSchemeId, marginBudget: number = MARGIN_BUDGET): SchemeSpec {
+  const meta = HYBRID_SPEC_META[id];
+  const l0Notional = (marginBudget * LEVERAGE) / (2 ** 7 - 1);
+  const pct = (v: number) => `${Number((v * 100).toFixed(2))}%`;
+  const recheckText = meta.recheckTrendOnRollover
+    ? '止盈滚动续单：触发止盈后立即按止盈价续开下一轮；每次续单按当时 EMA20/60 重新判定新一轮方向——同向保留等值首单底仓（多层只平超出下一轮首单名义的部分）无缝续开，反向整轮全平后同价按新方向开首单；续单免重复趋势确认'
+    : '止盈滚动续单：触发止盈后立即按止盈价续开下一轮，方向延续上一轮；多层保留等值首单底仓，单层全平后同价重开首单；续单免重复趋势确认';
+  return {
+    id,
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    category: meta.category,
+    summary: `${meta.label} 是 M4 系列的精选混合变体（最终仍属 M1 经典马丁的变体）：以 M9 的 EMA20/60 方向 + 金叉/死叉反手 + 止盈滚动续单为骨架，叠加 M8 的标准 6（VWAP 1.5%）趋势市反向反手，并把开首单趋势确认收紧到标准 6 的 24h VWAP 偏离 ≥${meta.vwapThreshold}%（OBV 创 20 根新高/低、ATR% 高于近 20 根均值、排除 V 反插针仍保留）；EMA 交叉反手要求持仓至少 ${meta.holdBars} 根 15m 且 15m BOLL 带宽分位 ≥${meta.minBandPct}%（降低震荡市来回反手）；每轮开首单按 15m BOLL(20,2) 带宽近 96 根分位 ≥${meta.regimeThreshold}% 时使用 1.9x 软马丁、否则 2x 二叉马丁（一轮内固定）；固定 ${pct(meta.spacingPct)} 间距、2x 加仓、最多 7 层、固定止盈 ${pct(meta.takeProfitPct)}、相对持仓均价反向 ${pct(meta.stopLossPct)} 硬止损与相对权益高点 -10% 锁档。推荐页面口径：全仓 10x、每轮保证金预算 20,000 U；${meta.winNote}。`,
+    config: {
+      ...M4_BASE_CONFIG,
+      id,
+      marginBudget,
+      maxLayers: 7,
+      multiplier: 2,
+      spacing: { type: 'fixed', pct: meta.spacingPct },
+      takeProfitPct: meta.takeProfitPct,
+      stopLossPct: meta.stopLossPct,
+      reversalOnTrend: true,
+      trendRegimeReversal: true,
+      entryConfirmTrend: true,
+      skipConfirmOnRollover: true,
+      recheckTrendOnRollover: meta.recheckTrendOnRollover,
+      reversalMinHoldingBars: meta.holdBars,
+      reversalMinBandPct: meta.minBandPct,
+      regimeMultiplier: { trend: 1.9, range: 2 },
+      regimeThresholdPct: meta.regimeThreshold,
+      rolloverOnTakeProfit: true,
+    },
+    rules: [
+      `方向（M4 基础）：每轮开首单时 EMA20 ≥ EMA60 做多、EMA20 < EMA60 做空，多空双向；一轮中途不因 EMA 翻转直接改变方向，反手按下方规则执行`,
+      `开仓趋势确认（标准 6 收紧版）：普通空仓开首单与反手后重新开仓要求当根标准 6 趋势信号与 EMA 方向一致——做多需 24h VWAP（96 根 15m 滚动）偏离 ≥${meta.vwapThreshold}% + OBV 创 20 根新高 + ATR% 高于近 20 根 ATR% 均值 + 非 V 反插针；做空镜像（VWAP ≤ -${meta.vwapThreshold}% + OBV 创 20 根新低 + ATR% 扩张 + 非 V 反）；未确认保持空仓、下一根 15m 再判`,
+      `止盈续单免确认：触发止盈滚动续单时按当时 EMA20/60 重判方向（${meta.recheckTrendOnRollover ? '同向保留底仓滚动，反向整轮全平后同价按新方向开首单' : '方向延续上一轮'}），不再重复标准 6 趋势确认`,
+      `趋势市反向反手（M8 标准 6 VWAP 1.5%）：持仓期间每根 15m 收盘若出现标准 6 趋势信号且方向与当前持仓相反，立即按收盘价平掉当前轮并同价反手开新一轮；同向不操作、空仓不追信号；与 EMA 交叉反手分别判定，平仓原因按实际触发来源分别记为「趋势市反手」或「趋势反转反手」`,
+      `EMA 交叉反手（加冷却与带宽过滤）：EMA20/60 金叉 / 死叉当根 15m 收盘，且持仓至少 ${meta.holdBars} 根 15m 与 15m BOLL(20,2) 带宽分位 ≥${meta.minBandPct}% 同时满足时，立即按收盘价平旧轮并尝试按新方向同价开新一轮；若新方向未通过收紧版标准 6 确认则先空仓等待`,
+      `每轮名义`,
+      `加仓间距：多头相对持仓均价每下跌 ${pct(meta.spacingPct)}、空头相对均价每上涨 ${pct(meta.spacingPct)} 按 2 倍名义加仓，最多 7 层（首单名义约 ${(l0Notional).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} USDT，按页面所选每轮保证金预算缩放）`,
+      `固定止盈 ${pct(meta.takeProfitPct)}；硬止损：相对持仓均价反向 ${pct(meta.stopLossPct)} 整轮平仓（跳空按开盘价）`,
+      recheckText,
+      `止盈 / 硬止损 / 趋势市反手 / EMA 交叉反手后，下一根 15m 按规则重新判断开仓；同一根先沿不利方向处理加仓与强平，再检查止盈 / 止损，止盈当根不再二次反手`,
+    ],
+    riskNotes: [
+      meta.winNote,
+      '本方案参数是在 2025-01-01 至 2026-12 的全部 15m 历史上按综合评分、净盈亏、胜率、回撤与成本横向搜索得到的样本内结果，存在过拟合与未来衰减风险；2025 与 2026 两个自然年均为正收益，但仍需按样本外 / 模拟盘复核',
+      `每轮保证金预算按页面选择：20,000 U 时满层名义约 ${(marginBudget * LEVERAGE).toLocaleString('en-US')} USDT（以 20,000 为推荐口径）；10,000 U 时名义、盈亏、回撤与成本按比例缩小；VWAP 阈值、带宽过滤与持仓冷却共同降低换手，若放松过滤会显著提高交易次数与成本`,
+      '硬止损与强平按收盘 / 跳空简化处理，未模拟滑点、阶梯维持保证金与 ADL；高胜率不代表零尾部风险，单边急跌仍可能触发硬止损或强平',
     ],
   };
 }
@@ -627,6 +750,8 @@ export interface MartingaleSchemeView {
     multiplier: number;
     /** 仅 M10：每轮开首单时按 BOLL 带宽分位闸门切换加仓倍数（趋势市 / 震荡市） */
     regimeMultiplier: { trend: number; range: number } | null;
+    /** BOLL 带宽分位阈值（百分位，M12 / M13 / M14 / M15 使用） */
+    regimeThresholdPct: number | null;
     spacingType: 'fixed' | 'atr' | 'grid';
     spacingPct: number | null;
     atrMultiple: number | null;
@@ -704,7 +829,7 @@ export interface MartingaleResponse {
 }
 
 const RESEARCH_SUMMARY =
-  '经典合约马丁格尔的核心是「逆势加仓、摊低均价、等反弹一次性止盈」，市面上常见的增强主要围绕四个维度：加仓倍数（经典 2x 与更温和的 1.3–1.5x 软马丁）、加仓间距（固定百分比或按 ATR 波动率动态调整）、离场方式（固定止盈比例、移动止盈、硬止损或完全靠强平）、以及方向过滤（顺势 EMA/趋势过滤、震荡指标过滤）。这里挑选 4 套有代表性的方案：M1 经典 2x、M2 软马丁 1.5x、M3 ATR 动态间距（多空双向）、M4 趋势过滤，并追加七个子策略变体：M3L（M3 的固定做多版本：参考 M1 固定做多方向，保留 2×ATR 间距与 5% 硬止损）、M5（EMA20/60 交叉立即平仓反手）、M9（M5 的趋势加速版：叠加标准 6 趋势确认并把 VWAP 阈值放宽到 1.0%，且止盈续单免重复确认）、M10（M5 的 BOLL 趋势市倍率切换变体：方向 / 交叉反手 / 间距 / 层数 / 止盈 / 硬止损 / 续单与 M5 完全一致，硬止损默认 5% 可按页面选 3% / 5% / 8%，BOLL 不参与方向判断，仅在每轮开首单（含止盈续单与反手后重新开仓）时按带宽近 96 根分位 ≥60% 选择 1.5x 软马丁、否则沿用 M5 的 2x 二叉马丁，一轮内倍率固定）、M11（M9 的 BOLL 趋势市倍率切换变体：保留 M9 放宽到 1.0% 的趋势确认与止盈续单免确认，仅在每轮开首单时按 BOLL 带宽分位 ≥60% 选择 1.5x 软马丁、否则沿用 M9 的 2x 二叉马丁，一轮内倍率固定）、M12（M9 趋势确认放宽版：VWAP 偏离阈值放宽到 0.7%，并按 BOLL 带宽近 96 根分位 ≥50% 的宽幅行情把本轮加仓倍数切换为 1.9x 软马丁、否则沿用 2x 二叉马丁，一轮内固定）、M6（C2 主组合双向放量突破共振：向上/向下突破唐奇安 20/50 + 量比 ≥4× + KDJ 过滤 + ATR% 扩张，方向相反时收盘止损，下一轮按 M4 重判方向）、M7（C6 强档：量比 ≥6× + KDJ 过滤 + 突破唐奇安 20/50，无 ATR% 条件）、M8（M4 趋势市止损反手：持仓期间按所选四档趋势市信号判断方向，同向不动、方向相反时当根收盘平旧轮并同价反手开新一轮，空仓不追信号），共 13 套统一在本金 100,000 USDT、10x 逐仓、每轮保证金预算 10,000 USDT、双边 taker 0.05%、逐期计资金费的同一口径下，用 2025-01-01 起的全部 15m 数据回测对比。图表上 hover 到开仓点展示的订单阶梯按当前页面所选层数与该方案实际间距动态生成：已成交层使用回测实际成交价，未触发的后续层按各方案加仓规则（固定间距 / ATR 间距 / 首单网格）推算为规划点位，与算法回测口径一致。';
+  '经典合约马丁格尔的核心是「逆势加仓、摊低均价、等反弹一次性止盈」，市面上常见的增强主要围绕四个维度：加仓倍数（经典 2x 与更温和的 1.3–1.5x 软马丁）、加仓间距（固定百分比或按 ATR 波动率动态调整）、离场方式（固定止盈比例、移动止盈、硬止损或完全靠强平）、以及方向过滤（顺势 EMA/趋势过滤、震荡指标过滤）。这里挑选 4 套有代表性的方案：M1 经典 2x、M2 软马丁 1.5x、M3 ATR 动态间距（多空双向）、M4 趋势过滤，并追加七个子策略变体：M3L（M3 的固定做多版本：参考 M1 固定做多方向，保留 2×ATR 间距与 5% 硬止损）、M5（EMA20/60 交叉立即平仓反手）、M9（M5 的趋势加速版：叠加标准 6 趋势确认并把 VWAP 阈值放宽到 1.0%，且止盈续单免重复确认）、M10（M5 的 BOLL 趋势市倍率切换变体：方向 / 交叉反手 / 间距 / 层数 / 止盈 / 硬止损 / 续单与 M5 完全一致，硬止损默认 5% 可按页面选 3% / 5% / 8%，BOLL 不参与方向判断，仅在每轮开首单（含止盈续单与反手后重新开仓）时按带宽近 96 根分位 ≥60% 选择 1.5x 软马丁、否则沿用 M5 的 2x 二叉马丁，一轮内倍率固定）、M11（M9 的 BOLL 趋势市倍率切换变体：保留 M9 放宽到 1.0% 的趋势确认与止盈续单免确认，仅在每轮开首单时按 BOLL 带宽分位 ≥60% 选择 1.5x 软马丁、否则沿用 M9 的 2x 二叉马丁，一轮内倍率固定）、M12（M9 趋势确认放宽版：VWAP 偏离阈值放宽到 0.7%，并按 BOLL 带宽近 96 根分位 ≥50% 的宽幅行情把本轮加仓倍数切换为 1.9x 软马丁、否则沿用 2x 二叉马丁，一轮内固定）、M6（C2 主组合双向放量突破共振：向上/向下突破唐奇安 20/50 + 量比 ≥4× + KDJ 过滤 + ATR% 扩张，方向相反时收盘止损，下一轮按 M4 重判方向）、M7（C6 强档：量比 ≥6× + KDJ 过滤 + 突破唐奇安 20/50，无 ATR% 条件）、M8（M4 趋势市止损反手：持仓期间按所选四档趋势市信号判断方向，同向不动、方向相反时当根收盘平旧轮并同价反手开新一轮，空仓不追信号），共 16 套统一在本金 100,000 USDT、10x 逐仓、每轮保证金预算 10,000 USDT、双边 taker 0.05%、逐期计资金费的同一口径下，用 2025-01-01 起的全部 15m 数据回测对比。另新增三个 M4 系列精选混合方案 M13 / M14 / M15：在 M9 骨架上叠加收紧版标准 6 确认（VWAP 3.0%–3.5%）、M8 标准 6 趋势市反向反手、EMA 交叉反手持仓冷却与 BOLL 带宽分位过滤以及 BOLL 分位倍率切换，20,000 U 口径下综合评分约 95–98。图表上 hover 到开仓点展示的订单阶梯按当前页面所选层数与该方案实际间距动态生成：已成交层使用回测实际成交价，未触发的后续层按各方案加仓规则（固定间距 / ATR 间距 / 首单网格）推算为规划点位，与算法回测口径一致。';
 
 const OVERFIT_NOTE =
   '参数是按常见马丁机器人配置取的整数值（1% / 2% 间距、2x / 1.5x 倍数、默认 5 层且页面可统一选 5 / 8 / 10 层、0.8% 止盈）；M1 / M2 / M3 / M6 / M7 新增的 5% / 8% 硬止损、M3 的 2×ATR + EMA20/60 趋势过滤与 M8 稳健 7d 口径，是在同一段 2025-01 至 2026-12 历史上对比后选定的样本内优化参数，并非独立样本外结论；M6 / M7 的突破阈值（量比 4× / 6×、KDJ 80 / 20、ATR% 均线）来自 2025-01 起放量向上突破复盘的样本内回测（docs/breakout-review-2026-12-23.md，其统计口径是突破后 8 根 15m 的最大涨幅，与本页马丁的持仓路径并不等价），向下突破按同一套条件镜像（收阴、跌破前 20/50 根低点、KDJ K>20），未单独做向下突破的历史样本复盘；即便如此，在同一段 2025-01-01 之后的历史上横向比较仍属于样本内对比，存在路径依赖与过拟合风险：2025-01 至 2026-12 的 BTC 走势（约 9.5 万 → 最高 12.6 万 → 最低 4.07 万 → 4.5 万）包含长时间下跌段，趋势过滤与止损 / 反手的表现高度依赖这段行情，不能外推到其他市况；M8 的四档趋势市阈值（标准 8b / 标准 6 / 两段式 / 稳健 7d）同样来自 docs/trend-regime-review-2026-12-23.md 的同一段 2025-01 至 2026-12 样本，报告里的正确率是 K 线状态/事件级统计，不等价于马丁持仓路径下的净收益，M8 属样本内对比，不能外推到其他市况；M9 / M11 把 M8 标准 6 用作开仓 / 续单趋势确认，并与 M5 的 EMA 交叉反手组合，同样属于同一段样本内的规则拼接，存在过拟合与未来信号稀疏的风险；M9 / M11 把标准 6 的 VWAP 偏离阈值放宽到 1.0% 且止盈续单免重复确认，M11 另叠加 BOLL 趋势市倍率切换，属于为进一步提高净盈亏做的样本内阈值放宽，过拟合与行情切换衰减风险更高。';
@@ -770,10 +895,11 @@ export class MartingaleService {
     trendRule: MartingaleTrendMode = 'early',
     atrMultiple = 2,
     stopLossOverridePct?: number,
+    marginBudget = MARGIN_BUDGET,
   ): Promise<MartingaleResponse> {
     const start = STRATEGY_START_TS;
     const stopKey = stopLossOverridePct ?? 'default';
-    const cacheKey = `${start}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}:${stopKey}`;
+    const cacheKey = `${start}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}:${stopKey}:${marginBudget}`;
     const cached = this.cache.get(cacheKey);
     let latestBarTs = 0;
     try {
@@ -796,7 +922,7 @@ export class MartingaleService {
       return cached.result;
     }
 
-    const pendingKey = `${start}:${latestBarTs}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}:${stopKey}`;
+    const pendingKey = `${start}:${latestBarTs}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}:${stopKey}:${marginBudget}`;
     const inflight = this.pending.get(pendingKey);
     if (inflight) {
       return inflight.catch(() => {
@@ -815,6 +941,7 @@ export class MartingaleService {
       trendRule,
       atrMultiple,
       stopLossOverridePct,
+      marginBudget,
     )
       .catch((error) => {
         // 交易所限流 / 临时抓取失败时优先返回上一根 K 线的缓存结果，避免整页报错
@@ -840,8 +967,9 @@ export class MartingaleService {
     marginMode: MartingaleMarginMode,
     trendRule: MartingaleTrendMode = 'early',
     atrMultiple = 2,
+    marginBudget = MARGIN_BUDGET,
   ): Promise<MartingaleScanResponse> {
-    const cacheKey = `${schemeId}:${marginMode}:${trendRule}:${atrMultiple}`;
+    const cacheKey = `${schemeId}:${marginMode}:${trendRule}:${atrMultiple}:${marginBudget}`;
     const cached = this.scanCache.get(cacheKey);
     if (cached) return cached;
     const start = STRATEGY_START_TS;
@@ -877,6 +1005,24 @@ export class MartingaleService {
       mdi: dmiSeries.mdi,
       rsi: rsiSeries,
     });
+    const hybridConfirm30 = buildTrendFlags(candles, {
+      mode: 'accurate',
+      atr: atrSeries,
+      adx: dmiSeries.adx,
+      pdi: dmiSeries.pdi,
+      mdi: dmiSeries.mdi,
+      rsi: rsiSeries,
+      accurateVwapThreshold: 3.0,
+    });
+    const hybridConfirm35 = buildTrendFlags(candles, {
+      mode: 'accurate',
+      atr: atrSeries,
+      adx: dmiSeries.adx,
+      pdi: dmiSeries.pdi,
+      mdi: dmiSeries.mdi,
+      rsi: rsiSeries,
+      accurateVwapThreshold: 3.5,
+    });
     const confirmVwap1 = buildTrendFlags(candles, {
       mode: 'accurate',
       atr: atrSeries,
@@ -900,9 +1046,12 @@ export class MartingaleService {
       ...SCHEME_SPECS,
       buildM8Spec(trendRule),
       buildM9Spec(),
-      buildM10Spec(),
-      buildM11Spec(),
-      buildM12Spec(),
+      buildM10Spec(marginBudget),
+      buildM11Spec(marginBudget),
+      buildM12Spec(marginBudget),
+      buildHybridSpec('M13', marginBudget),
+      buildHybridSpec('M14', marginBudget),
+      buildHybridSpec('M15', marginBudget),
     ];
     const spec = specs.find((item) => item.id === schemeId);
     if (!spec) throw new Error(`未知马丁格尔方案：${schemeId}`);
@@ -927,7 +1076,12 @@ export class MartingaleService {
         ? confirmVwap07
         : spec.id === 'M9' || spec.id === 'M11'
           ? confirmVwap1
-          : confirmStandard;
+          : spec.id === 'M13' || spec.id === 'M15'
+            ? hybridConfirm35
+            : spec.id === 'M14'
+              ? hybridConfirm30
+              : confirmStandard;
+    const isHybridScheme = spec.id === 'M13' || spec.id === 'M14' || spec.id === 'M15';
     const yearStart = (year: number) => Date.parse(`${year}-01-01T00:00:00+08:00`);
     const candidates: MartingaleScanCandidate[] = [];
     for (const leverage of leverageOptions) {
@@ -943,8 +1097,9 @@ export class MartingaleService {
               stopLossPct,
               marginMode,
               leverage,
-              maxLayers: layers,
-              takeProfitPct: tp / 100,
+              maxLayers: isHybridScheme ? spec.config.maxLayers : layers,
+              takeProfitPct: isHybridScheme ? spec.config.takeProfitPct : tp / 100,
+              marginBudget,
             };
             const res = runMartingale({
               idPrefix: `scan-${spec.id}-${leverage}-${layers}-${tp}-${stopOpt}`,
@@ -955,7 +1110,7 @@ export class MartingaleService {
               ema60: emaSlow,
               regimes,
               breakouts: breakoutFlags ?? undefined,
-              trends: trendFlags,
+              trends: isHybridScheme ? confirmStandard : trendFlags,
               confirmTrends,
               config,
               warmupBars: WARMUP_BARS,
@@ -1030,7 +1185,7 @@ export class MartingaleService {
       label: spec.label,
       marginMode,
       principal: MARTINGALE_START_BALANCE,
-      marginBudget: MARGIN_BUDGET,
+      marginBudget,
       feeRate: FEE_RATE,
       bars: candles.length,
       from: candles[0].timestamp,
@@ -1055,7 +1210,8 @@ export class MartingaleService {
     takeProfitPct: number,
     trendRule: MartingaleTrendMode,
     atrMultiple: number,
-    stopLossOverridePct?: number,
+    stopLossOverridePct: number | undefined,
+    marginBudget: number,
   ): Promise<MartingaleResponse> {
     const started = Date.now();
     const [fifteen, fundingHistory] = await Promise.all([
@@ -1122,12 +1278,55 @@ export class MartingaleService {
       rsi: rsiSeries,
       accurateVwapThreshold: 0.7,
     });
+    /** M13 / M15：收紧到 VWAP 3.5% 的标准 6 确认；M14：3.0% */
+    const hybridConfirm35 = buildTrendFlags(candles, {
+      mode: 'accurate',
+      atr: atrSeries,
+      adx: dmiSeries.adx,
+      pdi: dmiSeries.pdi,
+      mdi: dmiSeries.mdi,
+      rsi: rsiSeries,
+      accurateVwapThreshold: 3.5,
+    });
+    const hybridConfirm30 = buildTrendFlags(candles, {
+      mode: 'accurate',
+      atr: atrSeries,
+      adx: dmiSeries.adx,
+      pdi: dmiSeries.pdi,
+      mdi: dmiSeries.mdi,
+      rsi: rsiSeries,
+      accurateVwapThreshold: 3.0,
+    });
 
     const funding = fundingHistory?.points ?? [];
     const isCross = marginMode === 'cross';
     const marginLabel = isCross ? '全仓' : '逐仓';
     const tpPct = Number((takeProfitPct * 100).toFixed(2));
     const tpLabel = `${tpPct}%`;
+    const fmtBudget = (value: number, digits = 2) =>
+      value.toLocaleString('en-US', {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+    /** 文案里的默认 10,000 USDT 预算、满层名义与首单名义，按当前所选保证金预算同步缩放 */
+    const adaptBudgetText = (text: string): string => {
+      if (marginBudget === MARGIN_BUDGET) return text;
+      const fullNotional = marginBudget * LEVERAGE;
+      const base2x = fullNotional / 31;
+      const base15x = fullNotional / 13.1875;
+      const base19x = fullNotional / 26.4011;
+      return text
+        .replaceAll('3,225.81', fmtBudget(base2x))
+        .replaceAll('7,582.94', fmtBudget(base15x))
+        .replaceAll('3,787.72', fmtBudget(base19x))
+        .replaceAll(
+          '满层名义合计不超过 100,000 USDT',
+          `满层名义合计不超过 ${fmtBudget(fullNotional, 0)} USDT`,
+        )
+        .replaceAll('满层合计 100,000 USDT', `满层合计 ${fmtBudget(fullNotional, 0)} USDT`)
+        .replaceAll('满层 100,000 USDT', `满层 ${fmtBudget(fullNotional, 0)} USDT`)
+        .replaceAll('10,000 USDT', `${fmtBudget(marginBudget, 0)} USDT`);
+    };
     const adaptMarginText = (text: string): string => {
       let adapted = isCross ? text.replace(/逐仓/g, '全仓') : text;
       adapted = adapted.replace(/最多 \d+ 层/g, `最多 ${layers} 层`);
@@ -1135,7 +1334,7 @@ export class MartingaleService {
         /首单 \+ \d+ 次加仓/g,
         `首单 + ${layers - 1} 次加仓`,
       );
-      return adapted;
+      return adaptBudgetText(adapted);
     };
     /** ATR 间距倍数可切换：把文案里的默认 2×ATR 同步成当前所选倍数 */
     const adaptAtrText = (text: string): string =>
@@ -1151,9 +1350,12 @@ export class MartingaleService {
       ...SCHEME_SPECS,
       buildM8Spec(trendRule),
       buildM9Spec(),
-      buildM10Spec(),
-      buildM11Spec(),
-      buildM12Spec(),
+      buildM10Spec(marginBudget),
+      buildM11Spec(marginBudget),
+      buildM12Spec(marginBudget),
+      buildHybridSpec('M13', marginBudget),
+      buildHybridSpec('M14', marginBudget),
+      buildHybridSpec('M15', marginBudget),
     ];
     const schemeViews: MartingaleSchemeView[] = schemeSpecs.map((spec) => {
       const baseSpacing = spec.config.spacing;
@@ -1171,6 +1373,8 @@ export class MartingaleService {
         spec.id === 'M11' ||
         spec.id === 'M12';
       const defaultStopPct = spec.config.stopLossPct;
+      const isHybridScheme =
+        spec.id === 'M13' || spec.id === 'M14' || spec.id === 'M15';
       const effectiveStopPct =
         supportsStopLossTier && stopLossOverridePct !== undefined
           ? stopLossOverridePct
@@ -1189,11 +1393,18 @@ export class MartingaleService {
       };
       const config: MartingaleConfig = {
         ...spec.config,
+        marginBudget,
         stopLossPct: effectiveStopPct,
         spacing,
         marginMode,
-        maxLayers: layers,
-        takeProfitPct,
+        maxLayers: isHybridScheme ? spec.config.maxLayers : layers,
+        takeProfitPct: isHybridScheme ? spec.config.takeProfitPct : takeProfitPct,
+      };
+      /** 新混合方案固定自身层数 / 止盈 / 间距，文案不随页面全局层数 / 止盈档位改写 */
+      const adaptHybridText = (text: string): string => {
+        let adapted = isCross ? text.replace(/逐仓/g, '全仓') : text;
+        adapted = adapted.replace(/^10,000 USDT$/, `${fmtBudget(marginBudget, 0)} USDT`);
+        return adaptBudgetText(adapted);
       };
       const breakoutFlags = spec.breakoutMode
         ? spec.breakoutMode === 'C2'
@@ -1209,13 +1420,17 @@ export class MartingaleService {
         ema60: emaSlow,
         regimes,
         breakouts: breakoutFlags ?? undefined,
-        trends: trendFlags,
+        trends: isHybridScheme ? confirmTrendFlags : trendFlags,
         confirmTrends:
-          spec.id === 'M12'
-            ? m12ConfirmTrendFlags
-            : spec.id === 'M9' || spec.id === 'M11'
-              ? m10ConfirmTrendFlags
-              : confirmTrendFlags,
+          spec.id === 'M13' || spec.id === 'M15'
+            ? hybridConfirm35
+            : spec.id === 'M14'
+              ? hybridConfirm30
+              : spec.id === 'M12'
+                ? m12ConfirmTrendFlags
+                : spec.id === 'M9' || spec.id === 'M11'
+                  ? m10ConfirmTrendFlags
+                  : confirmTrendFlags,
         config,
         warmupBars: WARMUP_BARS,
         label: spec.label,
@@ -1325,9 +1540,10 @@ export class MartingaleService {
         }
       }
 
-      const layerRule = adaptMarginText(
-        layerRuleText(spec.config, layers, marginMode),
-      );
+      const effectiveTextLayers = isHybridScheme ? config.maxLayers : layers;
+      const layerRule = isHybridScheme
+        ? adaptHybridText(layerRuleText(config, effectiveTextLayers, marginMode))
+        : adaptMarginText(layerRuleText(config, layers, marginMode));
       const rolloverBaseText = spec.config.regimeMultiplier
         ? `按下一轮 BOLL 带宽分位闸门确定（趋势市 ${spec.config.regimeMultiplier.trend}x 首单 ${baseNotionalOf(
             { ...config, multiplier: spec.config.regimeMultiplier.trend },
@@ -1339,9 +1555,11 @@ export class MartingaleService {
         ...spec.rules.map((rule) =>
           /^(每轮名义|每层名义)/.test(rule)
             ? layerRule
-            : adaptStopLossText(adaptText(rule, spec.config.takeProfitPct)),
+            : isHybridScheme
+              ? adaptHybridText(rule)
+              : adaptStopLossText(adaptText(rule, spec.config.takeProfitPct)),
         ),
-        ...(spec.config.rolloverOnTakeProfit
+        ...(spec.config.rolloverOnTakeProfit && !isHybridScheme
           ? [
               spec.config.recheckTrendOnRollover
                 ? `止盈滚动续单（不等下一根 15m，每次续单按当时 EMA20/60 重新判定新一轮方向）：触发止盈时先看 EMA20 与 EMA60——若新方向与上一轮相同，沿用滚动续单：多层持仓只平掉超出下一轮首单名义 ${rolloverBaseText} 的部分锁定利润，保留等值首单的底仓作为新一轮首单（底仓不另收开仓费）；仅 1 层持仓则全平并在同一止盈价重开首单（平仓与开仓各收一次手续费）。若新方向与上一轮相反，则整轮全平（收平仓费）并立即在同一止盈价按新方向开新一轮首单（收开仓费）。新一轮后续加仓 / 止盈仍按 M4 规则执行，空仓时仍按下一根 15m 的 EMA20/60 开首单`
@@ -1354,21 +1572,26 @@ export class MartingaleService {
         label: spec.label,
         shortLabel: spec.shortLabel,
         category: spec.category,
-        summary: adaptStopLossText(
-          adaptText(spec.summary, spec.config.takeProfitPct),
-        ),
+        summary: isHybridScheme
+          ? adaptHybridText(spec.summary)
+          : adaptStopLossText(
+              adaptText(spec.summary, spec.config.takeProfitPct),
+            ),
         rules,
         riskNotes: spec.riskNotes.map((note) =>
-          adaptStopLossText(adaptText(note, spec.config.takeProfitPct)),
+          isHybridScheme
+            ? adaptHybridText(note)
+            : adaptStopLossText(adaptText(note, spec.config.takeProfitPct)),
         ),
         params: {
           marginMode,
           leverage: spec.config.leverage,
-          marginBudget: spec.config.marginBudget,
+          marginBudget: config.marginBudget,
           baseNotional: Number(baseNotionalOf(config).toFixed(2)),
-          maxLayers: layers,
+          maxLayers: config.maxLayers,
           multiplier: spec.config.multiplier,
           regimeMultiplier: spec.config.regimeMultiplier ?? null,
+          regimeThresholdPct: spec.config.regimeThresholdPct ?? null,
           spacingType: spacing.type,
           spacingPct:
             spacing.type === 'fixed' || spacing.type === 'grid'
@@ -1436,9 +1659,12 @@ export class MartingaleService {
           '**趋势加速反手马丁（M9，基于 M5 的趋势加速变体，属 M1 变体）**：保留 M5 的 EMA 交叉反手、续单方向重判与 5% 默认硬止损；**新增标准 6 趋势确认并做两处放宽——24h VWAP 偏离阈值 1.0%（仍要求 OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），且止盈滚动续单不再重复趋势确认（仅普通空仓开首单与反手后重新开仓需要确认）**；轮次与净盈亏显著提高，回撤与手续费也高于严格确认版本',
           '**突破止损马丁（M6 / M7，基于 M4 的变体，属 M1 变体）**：开仓 / 加仓 / 止盈 / 止盈滚动续单继承 M4，只叠加**双向放量突破共振——向上突破时持空反向才收盘止损（持多不操作），向下突破时持多反向才收盘止损（持空不操作），平仓后下一轮按 M4 的 EMA20/60 重判**（M6 为 C2 主组合、M7 为 C6 强档）；**本次新增默认硬止损：M6 反向 8%、M7 反向 5%（M5 / M6 / M7 页面可切换 3% / 5% / 8%）**',
           '**趋势市止损反手马丁（M8，基于 M4 的变体，属 M1 变体）**：开仓 / 加仓 / 止盈 / 止盈滚动续单继承 M4，**不设硬止损、由趋势市反手出场**；持仓期间每根 15m 用**四档可选趋势市信号**判断方向——早识别标准 8b / 最高正确率标准 6 / 两段式标准 8b+6/7d / **本次新增稳健 7d（OBV 创 20 根新高/低 + RSI≥60/≤40 + ADX≥20）**；**趋势市止损反手——同向不动，方向相反时当根收盘价平旧轮并立即同价反手开新一轮**，空仓不追信号',
-          `有限层数（当前所选最多 ${layers} 层）+ 保证金预算：市面上机器人常用的风控参数，避免无限加仓拖垮账户`,
+          '**M13 · 趋势确认精选马丁 2x（M4 → M9 精选混合）**：标准 6 确认 VWAP 3.5%、EMA 交叉反手需持仓满 8 根 15m 且带宽分位 ≥30%、叠加 M8 标准 6 趋势市反向反手、每轮 BOLL 分位 ≥60% 用 1.9x/2x、7 层、1% 间距、止盈 1%、硬止损 8%；20,000 U 样本内评分约 98、胜率约 92.8%',
+          '**M14 · 高收益均衡趋势马丁 2x**：结构同 M13，标准 6 确认 VWAP 3.0%、0.8% 间距、每轮 BOLL 分位 ≥70% 用 1.9x/2x；20,000 U 样本内评分约 96、净盈亏约 +159,886 USDT、胜率约 91.6%',
+          '**M15 · 超高胜率趋势确认马丁 2x**：标准 6 确认 VWAP 3.5%、EMA 交叉反手需持仓满 32 根 15m 且带宽分位 ≥40%、7 层、1% 间距、止盈 0.6%、硬止损 6%；20,000 U 样本内评分约 95、胜率约 96.5%、盈亏比约 6.13、最大连亏 1 轮',
+          `有限层数（当前所选最多 ${layers} 层；M13 / M14 / M15 固定 7 层）+ 保证金预算：市面上机器人常用的风控参数，避免无限加仓拖垮账户`,
           `展示口径：图表 hover 到开仓点的订单阶梯按当前所选层数（${layers} 层）与该方案实际间距动态生成——已成交层取回测实际成交价，未触发层按当前持仓均价（ATR 间距按 ${atrMultiple}×ATR(14)、网格按首单价）推算为规划点位`,
-        ].map(adaptAtrText),
+        ].map((text) => adaptAtrText(adaptBudgetText(text))),
       },
       riskModel: {
         title: '风险建模口径（务必先看）',
@@ -1453,19 +1679,19 @@ export class MartingaleService {
           isCross
             ? `保证金：全仓模式，账户固定本金 ${MARTINGALE_START_BALANCE.toLocaleString(
                 'en-US',
-              )} USDT 全部作为持仓的共同担保（不再按单轮 ${MARGIN_BUDGET.toLocaleString(
+              )} USDT 全部作为持仓的共同担保（不再按单轮 ${marginBudget.toLocaleString(
                 'en-US',
-              )} USDT 隔离亏损）；每轮下单规模仍按保证金预算 ${MARGIN_BUDGET.toLocaleString(
+              )} USDT 隔离亏损）；每轮下单规模仍按保证金预算 ${marginBudget.toLocaleString(
                 'en-US',
               )} USDT × ${LEVERAGE}x 杠杆（满层名义上限 ${(
-                MARGIN_BUDGET * LEVERAGE
+                marginBudget * LEVERAGE
               ).toLocaleString('en-US')} USDT）与各方案倍数分配，一轮结束才开下一轮。表中「保证金占用」仍按各层名义 ÷ 杠杆（初始保证金）统计，不代表全仓实际可亏上限`
             : `保证金：逐仓模式，每轮独立占用保证金，账户固定本金 ${MARTINGALE_START_BALANCE.toLocaleString(
                 'en-US',
-              )} USDT；每轮最大保证金预算 ${MARGIN_BUDGET.toLocaleString(
+              )} USDT；每轮最大保证金预算 ${marginBudget.toLocaleString(
                 'en-US',
               )} USDT（${LEVERAGE}x 杠杆 = 满层名义上限 ${(
-                MARGIN_BUDGET * LEVERAGE
+                marginBudget * LEVERAGE
               ).toLocaleString('en-US')} USDT），一轮结束才开下一轮`,
           isCross
             ? `强平价：维持保证金率按 ${(MAINTENANCE_MARGIN_RATE * 100).toFixed(
@@ -1479,7 +1705,7 @@ export class MartingaleService {
             : '爆仓损失：价格触及强平价按强平价平掉整轮（若 K 线开盘已跳空越过强平价，按开盘价成交），本轮已投入保证金基本归零；手续费与资金费照计，因此爆仓轮亏损可能略高于保证金预算',
           'K 线内顺序：每根 15m 先沿不利方向按价格先后依次处理「加仓 → 强平」，再检查有利方向的止盈 / 止损；同一根同时出现多种触发时按不利方向优先，避免用未来高低点美化结果',
           `**止盈滚动续单（M4 基础策略及 M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 全部继承）**：**触发止盈后立即按止盈价续开下一轮（不再等下一根 15m）**；**M4 / M9 / M11 在每次续单时按当时 EMA20/60 重新判定新一轮方向**——同向则沿用滚动续单（多层只平掉超出下一轮首单名义 ${baseNotionalOf(
-            { ...M4_BASE_CONFIG, maxLayers: layers },
+            { ...M4_BASE_CONFIG, marginBudget, maxLayers: layers },
           ).toFixed(2)} USDT 的部分锁定利润，保留等值首单的底仓作为新一轮首单，底仓不另收开仓费；仅 1 层持仓则全平并在同一止盈价重开首单，平仓与开仓各收手续费），反向则整轮全平（收平仓费）并在同一止盈价按新方向开新一轮首单（收开仓费），避免全仓模式下缺少强平换向而长期只持有单一方向；M5 / M6 / M7 / M8 的续单方向仍延续上一轮（M9 续单免重复趋势确认）；止盈当根不再触发 M5 / M6 / M7 / M8 / M9 / M10 / M11 的反手 / 止损，新周期从下一根 15m 起恢复常规检查`,
           '成交与滑点：按触发价成交（加仓 / 止盈跳空按开盘价），未模拟滑点、盘口深度、插针、交易所维持保证金阶梯、强平手续费、ADL 自动减仓与保险基金；真实强平可能更早、成交价更差',
           '指标与未来数据：ATR(14) 取上一根已收盘 15m；M4 的 EMA20/60 趋势过滤只在每轮开首单那根收盘判定——含止盈滚动续单时点（M3 同样使用 EMA20/60 开首单方向过滤；M3L 参考 M1 固定做多，不使用 EMA 方向过滤），M5 / M9 / M10 / M11 的 EMA 交叉反手与 M6 / M7 的突破止损在持仓期间按每根已收盘 15m 收盘判定（M9 / M11 的开首单 / 反手后开仓还受标准 6 确认约束，M11 止盈续单免确认）；M6 / M7 突破信号的量比、KDJ(9,3,3)、唐奇安 20/50（向上用前 20/50 根高点、向下用前 20/50 根低点）与 ATR% 全部用当根及之前已收盘 15m 数据在收盘时点判定，且只在方向相反时触发止损（向上突破只平空仓、向下突破只平多仓），持同向仓不操作；止损平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向，不强制同价开仓；M8 的趋势市信号（量比、实体、前高/低、OBV、24h VWAP、ATR%、ADX/DI、RSI）同样全部用当根及之前已收盘 15m 数据在收盘时点判定，信号最早从第 100 根生效，且只在方向相反时收盘平旧轮并同价反手；前 60 根 15m 仅预热不开仓',
@@ -1488,7 +1714,7 @@ export class MartingaleService {
             2,
           )}%，每层开仓 / 加仓按该层名义收取，平仓按总数量 × 平仓价收取，计入每轮盈亏`,
           '资金费：所有方案均按 8 小时结算点（UTC 00:00 / 08:00 / 16:00）对当前持仓逐期计费，多头付正费率、空头收正费率；费率来自 OKX 近期 + Binance 2025-01-01 起补齐，缺口按 0 未计并标注',
-        ].map(adaptAtrText),
+        ].map((text) => adaptAtrText(adaptBudgetText(text))),
         liquidationFormula: isCross
           ? {
               long: '强平价 = (数量 × 均价 − 钱包余额 + 已计资金费) ÷ [数量 × (1 − 维持保证金率)]',
@@ -1509,7 +1735,7 @@ export class MartingaleService {
         layers,
         takeProfitPct,
         leverage: LEVERAGE,
-        marginBudget: MARGIN_BUDGET,
+        marginBudget,
         feeRate: FEE_RATE,
         maintenanceMarginRate: MAINTENANCE_MARGIN_RATE,
         atrPeriod: ATR_PERIOD,
@@ -1530,7 +1756,7 @@ export class MartingaleService {
     };
 
     this.cache.set(
-      `${start}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}`,
+      `${start}:${marginMode}:${layers}:${takeProfitPct}:${trendRule}:${atrMultiple}:${stopLossOverridePct ?? 'default'}:${marginBudget}`,
       {
         at: Date.now(),
         barTs: latestBarTs,
@@ -1538,7 +1764,7 @@ export class MartingaleService {
       },
     );
     this.logger.log(
-      `合约马丁格尔回测（${marginLabel} · ${layers} 层 · 止盈 ${tpLabel} · ATR ${atrMultiple}× · 2025-01-01 起全部 · 15m ${candles.length} 根）完成，耗时 ${
+      `合约马丁格尔回测（${marginLabel} · 每轮保证金 ${marginBudget} USDT · ${layers} 层 · 止盈 ${tpLabel} · ATR ${atrMultiple}× · 2025-01-01 起全部 · 15m ${candles.length} 根）完成，耗时 ${
         Date.now() - started
       } ms：` +
         schemeViews

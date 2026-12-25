@@ -1,6 +1,10 @@
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { ExitMode } from '@/types/backtest';
-import type { KdjRiskSummary, MartingaleScheme } from '@/types/custom';
+import type {
+  KdjRiskSummary,
+  MartingaleScheme,
+  RegimeMartingaleResponse,
+} from '@/types/custom';
 
 /** 策略总流程的阶段：数据 → 过滤 → 开仓 → 平仓 → 执行口径 */
 export type FlowStage = '数据' | '过滤' | '开仓' | '平仓' | '执行';
@@ -30,7 +34,12 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    keys: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
+    keys: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15'],
+  },
+  {
+    id: 'regimeMartingale',
+    label: '九、状态机马丁格尔',
+    keys: ['RM'],
   },
 ];
 
@@ -367,6 +376,61 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
       '标准 6 放宽确认：24h VWAP 偏离阈值 0.7%、OBV 20 新高/低、ATR% 扩张、V 反插针上下文；普通开首单与反手后开仓确认，止盈续单免确认',
       'BOLL(20,2)：带宽近 96 根分位 ≥50% 宽幅 → 1.9x 软马丁；<50% → 2x 二叉马丁；至少 48 个样本',
       '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M13: {
+    key: 'M13',
+    label: 'M13 · 趋势确认精选马丁 2x',
+    regime: 'both',
+    description:
+      'M4 → M9 的精选混合变体：保留 EMA20/60 方向、金叉/死叉反手、止盈滚动续单与标准 6 趋势确认，把 VWAP 偏离阈值收紧到 3.5%，叠加 M8 标准 6（VWAP 1.5%）趋势市反向反手，EMA 交叉反手要求持仓满 8 根 15m 且 BOLL 带宽分位 ≥30%；每轮按 BOLL 带宽分位 ≥60% 切换 1.9x/2x，固定 1% 间距、2x 加仓、7 层、止盈 1%、硬止损 8%。推荐全仓 10x、每轮保证金 20,000 U；20,000 U 样本内评分约 98、胜率约 92.8%、盈亏比约 4.1、最大回撤约 4.5%/5.2%。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      'EMA20 / EMA60：开首单方向与交叉反手',
+      '标准 6 趋势确认：24h VWAP 偏离 3.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反；止盈续单免确认',
+      'BOLL(20,2)：15m 带宽近 96 根分位用于每轮 1.9x/2x 与交叉反手 ≥30% 过滤',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M14: {
+    key: 'M14',
+    label: 'M14 · 高收益均衡趋势马丁 2x',
+    regime: 'both',
+    description:
+      '结构同 M13：标准 6 确认 VWAP 阈值 3.0%，EMA 交叉反手要求持仓满 8 根 15m 且 BOLL 带宽分位 ≥30%，每轮按带宽分位 ≥70% 切换 1.9x/2x；固定 0.8% 间距、2x 加仓、7 层、止盈 1%、硬止损 8%。推荐全仓 10x、每轮保证金 20,000 U；20,000 U 样本内评分约 96、净盈亏约 +159,886 USDT、胜率约 91.6%、盈亏比约 3.46、最大回撤约 4.6%/5.4%。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      'EMA20 / EMA60：开首单方向与交叉反手',
+      '标准 6 趋势确认：24h VWAP 偏离 3.0% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反；止盈续单免确认',
+      'BOLL(20,2)：15m 带宽近 96 根分位用于每轮 1.9x/2x 与交叉反手 ≥30% 过滤',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  M15: {
+    key: 'M15',
+    label: 'M15 · 超高胜率趋势确认马丁 2x',
+    regime: 'both',
+    description:
+      'M4 → M9 的超高胜率混合变体：标准 6 确认 VWAP 阈值 3.5%，叠加标准 6 VWAP 1.5% 趋势市反向反手；EMA 交叉反手要求持仓满 32 根 15m 且 BOLL 带宽分位 ≥40%；每轮按带宽分位 ≥60% 切换 1.9x/2x；固定 1% 间距、2x 加仓、7 层、止盈 0.6%、硬止损 6%。推荐全仓 10x、每轮保证金 20,000 U；20,000 U 样本内评分约 95、净盈亏约 +121,680 USDT、胜率约 96.5%、盈亏比约 6.13、最大回撤约 2.7%/3.8%、最大连亏 1 轮。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      'EMA20 / EMA60：开首单方向与交叉反手',
+      '标准 6 趋势确认：24h VWAP 偏离 3.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反；止盈续单免确认',
+      'BOLL(20,2)：15m 带宽近 96 根分位用于每轮 1.9x/2x 与交叉反手 ≥40% 过滤',
+      '资金费率历史（8 小时结算点，OKX 近期 + Binance 补齐）',
+    ],
+  },
+  RM: {
+    key: 'RM',
+    label: '状态机马丁格尔 · 4H 趋势 + 8h 资金费门控 + 15m 触发',
+    regime: 'both',
+    description:
+      '4H 状态机用 EMA50 / EMA200 斜率 + ADX(14) ≥ 25 + ER(14) ≥ 0.35 判定 UP / DOWN，用 ER < 0.25 且 BOLL 带宽 90 天分位 ≥ 0.15 判定 RANGE 双开，压缩或过渡区 HOLD 冻结新开 L0，连续 2 根 4H 确认才切换；账户 100,000 USDT、全仓 10x，L0 保证金 2,000 USDT（名义 20,000）、1.25x 几何加仓、最多 5 层，总保证金上限常态 10,000 USDT，趋势 + 8h 资金费率顺风时升档 20,000、逆风锁回 10,000 并停补；15m 用 BOLL 中轨 / 上下轨或 SFP 扫低 / 扫高放量收回触发，次根确认开首单；首层补仓间距 max(2%, 1.5×ATR_1h%)、后续每层 ×1.30、补仓间隔至少 4H；浅层移动止盈 +0.9% 激活（保本锁 +0.5%、回撤 0.3%），深层 L2+ 净利 +0.6% 固定限价逃生，36h / 48h 时间止损与 -15% / -10% / -18% 账户熔断。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      '4H 已收盘 K 线（向前预热 180 天）：EMA50 / EMA200、ADX(14)、ER(14)、BOLL(20,2) 带宽 90 天分位，连续 2 根确认状态',
+      '1h 已收盘 K 线：ATR(14) ÷ 收盘价，用于首层补仓间距',
+      '8h 资金费率（OKX 近期 + Binance 补齐）：近 90 期均值 / 标准差计算 Z-Score，做动态升档与逆风锁档',
     ],
   },
 };
@@ -726,6 +790,25 @@ export function buildMartingaleSteps(input: {
   const p = scheme.params;
   const isCrossMargin = p.marginMode === 'cross';
   const marginLabel = isCrossMargin ? '全仓' : '逐仓';
+  /** 按当前每轮保证金预算换算各倍率对应的首单名义 */
+  const baseNotionalFor = (multiplier: number) => {
+    let sum = 0;
+    for (let i = 0; i < p.maxLayers; i += 1) sum += multiplier ** i;
+    return (p.marginBudget * p.leverage) / sum;
+  };
+  const fmtBase = (value: number) =>
+    value.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  const regimeThresholdPct =
+    p.regimeThresholdPct ?? (scheme.id === 'M12' ? 50 : 60);
+  const regimeTrendBase = p.regimeMultiplier
+    ? baseNotionalFor(p.regimeMultiplier.trend)
+    : p.baseNotional;
+  const regimeRangeBase = p.regimeMultiplier
+    ? baseNotionalFor(p.regimeMultiplier.range)
+    : p.baseNotional;
   const trendRuleLabel =
     p.trendRule === 'accurate'
       ? '最高正确率标准 6（VWAP 偏离 + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反）'
@@ -743,7 +826,7 @@ export function buildMartingaleSteps(input: {
   const dataItems = [
     '2025-01-01 起全部 15m 已收盘 K 线（前 60 根仅预热）',
     ...(p.regimeMultiplier
-      ? ['BOLL(20,2) 带宽近 96 根分位（仅选本轮倍率，不参与方向判断）：≥60% 趋势市 → 本轮 1.5x 软马丁；<60% 震荡市 → 沿用原来的 2x 二叉马丁']
+      ? [`BOLL(20,2) 带宽近 96 根分位（仅选本轮倍率，不参与方向判断）：≥${regimeThresholdPct}% → 本轮 ${p.regimeMultiplier?.trend ?? 1.5}x 软马丁；<${regimeThresholdPct}% → 沿用 ${p.regimeMultiplier?.range ?? 2}x 二叉马丁`]
       : []),
     ...(p.trendFilter
       ? [
@@ -791,8 +874,8 @@ export function buildMartingaleSteps(input: {
         ...(p.regimeMultiplier
           ? [
               scheme.id === 'M12'
-                ? `倍率选择（每轮开首单含止盈续单判定，一轮内固定）：宽幅行情（BOLL 带宽分位 ≥50%）→ ${p.regimeMultiplier.trend}x 软马丁（首单约 3,787.72 USDT）；常态行情（<50%）→ 沿用原来 ${p.regimeMultiplier.range}x 二叉马丁（首单约 3,225.81 USDT）`
-                : `倍率选择（每轮开首单含止盈续单判定，一轮内固定）：趋势市（BOLL 带宽分位 ≥60%）→ ${p.regimeMultiplier.trend}x 软马丁；震荡市（<60%）→ 沿用原来 ${p.regimeMultiplier.range}x 二叉马丁`,
+                ? `倍率选择（每轮开首单含止盈续单判定，一轮内固定）：带宽分位 ≥${regimeThresholdPct}% → ${p.regimeMultiplier.trend}x 软马丁（首单约 ${fmtBase(regimeTrendBase)} USDT）；<${regimeThresholdPct}% → 沿用 ${p.regimeMultiplier.range}x 二叉马丁（首单约 ${fmtBase(regimeRangeBase)} USDT）`
+                : `倍率选择（每轮开首单含止盈续单判定，一轮内固定）：带宽分位 ≥${regimeThresholdPct}% → ${p.regimeMultiplier.trend}x 软马丁；<${regimeThresholdPct}% → 沿用 ${p.regimeMultiplier.range}x 二叉马丁`,
             ]
           : []),
         ...(p.entryConfirmTrend
@@ -811,7 +894,7 @@ export function buildMartingaleSteps(input: {
       stage: '开仓',
       items: [
         p.regimeMultiplier
-          ? `初始订单：杠杆 ${p.leverage}x ${marginLabel}，每轮保证金预算 ${p.marginBudget} USDT；方向仍按 EMA20/60 判定，仅倍率按 BOLL 带宽分位选择——趋势市 1.5x 首单名义约 7,582.94 USDT、震荡市 2x 首单名义约 3,225.81 USDT`
+          ? `初始订单：杠杆 ${p.leverage}x ${marginLabel}，每轮保证金预算 ${p.marginBudget} USDT；方向仍按 EMA20/60 判定，仅倍率按 BOLL 带宽分位选择——趋势市 ${p.regimeMultiplier?.trend}x 首单名义约 ${fmtBase(regimeTrendBase)} USDT、震荡市 ${p.regimeMultiplier?.range}x 首单名义约 ${fmtBase(regimeRangeBase)} USDT`
           : `初始订单：杠杆 ${p.leverage}x ${marginLabel}，每轮保证金预算 ${p.marginBudget} USDT，初始订单名义 ${p.baseNotional.toFixed(2)} USDT`,
         p.regimeMultiplier
           ? `${spacing}；不利方向每层按本轮固定倍数 ${p.regimeMultiplier.trend}x / ${p.regimeMultiplier.range}x 加仓，共 ${p.maxLayers} 层`
@@ -839,7 +922,7 @@ export function buildMartingaleSteps(input: {
                 : '趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根 15m 收盘立即以收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费',
               ...(p.regimeMultiplier
                 ? [
-                    '反手后的新一轮按当时 BOLL 带宽分位重新选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市 2x 二叉马丁），方向由新 EMA 趋势决定',
+                    '反手后的新一轮按当时 BOLL 带宽分位重新选择本轮倍率（趋势市 / 宽幅按当前倍率软马丁 / 其余 2x 二叉马丁），方向由新 EMA 趋势决定',
                   ]
                 : []),
               '若交叉发生前当根已触发止盈 / 强平，则按原有离场结束，不再反手',
@@ -853,9 +936,9 @@ export function buildMartingaleSteps(input: {
         ...(p.rolloverOnTakeProfit
           ? [
               p.recheckTrendOnRollover
-                ? `止盈滚动续单：触发止盈时不等下一根 15m，按当时 EMA20/60 重新判定新一轮方向——同向则多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮，仅 1 层持仓时全平并在同一止盈价立即重开首单；反向则整轮全平后在同一止盈价按新方向开首单${p.entryConfirmTrend ? (scheme.id === 'M9' ? '；M9 止盈续单按 EMA20/60 重判方向后直接续开，不再重复标准 6 趋势确认（普通开首单与反手后重新开仓仍需确认）' : '；续单后的新一轮开仓同样受标准 6 趋势确认约束，未确认则先空仓等待') : ''}${p.regimeMultiplier ? '；下一轮首单名义与倍率按当时 BOLL 带宽分位重新选择（趋势市 1.5x 首单 7,582.94 USDT / 震荡市 2x 首单 3,225.81 USDT）' : ''}`
+                ? `止盈滚动续单：触发止盈时不等下一根 15m，按当时 EMA20/60 重新判定新一轮方向——同向则多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮，仅 1 层持仓时全平并在同一止盈价立即重开首单；反向则整轮全平后在同一止盈价按新方向开首单${p.entryConfirmTrend ? (scheme.id === 'M9' ? '；M9 止盈续单按 EMA20/60 重判方向后直接续开，不再重复标准 6 趋势确认（普通开首单与反手后重新开仓仍需确认）' : '；续单后的新一轮开仓同样受标准 6 趋势确认约束，未确认则先空仓等待') : ''}${p.regimeMultiplier ? `；下一轮首单名义与倍率按当时 BOLL 带宽分位重新选择（趋势市 ${p.regimeMultiplier.trend}x 首单 ${fmtBase(regimeTrendBase)} USDT / 震荡市 ${p.regimeMultiplier.range}x 首单 ${fmtBase(regimeRangeBase)} USDT）` : ''}`
                 : p.regimeMultiplier
-                  ? '止盈滚动续单（M5 同款，方向延续上一轮）：触发止盈时不等下一根 15m——多层持仓只平掉超出下一轮首单名义的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮；仅 1 层持仓时全平并在同一止盈价立即重开首单；下一轮首单名义与倍率按当时 BOLL 带宽分位重新选择（趋势市 1.5x 首单 7,582.94 USDT / 震荡市 2x 首单 3,225.81 USDT）'
+                  ? `止盈滚动续单（M5 同款，方向延续上一轮）：触发止盈时不等下一根 15m——多层持仓只平掉超出下一轮首单名义的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮；仅 1 层持仓时全平并在同一止盈价立即重开首单；下一轮首单名义与倍率按当时 BOLL 带宽分位重新选择（趋势市 ${p.regimeMultiplier.trend}x 首单 ${fmtBase(regimeTrendBase)} USDT / 震荡市 ${p.regimeMultiplier.range}x 首单 ${fmtBase(regimeRangeBase)} USDT）`
                   : `止盈滚动续单：触发止盈时不等下一根 15m——多层持仓只平掉超出首单名义 ${p.baseNotional.toFixed(2)} USDT 的部分锁定利润，剩余等值首单的底仓按止盈价立即无缝续开下一轮；仅 1 层持仓时全平并在同一止盈价立即重开首单（方向延续上一轮）`,
             ]
           : []),
@@ -870,6 +953,65 @@ export function buildMartingaleSteps(input: {
         `固定本金 100,000 USDT，${marginLabel}保证金，一轮结束才开下一轮`,
         `维持保证金率 ${(p.maintenanceMarginRate * 100).toFixed(1)}% 简化推导强平价；taker 手续费 ${(p.feeRate * 100).toFixed(2)}%，按 8 小时结算点逐期计资金费`,
         '风险建模：保证金占用、强平价、最大浮亏、爆仓次数、最小强平缓冲、含浮亏最大回撤；未模拟滑点 / 插针 / 阶梯维持保证金 / 强平手续费 / ADL',
+      ],
+    },
+  ];
+}
+
+/** 状态机马丁格尔：按接口返回的规则 / 状态拆账生成五阶段流程 */
+export function buildRegimeMartingaleSteps(input: {
+  data: RegimeMartingaleResponse | null;
+  loading?: boolean;
+}): FlowStep[] {
+  const { data, loading } = input;
+  const placeholder = loading ? '正在加载状态机马丁格尔回测…' : '暂无回测数据';
+  if (!data) {
+    return [
+      { stage: '数据', items: [placeholder] },
+      { stage: '过滤', items: [placeholder] },
+      { stage: '开仓', items: [placeholder] },
+      { stage: '平仓', items: [placeholder] },
+      { stage: '执行', items: [placeholder] },
+    ];
+  }
+  const p = data.params;
+  const rules = data.rules;
+  return [
+    {
+      stage: '数据',
+      items: STRATEGY_BASES.RM.data,
+    },
+    {
+      stage: '过滤',
+      items: rules.filter((rule) =>
+        /4H 状态机|ER\(14\)|动态升档|换向接管/.test(rule),
+      ),
+    },
+    {
+      stage: '开仓',
+      items: [
+        ...rules.filter((rule) => /仓位阶梯|补仓间距|15m 开首单/.test(rule)),
+        `L0 保证金 ${p.l0Margin.toLocaleString('en-US')} USDT（名义 ${p.l0Notional.toLocaleString(
+          'en-US',
+        )} USDT），加仓 ${p.stepMult}x、最多 ${p.maxLayers} 层；总上限 ${p.capBaseMargin.toLocaleString(
+          'en-US',
+        )} / ${p.capBoostMargin.toLocaleString('en-US')} USDT`,
+      ],
+    },
+    {
+      stage: '平仓',
+      items: rules.filter((rule) =>
+        /非对称出场|时间止损|账户硬熔断/.test(rule),
+      ),
+    },
+    {
+      stage: '执行',
+      items: [
+        `固定本金 ${p.principal.toLocaleString('en-US')} USDT，全仓 ${p.leverage}x，一轮结束才开下一轮；维持保证金率 ${(
+          p.maintenanceMarginRate * 100
+        ).toFixed(1)}%，taker 手续费 ${(p.feeRate * 100).toFixed(2)}%，按 8 小时结算点逐期计资金费`,
+        `回测区间 ${data.bars} 根 15m（${data.days} 天），4H 状态使用预热历史计算；信号当根收盘确认、次根 15m 收盘执行；未模拟滑点 / Post-Only 成交率 / 阶梯维持保证金 / ADL`,
+        ...data.riskNotes,
       ],
     },
   ];

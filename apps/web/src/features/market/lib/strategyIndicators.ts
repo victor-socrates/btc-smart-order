@@ -28,7 +28,11 @@ const PRESETS: Record<
   | 'M9'
   | 'M10'
   | 'M11'
-  | 'M12',
+  | 'M12'
+  | 'M13'
+  | 'M14'
+  | 'M15'
+  | 'RM',
   Partial<IndicatorConfig>
 > = {
   // A：区间波段只用 ADX(14) 判断能否建立区间，其余指标可在底部指标栏自行开启
@@ -135,6 +139,33 @@ const PRESETS: Record<
     volume: { enabled: true, maPeriods: [20] },
     boll: { enabled: true, period: 20, mult: 2 },
   },
+  // M13 / M14 / M15：M4 系列精选混合方案，展示 EMA20/60 + BOLL + 量能 + ATR
+  M13: {
+    ema: { enabled: true, periods: [20, 60] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  M14: {
+    ema: { enabled: true, periods: [20, 60] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  M15: {
+    ema: { enabled: true, periods: [20, 60] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  // RM：状态机马丁格尔，展示 EMA(50,200) / BOLL / ADX / ATR / 量能
+  RM: {
+    ema: { enabled: true, periods: [50, 200] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    adx: { enabled: true, period: 14 },
+    atr: { enabled: true, period: 14 },
+    volume: { enabled: true, maPeriods: [20] },
+  },
   // M12：M9 趋势确认放宽版 + BOLL 宽幅软马丁
   M12: {
     ema: { enabled: true, periods: [20, 60] },
@@ -190,7 +221,11 @@ export function strategyIndicators(
     | 'M9'
     | 'M10'
     | 'M11'
-  | 'M12',
+    | 'M12'
+    | 'M13'
+    | 'M14'
+    | 'M15'
+    | 'RM',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

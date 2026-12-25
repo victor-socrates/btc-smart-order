@@ -281,7 +281,22 @@ function exitReasonInfo(
   breakoutMode: string | null,
 ): { label: string; tone: 'tp' | 'stop' | 'liquidation' | 'reverse'; tip: string } {
   if (trade.reason === 'reverse') {
-    if (reversalKind === 'breakout') {
+    /** 优先按该笔交易的实际触发来源展示，老数据缺少 reverseKind 时退回方案级默认类型 */
+    const kind: ReversalKind | null =
+      trade.reverseKind === 'trendRegime'
+        ? 'trendRegime'
+        : trade.reverseKind === 'emaCross'
+          ? 'trend'
+          : trade.reverseKind === 'breakout'
+            ? 'breakout'
+            : reversalKind === 'trendRegime'
+              ? 'trendRegime'
+              : reversalKind === 'breakout'
+                ? 'breakout'
+                : reversalKind === 'trend'
+                  ? 'trend'
+                  : null;
+    if (kind === 'breakout') {
       const modeLabel = breakoutMode ? ` ${breakoutMode} 口径` : '';
       return {
         label: '突破止损',
@@ -289,18 +304,18 @@ function exitReasonInfo(
         tip: `突破止损（${modeLabel.trim() || '突破止损'}）：双向放量突破止损。持空仓遇到放量向上突破信号（方向相反），或持多仓遇到放量向下突破信号（方向相反），在信号确认的当根 15m 收盘立即按收盘价平掉当前轮止损（只收平仓费）；不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。`,
       };
     }
-    if (reversalKind === 'trendRegime') {
+    if (kind === 'trendRegime') {
       return {
         label: '趋势市反手',
         tone: 'reverse',
-        tip: '趋势市止损反手（M8）：持仓期间按所选趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费，空仓不追信号。',
+        tip: '趋势市止损反手（M8 / M13–M15）：持仓期间按所选趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费，空仓不追信号。',
       };
     }
-    if (reversalKind === 'trend') {
+    if (kind === 'trend') {
       return {
         label: '趋势反转反手',
         tone: 'reverse',
-        tip: '趋势反转反手：持仓期间 EMA20 与 EMA60 出现金叉 / 死叉，在确认当根 15m 收盘立即按收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费。',
+        tip: '趋势反转反手：持仓期间 EMA20 与 EMA60 出现金叉 / 死叉，在确认当根 15m 收盘立即按收盘价平掉当前轮，并按新趋势方向在同一收盘价反向开新一轮；平仓与开仓分别收手续费（M13–M15 另要求持仓满 N 根 15m 且当根 BOLL 带宽分位达到各自阈值）。',
       };
     }
     return {
@@ -321,6 +336,27 @@ function exitReasonInfo(
       label: '硬止损',
       tone: 'stop',
       tip: '价格触及相对持仓均价反向的固定止损比例，整轮按止损价平仓（跳空按开盘价）。',
+    };
+  }
+  if (trade.reason === 'trail') {
+    return {
+      label: '移动止盈',
+      tone: 'tp',
+      tip: '浅层 L0–L1 净利达到 +0.9% 激活移动止盈，保本锁 +0.5%、自峰值回撤 0.3% 平仓。',
+    };
+  }
+  if (trade.reason === 'timeout') {
+    return {
+      label: '时间止损',
+      tone: 'stop',
+      tip: '持仓超过 36h 降为保本微利逃生（净利 ≥ +0.1% 按收盘平仓）；超过 48h 仍深套且 4H 趋势转强不利时按当根收盘全平。',
+    };
+  }
+  if (trade.reason === 'circuit') {
+    return {
+      label: '账户硬熔断',
+      tone: 'liquidation',
+      tip: '账户含浮亏权益相对初始本金 100,000 USDT 浮亏达 −15% 时按当根收盘价平掉全部持仓，并停止后续开仓 / 补仓。',
     };
   }
   if (trade.reason === 'tp') {

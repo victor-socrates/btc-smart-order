@@ -7,6 +7,7 @@ import { KdjResonanceService } from './kdj-resonance.service';
 import { EmaTrendService } from './ema-trend.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
 import { MartingaleService } from './martingale.service';
+import { RegimeMartingaleService } from './regime-martingale.service';
 
 @Module({
   imports: [MarketModule, SentimentModule, PulseModule],
@@ -16,6 +17,7 @@ import { MartingaleService } from './martingale.service';
     EmaTrendService,
     FearGreedStrategyService,
     MartingaleService,
+    RegimeMartingaleService,
   ],
 })
 export class CustomModule {}

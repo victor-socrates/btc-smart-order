@@ -41,7 +41,11 @@ export type View =
   | 'M9'
   | 'M10'
   | 'M11'
-  | 'M12';
+  | 'M12'
+  | 'M13'
+  | 'M14'
+  | 'M15'
+  | 'RM';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -329,6 +333,56 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
+  {
+    id: 'M13',
+    label: 'M13 · 趋势确认精选马丁 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60) · 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
+      { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M14',
+    label: 'M14 · 高收益均衡趋势马丁 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60) · 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
+      { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'M15',
+    label: 'M15 · 超高胜率趋势确认马丁 2x',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(20,60) · 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
+      { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
+  {
+    id: 'RM',
+    label: '状态机马丁格尔 · 4H 趋势 + 资金费门控',
+    icon: ShieldAlert,
+    tech: [
+      { label: 'EMA(50,200) · 4H 趋势方向', id: 'ema', indicator: 'ema' },
+      { label: 'ADX(14) · 4H 趋势强度', id: 'adx', indicator: 'adx' },
+      { label: 'BOLL(20,2) · 15m 入场与 4H 带宽分位', id: 'boll', indicator: 'boll' },
+      { label: 'ATR(14) · 1h 补仓间距', id: 'atr', indicator: 'atr' },
+      { label: '成交量 / 前 32 根高低点 · SFP 与量比', id: 'volume', indicator: 'volume' },
+      { label: '资金费率 8h · 升档 / 逆风门控', id: 'kline' },
+      { label: 'K 线主图（仅已收盘）', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
@@ -347,6 +401,9 @@ export const MARTINGALE_M4_FAMILY: View[] = [
   'M10',
   'M11',
   'M12',
+  'M13',
+  'M14',
+  'M15',
 ];
 
 export interface MartingaleNavGroup {
@@ -366,7 +423,7 @@ export const MARTINGALE_NAV_GROUPS: MartingaleNavGroup[] = [
   },
   {
     id: 'M4-family',
-    label: 'M4 系列 · 趋势过滤及 8 个变体',
+    label: 'M4 系列 · 趋势过滤及 11 个变体',
     views: MARTINGALE_M4_FAMILY,
   },
 ];
@@ -381,7 +438,8 @@ export type ViewGroupId =
   | 'sentiment'
   | 'kdj'
   | 'fearGreed'
-  | 'martingale';
+  | 'martingale'
+  | 'regimeMartingale';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -412,7 +470,12 @@ export const VIEW_GROUPS: ViewGroup[] = [
   {
     id: 'martingale',
     label: '八、合约马丁格尔',
-    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
+    views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15'],
+  },
+  {
+    id: 'regimeMartingale',
+    label: '九、状态机马丁格尔',
+    views: ['RM'],
   },
 ];
 

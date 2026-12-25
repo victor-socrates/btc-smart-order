@@ -50,9 +50,11 @@ import {
   yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
+import { MARTINGALE_MARGIN_BUDGET_OPTIONS } from '@/types/custom';
 import type {
   MartingaleAtrMultiple,
   MartingaleLayer,
+  MartingaleMarginBudget,
   MartingaleMarginMode,
   MartingaleResponse,
   MartingaleResult,
@@ -122,6 +124,9 @@ const SCHEME_TABLE_LINES: Record<MartingaleSchemeId, [string, string?]> = {
   M10: ['M10 · M5 ', '趋势市软马丁切换'],
   M11: ['M11 · M9 ', '趋势市软马丁切换'],
   M12: ['M12 · M9 ', '趋势确认软马丁'],
+  M13: ['M13 · 趋势确认', '精选马丁 2x'],
+  M14: ['M14 · 高收益均衡', '趋势马丁 2x'],
+  M15: ['M15 · 超高胜率', '趋势确认马丁 2x'],
 };
 /** 类型列按空格 / · / + / 逗号等逻辑分隔拆成不可再拆的词块，仅允许在词块之间换行（最多两行） */
 function categoryTokens(category: string): string[] {
@@ -158,7 +163,7 @@ function buildM1DiffSection(
       title: '当前策略与 M1 经典的差异（重点）',
       items: [
         {
-          text: '**M1 · 经典等距马丁 2x 就是基础策略本身**，与自身没有差异；其余所有大策略（M2 / M3 / M4）、M3 的固定做多子策略（M3L）与 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12）全部是基于 M1 的变体。',
+          text: '**M1 · 经典等距马丁 2x 就是基础策略本身**，与自身没有差异；其余所有大策略（M2 / M3 / M4）、M3 的固定做多子策略（M3L）与 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15）全部是基于 M1 的变体。',
         },
         {
           text: `**M1 基础规则：**固定做多（无趋势过滤）、固定 1% 间距、2x 加仓、最多 ${p.maxLayers} 层、固定止盈 ${pct(p.takeProfitPct)}、相对持仓均价反向 ${p.stopLossPct != null ? pct(p.stopLossPct) : '—'} 硬止损、无止盈滚动续单。`,
@@ -167,16 +172,68 @@ function buildM1DiffSection(
     };
   }
 
+  if (scheme.id === 'M13' || scheme.id === 'M14' || scheme.id === 'M15') {
+    const hybridInfo = {
+      M13: {
+        title: 'M13 趋势确认精选马丁 2x',
+        confirm: '3.5%',
+        spacing: '1%',
+        stop: '8%',
+        tp: '1%',
+        hold: '8',
+        band: '30%',
+        threshold: '60%',
+        recheck: '续单按 EMA20/60 重判方向',
+      },
+      M14: {
+        title: 'M14 高收益均衡趋势马丁 2x',
+        confirm: '3.0%',
+        spacing: '0.8%',
+        stop: '8%',
+        tp: '1%',
+        hold: '8',
+        band: '30%',
+        threshold: '70%',
+        recheck: '续单按 EMA20/60 重判方向',
+      },
+      M15: {
+        title: 'M15 超高胜率趋势确认马丁 2x',
+        confirm: '3.5%',
+        spacing: '1%',
+        stop: '6%',
+        tp: '0.6%',
+        hold: '32',
+        band: '40%',
+        threshold: '60%',
+        recheck: '续单延续上一轮方向',
+      },
+    }[scheme.id];
+    return {
+      title: '当前策略与 M1 经典的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M1 经典的变体（M4 → M9 → 精选混合）：吸收 M9 的 EMA 交叉反手 + 标准 6 确认 + 滚动续单、M8 的标准 6 趋势市反向反手与 M12 的 BOLL 分位倍率切换，并收紧开仓确认与反手条件。**`,
+        },
+        {
+          text: `**方向与开仓：**EMA20/60 定方向；普通开首单与反手后开仓要求标准 6 趋势确认（VWAP 偏离 ≥${hybridInfo.confirm} + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反），未确认保持空仓；止盈续单免确认（${hybridInfo.recheck}）。`,
+        },
+        {
+          text: `**反手与离场：**EMA 交叉反手需持仓满 ${hybridInfo.hold} 根 15m 且 15m BOLL 带宽分位 ≥${hybridInfo.band}；另叠加标准 6（VWAP 1.5%）趋势市反向反手；固定止盈 ${hybridInfo.tp}、硬止损 ${hybridInfo.stop}、固定 ${hybridInfo.spacing} 间距、2x 加仓、最多 7 层；每轮按 15m BOLL 带宽分位 ≥${hybridInfo.threshold} 切换 1.9x / 2x 倍率。**`,
+        },
+      ],
+    };
+  }
+
   const items: string[] = [];
   if (scheme.id === 'M4') {
     items.push(
-      '**本策略（M4）是 M1 经典的核心变体，同时也是 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12）的基准；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
+      '**本策略（M4）是 M1 经典的核心变体，同时也是 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15）的基准；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
     );
   } else if (scheme.id === 'M3L') {
     items.push(
       '**本策略（M3L）是 M3 的固定做多子策略，也是 M1 经典的变体：方向参考 M1 固定做多、不做趋势过滤（与多空双向的 M3 不同）；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
     );
-  } else if (['M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'].includes(scheme.id)) {
+  } else if (['M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15'].includes(scheme.id)) {
     items.push(
       `**本策略（${scheme.label}）是 M1 经典的变体（通过 ${
         scheme.id === 'M10'
@@ -231,7 +288,7 @@ function buildM1DiffSection(
                 : '最高正确率标准 6，开首单 / 续单 / 反手后开仓均需确认'
           }）、1% 固定间距、${p.maxLayers} 层、止盈 ${pct(p.takeProfitPct)}、硬止损 ${stopText}、止盈续单重判方向`;
     items.push(
-      `**加仓倍数切换（只影响本轮倍率，不改变方向 / 确认 / 交叉反手 / 止损、不过滤开仓）：主策略与 ${regimeBaseName} 完全一致（${baseDetail}）→ 每轮开首单（含止盈续单与反手后重新开仓）按 BOLL 带宽近 96 根分位选择本轮倍率——${scheme.id === 'M12' ? '宽幅行情（≥50%）' : '趋势市（≥60%）'}用 ${p.regimeMultiplier.trend}x 软马丁，${scheme.id === 'M12' ? '常态行情（<50%）' : '震荡市（<60%）'}沿用 ${regimeBaseName} 原来的 ${p.regimeMultiplier.range}x 二叉马丁；一轮内固定。**`,
+      `**加仓倍数切换（只影响本轮倍率，不改变方向 / 确认 / 交叉反手 / 止损、不过滤开仓）：主策略与 ${regimeBaseName} 完全一致（${baseDetail}）→ 每轮开首单（含止盈续单与反手后重新开仓）按 BOLL 带宽近 96 根分位选择本轮倍率——分位 ≥${p.regimeThresholdPct ?? (scheme.id === 'M12' ? 50 : 60)}% 用 ${p.regimeMultiplier.trend}x 软马丁，<${p.regimeThresholdPct ?? (scheme.id === 'M12' ? 50 : 60)}% 沿用 ${regimeBaseName} 原来的 ${p.regimeMultiplier.range}x 二叉马丁；一轮内固定。**`,
     );
   }
   if (p.regimeMultiplier) {
@@ -355,6 +412,9 @@ const MARKER_COLOR: Record<MartingaleSchemeId, string> = {
   M10: '#38bdf8',
   M11: '#a3e635',
   M12: '#f472b6',
+  M13: '#22d3ee',
+  M14: '#fb923c',
+  M15: '#4ade80',
 };
 
 const WATERMARK = '合约马丁格尔';
@@ -550,6 +610,7 @@ export function MartingaleView({
   const takeProfitTier = usePreferences((state) => state.martingaleTakeProfit);
   const stopLossTier = usePreferences((state) => state.martingaleStopLossTier);
   const atrMultiple = usePreferences((state) => state.martingaleAtrMultiple);
+  const marginBudget = usePreferences((state) => state.martingaleMarginBudget);
   const m8Rule = usePreferences((state) => state.martingaleM8Rule);
   const updateMarginMode = usePreferences(
     (state) => state.setMartingaleMarginMode,
@@ -564,6 +625,9 @@ export function MartingaleView({
   const updateAtrMultiple = usePreferences(
     (state) => state.setMartingaleAtrMultiple,
   );
+  const updateMarginBudget = usePreferences(
+    (state) => state.setMartingaleMarginBudget,
+  );
   const updateM8Rule = usePreferences((state) => state.setMartingaleM8Rule);
   const backtest = useMartingale(
     marginMode,
@@ -572,6 +636,7 @@ export function MartingaleView({
     m8Rule,
     atrMultiple,
     stopLossTier,
+    marginBudget,
   );
   const data: MartingaleResponse | null = backtest.data ?? null;
   const days = data?.days ?? null;
@@ -610,8 +675,8 @@ export function MartingaleView({
   const researchSummary = useMemo(
     () =>
       data?.research.summary ??
-      `合约马丁格尔 12 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 EMA 无止损马丁 2x、M5 EMA 交叉反手马丁、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手、M9 EMA 交叉反手趋势加速 2x、M10 M5 趋势市软马丁切换、M11 M9 趋势市软马丁切换，各方案按自身间距与层数回测。图表 hover 到开仓点的订单阶梯按当前所选层数与该方案实际间距动态生成。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
-    [data?.research.summary, data?.params.leverage, marginLabel],
+      `合约马丁格尔 12 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 EMA 无止损马丁 2x、M5 EMA 交叉反手马丁、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手、M9 EMA 交叉反手趋势加速 2x、M10 M5 趋势市软马丁切换、M11 M9 趋势市软马丁切换，各方案按自身间距与层数回测。图表 hover 到开仓点的订单阶梯按当前所选层数与该方案实际间距动态生成。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 ${data?.params.marginBudget ?? marginBudget} USDT（页面可选 1 万 / 2 万 U）、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
+    [data?.research.summary, data?.params.leverage, data?.params.marginBudget, marginLabel, marginBudget],
   );
   const strategySections = useMemo<StrategyDescriptionSection[]>(
     () => [
@@ -637,7 +702,7 @@ export function MartingaleView({
               items: [
                 ...data.research.variants.map((text) => ({ text })),
                 {
-                  text: `本页实现 12 套方案（4 套代表性方案 + M3 的固定做多子策略 M3L + M4 的趋势反转反手变体 M5 + 突破止损子策略 M6 / M7 + 趋势市止损反手子策略 M8 + 趋势加速方案 M9 + M5 趋势市软马丁切换方案 M10 + M9 趋势市软马丁切换方案 M11），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（${dayOf(
+                  text: `本页实现 16 套方案（M1–M12 及 M4 系列精选混合方案 M13 / M14 / M15），全部使用 2025-01-01 起的全部 15m 数据连续单段回测（${dayOf(
                     data.from,
                   )} → ${dayOf(data.to)}，${data.bars} 根，${data.days} 天），数据源 ${data.source}；同一份资金费率历史（${data.funding.points} 个 8 小时结算点）。`,
                 },
@@ -693,6 +758,8 @@ export function MartingaleView({
     schemes.find((scheme) => scheme.id === schemeId) ?? schemes[0] ?? null;
   const activeM1Diff = active ? buildM1DiffHighlights(active) : null;
   const activeId = active?.id ?? schemeId;
+  const isHybridScheme =
+    activeId === 'M13' || activeId === 'M14' || activeId === 'M15';
   const activeResult = active?.result ?? null;
   const risk = activeResult?.risk ?? null;
   const stopTrades = activeResult
@@ -720,7 +787,7 @@ export function MartingaleView({
   });
   const tradeFocus = useTradeFocus(
     history.ensureTimestamp,
-    `custom-${schemeId}-${marginMode}-${layers}-${takeProfitTier}-${stopLossTier}-${atrMultiple}-${m8Rule}`,
+    `custom-${schemeId}-${marginMode}-${layers}-${takeProfitTier}-${stopLossTier}-${atrMultiple}-${m8Rule}-${marginBudget}`,
   );
 
   // ATR 间距方案（M3 / M3L）推算未触发规划层需要 15m ATR(14)；其他间距方案不计算
@@ -764,13 +831,19 @@ export function MartingaleView({
         trade?.firstEntryPrice ??
         (isOpen ? open?.firstEntryPrice : undefined);
       if (typeof firstEntryPrice !== 'number') return marker;
-      const reverseLabel = active?.params.trendRegimeReversal
-        ? '趋势市反手'
-        : active?.params.breakoutReversal
-          ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
-          : active?.params.reversalOnTrend
+      const reverseLabel = trade?.reverseKind
+        ? trade.reverseKind === 'trendRegime'
+          ? '趋势市反手'
+          : trade.reverseKind === 'emaCross'
             ? '趋势反转反手'
-            : undefined;
+            : `突破止损${active?.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+        : active?.params.trendRegimeReversal
+          ? '趋势市反手'
+          : active?.params.breakoutReversal
+            ? `突破止损${active.params.breakoutMode ? ` ${active.params.breakoutMode}` : ''}`
+            : active?.params.reversalOnTrend
+              ? '趋势反转反手'
+              : undefined;
       return {
         ...marker,
         // 无趋势过滤的方案（M1 / M2 等）不展示与策略无关的趋势市判断
@@ -895,40 +968,19 @@ export function MartingaleView({
                 aria-hidden="true"
               />
               {data?.params.leverage ?? 10}x · 每轮保证金{' '}
-              {fixed(data?.params.marginBudget ?? 10_000, 0)} USDT · 层数{' '}
               <select
                 className="margin-mode-select"
-                aria-label="最大层数"
-                value={layers}
+                aria-label="每轮保证金预算"
+                value={marginBudget}
                 onChange={(event) =>
-                  updateLayers(Number(event.target.value) as 5 | 8 | 10)
-                }
-              >
-                {LAYER_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="ui-icon margin-mode-caret"
-                size={10}
-                aria-hidden="true"
-              />
-              · 止盈{' '}
-              <select
-                className="margin-mode-select"
-                aria-label="固定止盈比例"
-                value={takeProfitTier}
-                onChange={(event) =>
-                  updateTakeProfitTier(
-                    Number(event.target.value) as MartingaleTakeProfitTier,
+                  updateMarginBudget(
+                    Number(event.target.value) as MartingaleMarginBudget,
                   )
                 }
               >
-                {TP_OPTIONS.map((option) => (
+                {MARTINGALE_MARGIN_BUDGET_OPTIONS.map((option) => (
                   <option key={option} value={option}>
-                    {option}%
+                    {option / 10_000} 万 U
                   </option>
                 ))}
               </select>
@@ -937,29 +989,37 @@ export function MartingaleView({
                 size={10}
                 aria-hidden="true"
               />
-              {activeId === 'M5' ||
-              activeId === 'M6' ||
-              activeId === 'M7' ||
-              activeId === 'M9' ||
-              activeId === 'M10' ||
-              activeId === 'M11' ||
-              activeId === 'M12' ? (
+              {isHybridScheme ? (
                 <>
                   {' '}
-                  · 硬止损{' '}
+                  · 层数 {active?.params.maxLayers ?? 7} · 固定止盈{' '}
+                  {Number(
+                    ((active?.params.takeProfitPct ?? 0.01) * 100).toFixed(2),
+                  )}
+                  % · 硬止损{' '}
+                  {Number(
+                    ((active?.params.stopLossPct ?? 0.08) * 100).toFixed(2),
+                  )}
+                  % · 固定间距{' '}
+                  {Number(
+                    ((active?.params.spacingPct ?? 0.01) * 100).toFixed(2),
+                  )}
+                  %
+                </>
+              ) : (
+                <>
+                  · 层数{' '}
                   <select
                     className="margin-mode-select"
-                    aria-label="硬止损档位"
-                    value={stopLossTier}
+                    aria-label="最大层数"
+                    value={layers}
                     onChange={(event) =>
-                      updateStopLossTier(
-                        Number(event.target.value) as MartingaleStopLossTier,
-                      )
+                      updateLayers(Number(event.target.value) as 5 | 8 | 10)
                     }
                   >
-                    {STOP_LOSS_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
+                    {LAYER_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
                       </option>
                     ))}
                   </select>
@@ -968,8 +1028,63 @@ export function MartingaleView({
                     size={10}
                     aria-hidden="true"
                   />
+                  · 止盈{' '}
+                  <select
+                    className="margin-mode-select"
+                    aria-label="固定止盈比例"
+                    value={takeProfitTier}
+                    onChange={(event) =>
+                      updateTakeProfitTier(
+                        Number(event.target.value) as MartingaleTakeProfitTier,
+                      )
+                    }
+                  >
+                    {TP_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}%
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="ui-icon margin-mode-caret"
+                    size={10}
+                    aria-hidden="true"
+                  />
+                  {activeId === 'M5' ||
+                  activeId === 'M6' ||
+                  activeId === 'M7' ||
+                  activeId === 'M9' ||
+                  activeId === 'M10' ||
+                  activeId === 'M11' ||
+                  activeId === 'M12' ? (
+                    <>
+                      {' '}
+                      · 硬止损{' '}
+                      <select
+                        className="margin-mode-select"
+                        aria-label="硬止损档位"
+                        value={stopLossTier}
+                        onChange={(event) =>
+                          updateStopLossTier(
+                            Number(event.target.value) as MartingaleStopLossTier,
+                          )
+                        }
+                      >
+                        {STOP_LOSS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="ui-icon margin-mode-caret"
+                        size={10}
+                        aria-hidden="true"
+                      />
+                    </>
+                  ) : null}
                 </>
-              ) : null}
+              )}
               {activeId === 'M3' || activeId === 'M3L' ? (
                 <>
                   {' '}
@@ -1157,8 +1272,13 @@ export function MartingaleView({
                 参数：固定本金 {data.params.principal} USDT ·{' '}
                 {isCross ? '全仓模式（账户权益共同担保）杠杆' : '逐仓杠杆'}{' '}
                 {data.params.leverage}x · 每轮保证金预算 {data.params.marginBudget} USDT ·
-                最大层数 {data.params.layers} 层 · 固定止盈{' '}
-                {Number((data.params.takeProfitPct * 100).toFixed(2))}% · ATR 间距{' '}
+                最大层数 {active?.params.maxLayers ?? data.params.layers} 层 · 固定止盈{' '}
+                {Number(
+                  ((active?.params.takeProfitPct ?? data.params.takeProfitPct) *
+                    100
+                  ).toFixed(2),
+                )}
+                % · ATR 间距{' '}
                 {data.params.atrMultiple}×{activeId === 'M3' || activeId === 'M3L' ? '' : '（仅 M3 / M3L 生效）'} · 维持保证金率{' '}
                 {(data.params.maintenanceMarginRate * 100).toFixed(1)}% ·
                 taker 手续费 {(data.params.feeRate * 100).toFixed(2)}% ·
@@ -1175,7 +1295,7 @@ export function MartingaleView({
         <div className="backtest-loading">
           <LoaderCircle className="ui-icon animate-spin" size={14} />
           <span>
-            正在按「{marginModeLabel} · 最多 {layers} 层 · 止盈 {takeProfitTier}%
+            正在按「{marginModeLabel} · 每轮保证金 {data?.params.marginBudget ?? marginBudget} USDT · 最多 {layers} 层 · 止盈 {takeProfitTier}%
             {activeId === 'M3' || activeId === 'M3L'
               ? ` · ATR 间距 ${atrMultiple}×ATR`
               : ''}
@@ -2048,7 +2168,7 @@ export function MartingaleView({
               label={active.label}
               count={trades.length}
               note={data.regimeNote}
-              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 100,000 USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : active.params.breakoutReversal ? '（突破止损时只收平空仓手续费，下一根按 M4 重新开仓时另收开仓费；持多同向不操作）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。平仓原因明确区分：止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（EMA20/60 金叉死叉，M5 / M9 / M10 / M11）/ 突破止损（持空遇向上 / 持多遇向下突破，M6 C2 / M7 C6）；爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
+              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 ${fixed(data.params.marginBudget * data.params.leverage, 0)} USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : active.params.breakoutReversal ? '（突破止损时只收平空仓手续费，下一根按 M4 重新开仓时另收开仓费；持多同向不操作）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。平仓原因明确区分：止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（EMA20/60 金叉死叉，M5 / M9 / M10 / M11）/ 突破止损（持空遇向上 / 持多遇向下突破，M6 C2 / M7 C6）；爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
             />
             <div className="martingale-exit-summary" aria-label="离场与反手汇总">
               <div className="martingale-exit-chip">
@@ -2171,14 +2291,16 @@ export function MartingaleView({
           {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单（M3 按 EMA20/60 判多空方向，M3L 与 M1 相同固定做多），用最高 / 最低价处理加仓、强平与止盈 / 止损。
         </li>
         <li>
-          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 相对持仓均价每 1% 固定间距加仓（最多{' '}
+          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15 相对持仓均价固定间距加仓（最多{' '}
           {layers} 层），M3 / M3L 按上一根 15m 的{' '}
           {data?.params.atrMultiple ?? atrMultiple}×ATR(14) 动态间距（页面可选 2 / 3 / 4 / 6 / 8 / 10×，最多{' '}
           {layers} 层；M3 多空双向、M3L 固定做多）；M5 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M9 / M11 在 EMA 交叉反手基础上叠加标准 6 趋势确认（24h VWAP 偏离 ≥1.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；M9 / M11 将 VWAP 阈值放宽到 1.0%，M11 止盈续单不再重复趋势确认；M10 / M11 分别以 M5 / M9 为主策略，仅在每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL 带宽分位选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁），BOLL 不参与方向判断；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的订单阶梯按当前所选层数（{layers}{' '}
           层）与该方案实际间距动态生成：已成交层为回测实际成交价，未触发层为按当前持仓均价 / 首单价 / ATR 推算的规划点位。
         </li>
         <li>
-          固定本金 100,000 USDT，{marginLabel} 10x，每轮保证金预算 10,000 USDT（满层名义上限 100,000
+          固定本金 100,000 USDT，{marginLabel} {data?.params.leverage ?? 10}x，每轮保证金预算{' '}
+          {data?.params.marginBudget ?? marginBudget} USDT（页面可选 1 万 / 2 万 U，满层名义上限{' '}
+          {fixed((data?.params.marginBudget ?? marginBudget) * (data?.params.leverage ?? 10), 0)}{' '}
           USDT）；{isCross ? '全仓模式下账户全部权益共同担保，下单规模仍按上述预算分配；' : ''}加仓倍数（2x / 1.5x）、方向过滤、止盈 / 止损按各方案参数执行；一轮结束才开下一轮，前 60 根 15m 仅预热。
         </li>
         <li>
@@ -2204,6 +2326,7 @@ export function MartingaleView({
           marginMode={marginMode}
           m8Rule={m8Rule}
           atrMultiple={atrMultiple}
+          marginBudget={marginBudget}
           onClose={() => setScanOpen(false)}
         />
       ) : null}

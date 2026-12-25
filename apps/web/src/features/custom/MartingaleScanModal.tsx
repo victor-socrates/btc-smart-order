@@ -22,6 +22,7 @@ import {
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type {
   MartingaleAtrMultiple,
+  MartingaleMarginBudget,
   MartingaleMarginMode,
   MartingaleResult,
   MartingaleSchemeId,
@@ -34,6 +35,7 @@ interface Props {
   marginMode: MartingaleMarginMode;
   m8Rule: MartingaleTrendRule;
   atrMultiple: MartingaleAtrMultiple;
+  marginBudget: MartingaleMarginBudget;
   onClose: () => void;
 }
 
@@ -69,6 +71,7 @@ export function MartingaleScanModal({
   marginMode,
   m8Rule,
   atrMultiple,
+  marginBudget,
   onClose,
 }: Props) {
   const [data, setData] = useState<MartingaleScanResponse | null>(null);
@@ -82,7 +85,7 @@ export function MartingaleScanModal({
     setLoading(true);
     setError(null);
     setData(null);
-    fetchMartingaleScan(schemeId, marginMode, m8Rule, atrMultiple)
+    fetchMartingaleScan(schemeId, marginMode, m8Rule, atrMultiple, marginBudget)
       .then((response) => {
         if (!cancelled) setData(response);
       })
@@ -95,7 +98,7 @@ export function MartingaleScanModal({
     return () => {
       cancelled = true;
     };
-  }, [schemeId, marginMode, m8Rule, atrMultiple]);
+  }, [schemeId, marginMode, m8Rule, atrMultiple, marginBudget]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -179,7 +182,7 @@ export function MartingaleScanModal({
               {data?.stopLossOptions
                 .map((stop) => (stop === null ? '—' : `${stop}%`))
                 .join(' / ') ?? '3 / 5 / 8%'}
-              ；每轮保证金 {fixed(data?.marginBudget ?? 10_000, 0)} USDT · 双边 taker 0.05% · 含资金费 · 2025-01-01 起全部 15m · 样本内
+              ；每轮保证金 {fixed(data?.marginBudget ?? marginBudget, 0)} USDT · 双边 taker 0.05% · 含资金费 · 2025-01-01 起全部 15m · 样本内
             </p>
           </div>
           <button type="button" className="scan-modal-close" onClick={onClose} aria-label="关闭">

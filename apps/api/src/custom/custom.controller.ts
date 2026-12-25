@@ -2,7 +2,11 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { KdjResonanceService } from './kdj-resonance.service';
 import { EmaTrendService } from './ema-trend.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
-import { MartingaleService } from './martingale.service';
+import {
+  MARTINGALE_MARGIN_BUDGET_OPTIONS,
+  MartingaleService,
+} from './martingale.service';
+import { RegimeMartingaleService } from './regime-martingale.service';
 
 @Controller('custom')
 export class CustomController {
@@ -11,6 +15,7 @@ export class CustomController {
     private readonly emaTrend: EmaTrendService,
     private readonly fearGreedStrategy: FearGreedStrategyService,
     private readonly martingale: MartingaleService,
+    private readonly regimeMartingale: RegimeMartingaleService,
   ) {}
 
   /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 反手 + 风控方案；leverage=1|3|5|8|10；margin=isolated|cross；risk=baseline|atr20|atr25|pct5|trend|trend_atr25） */
@@ -48,20 +53,34 @@ export class CustomController {
     return this.fearGreedStrategy.run();
   }
 
-  /** 八、合约马丁格尔（2025-01-01 起全部，13 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 / M11 / M12 硬止损档位） */
+  /** 八、合约马丁格尔（2025-01-01 起全部，16 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 / M11 / M12 硬止损档位，budget=10000|20000 控制每轮保证金预算；M13 / M14 / M15 为 M4 系列精选混合方案，固定 7 层与止盈 / 止损） */
   @Get('martingale-scan')
   martingaleScan(
     @Query('scheme') scheme?: string,
     @Query('margin') margin?: string,
     @Query('rule') rule?: string,
     @Query('atr') atr?: string,
+    @Query('budget') budget?: string,
   ) {
+    const parsedBudget = Number(budget);
+    const marginBudget = MARTINGALE_MARGIN_BUDGET_OPTIONS.includes(
+      parsedBudget as (typeof MARTINGALE_MARGIN_BUDGET_OPTIONS)[number],
+    )
+      ? parsedBudget
+      : MARTINGALE_MARGIN_BUDGET_OPTIONS[0];
     return this.martingale.scan(
       scheme ?? 'M12',
       margin === 'isolated' ? 'isolated' : 'cross',
       rule === 'accurate' || rule === 'two_stage' || rule === 'steady' ? rule : 'early',
       Number(atr) === 3 || Number(atr) === 4 || Number(atr) === 6 || Number(atr) === 8 || Number(atr) === 10 ? Number(atr) : 2,
+      marginBudget,
     );
+  }
+
+  /** 九、状态机马丁格尔（4H 定方向 · 8h 资金费率门控 · 15m 触发；全仓 10x、L0 2,000 U、1.25x、动态上限 1 万 / 2 万 U） */
+  @Get('regime-martingale')
+  regimeMartingaleBacktest() {
+    return this.regimeMartingale.run();
   }
 
   @Get('martingale')
@@ -72,6 +91,7 @@ export class CustomController {
     @Query('rule') rule?: string,
     @Query('atr') atr?: string,
     @Query('stop') stop?: string,
+    @Query('budget') budget?: string,
   ) {
     const parsedLayers = Number(layers);
     const parsedTp = Number(tp);
@@ -88,6 +108,12 @@ export class CustomController {
     const stopLossOverridePct = [3, 5, 8].includes(parsedStop)
       ? parsedStop / 100
       : undefined;
+    const parsedBudget = Number(budget);
+    const marginBudget = MARTINGALE_MARGIN_BUDGET_OPTIONS.includes(
+      parsedBudget as (typeof MARTINGALE_MARGIN_BUDGET_OPTIONS)[number],
+    )
+      ? parsedBudget
+      : MARTINGALE_MARGIN_BUDGET_OPTIONS[0];
     return this.martingale.run(
       margin === 'cross' ? 'cross' : 'isolated',
       parsedLayers === 8 || parsedLayers === 10 ? parsedLayers : 5,
@@ -95,6 +121,7 @@ export class CustomController {
       trendRule,
       atrMultiple,
       stopLossOverridePct,
+      marginBudget,
     );
   }
 }

@@ -22,7 +22,9 @@ export type TradeReason =
   | 'timeout'
   | 'reverse'
   | 'liquidation'
-  | 'stop';
+  | 'stop'
+  | 'trail'
+  | 'circuit';
 
 /** 固定本金 10 万 USDT（不按盈亏复利，仓位不随账户盈亏放大缩小） */
 export const START_BALANCE = 100_000;

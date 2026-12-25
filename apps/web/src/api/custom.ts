@@ -9,11 +9,13 @@ import type {
   KdjResonanceResult,
   KdjRiskSchemeId,
   MartingaleAtrMultiple,
+  MartingaleMarginBudget,
   MartingaleMarginMode,
   MartingaleResponse,
   MartingaleResult,
   MartingaleSchemeId,
   MartingaleTrendRule,
+  RegimeMartingaleResponse,
 } from '@/types/custom';
 
 /** 首次要翻页取两年 15m + 1h 历史，给足超时时间 */
@@ -74,6 +76,7 @@ export async function fetchMartingale(
   m8Rule: MartingaleTrendRule = 'early',
   atrMultiple: MartingaleAtrMultiple = 2,
   stopLossTier: MartingaleStopLossTier = 0,
+  marginBudget: MartingaleMarginBudget = 10_000,
 ): Promise<MartingaleResponse> {
   const { data } = await api.get<MartingaleResponse>('/custom/martingale', {
     params: {
@@ -82,6 +85,7 @@ export async function fetchMartingale(
       tp: takeProfitTier,
       rule: m8Rule,
       atr: atrMultiple,
+      budget: marginBudget,
       ...(stopLossTier ? { stop: stopLossTier } : {}),
     },
     timeout: 420_000,
@@ -135,10 +139,21 @@ export async function fetchMartingaleScan(
   marginMode: MartingaleMarginMode = 'cross',
   m8Rule: MartingaleTrendRule = 'early',
   atrMultiple: MartingaleAtrMultiple = 2,
+  marginBudget: MartingaleMarginBudget = 10_000,
 ): Promise<MartingaleScanResponse> {
   const { data } = await api.get<MartingaleScanResponse>('/custom/martingale-scan', {
-    params: { scheme, margin: marginMode, rule: m8Rule, atr: atrMultiple },
+    params: { scheme, margin: marginMode, rule: m8Rule, atr: atrMultiple, budget: marginBudget },
     timeout: 420_000,
   });
+  return data;
+}
+
+
+/** 九、状态机马丁格尔：首次要翻页取 15m + 4H + 1h 历史，给足超时时间 */
+export async function fetchRegimeMartingale(): Promise<RegimeMartingaleResponse> {
+  const { data } = await api.get<RegimeMartingaleResponse>(
+    '/custom/regime-martingale',
+    { timeout: 420_000 },
+  );
   return data;
 }

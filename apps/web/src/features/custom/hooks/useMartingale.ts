@@ -10,6 +10,7 @@ import {
 } from '@/features/backtest/useFreshness';
 import type {
   MartingaleAtrMultiple,
+  MartingaleMarginBudget,
   MartingaleMarginMode,
   MartingaleTrendRule,
 } from '@/types/custom';
@@ -27,6 +28,7 @@ export function useMartingale(
   m8Rule: MartingaleTrendRule = 'early',
   atrMultiple: MartingaleAtrMultiple = 2,
   stopLossTier: MartingaleStopLossTier = 0,
+  marginBudget: MartingaleMarginBudget = 10_000,
 ) {
   const latest = useLatestClosedBar('15m');
   const queryKey = [
@@ -37,6 +39,7 @@ export function useMartingale(
     m8Rule,
     atrMultiple,
     stopLossTier,
+    marginBudget,
   ] as const;
   const query = useQuery({
     queryKey,
@@ -48,6 +51,7 @@ export function useMartingale(
         m8Rule,
         atrMultiple,
         stopLossTier,
+        marginBudget,
       ),
     staleTime: 30_000,
     retry: 1,

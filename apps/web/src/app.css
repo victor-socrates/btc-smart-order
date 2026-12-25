@@ -1478,6 +1478,34 @@ button {
   background: currentColor;
 }
 
+.plain-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.plain-table th,
+.plain-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.plain-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.plain-table td.up {
+  color: var(--up);
+}
+
+.plain-table td.down {
+  color: var(--down);
+}
+
 /* 当前方案规则顶部：相对 M1 经典的差异点用主题色着重强调 */
 .rule-m1-diff-box {
   display: flex;

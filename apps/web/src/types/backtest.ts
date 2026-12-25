@@ -8,7 +8,9 @@ export type TradeReason =
   | 'timeout'
   | 'reverse'
   | 'liquidation'
-  | 'stop';
+  | 'stop'
+  | 'trail'
+  | 'circuit';
 export type MarketRegime = 'range' | 'trend';
 
 export interface RegimeEvidence {

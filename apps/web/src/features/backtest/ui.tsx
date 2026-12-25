@@ -129,6 +129,8 @@ export const REASON_LABEL = {
   reverse: '反手',
   liquidation: '强平',
   stop: '止损',
+  trail: '移动止盈',
+  circuit: '硬熔断',
 } as const;
 
 export const REGIME_LABEL = {
