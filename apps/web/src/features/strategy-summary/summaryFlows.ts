@@ -20,7 +20,7 @@ export interface StrategyBase {
 }
 
 export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
-  { id: 'trend', label: '一、趋势分类', keys: ['A', 'B', 'C'] },
+  { id: 'trend', label: '一、趋势分类', keys: ['A', 'B', 'C', 'T1', 'T2', 'T3'] },
   { id: 'channel', label: '二、通道', keys: ['E'] },
   { id: 'shape', label: '三、形态', keys: ['D'] },
   { id: 'volume', label: '四、量价', keys: ['F'] },
@@ -32,7 +32,6 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
     label: '八、合约马丁格尔',
     keys: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
   },
-  { id: 'emaTrend', label: '九、双均线趋势反手', keys: ['T1', 'T2', 'T3'] },
 ];
 
 const KLINE_DATA = '15m 已收盘 K 线（OHLCV），只用已收盘数据、盘中不触发';

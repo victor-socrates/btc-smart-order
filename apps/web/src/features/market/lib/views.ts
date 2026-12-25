@@ -381,8 +381,7 @@ export type ViewGroupId =
   | 'sentiment'
   | 'kdj'
   | 'fearGreed'
-  | 'martingale'
-  | 'emaTrend';
+  | 'martingale';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -399,7 +398,11 @@ export interface ViewGroup {
  */
 export const VIEW_GROUPS: ViewGroup[] = [
   { id: 'chart', label: '盘面', views: ['chart'] },
-  { id: 'trend', label: '一、趋势分类', views: ['A', 'B', 'C'] },
+  {
+    id: 'trend',
+    label: '一、趋势分类',
+    views: ['A', 'B', 'C', 'T1', 'T2', 'T3'],
+  },
   { id: 'channel', label: '二、通道', views: ['E'] },
   { id: 'shape', label: '三、形态', views: ['D'] },
   { id: 'volume', label: '四、量价', views: ['F'] },
@@ -411,7 +414,6 @@ export const VIEW_GROUPS: ViewGroup[] = [
     label: '八、合约马丁格尔',
     views: ['M1', 'M2', 'M3L', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
   },
-  { id: 'emaTrend', label: '九、双均线趋势反手', views: ['T1', 'T2', 'T3'] },
 ];
 
 /** 某个视图属于哪个分类；未知视图回落到盘面 */

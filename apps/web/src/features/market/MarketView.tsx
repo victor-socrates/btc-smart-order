@@ -255,7 +255,7 @@ export function MarketView() {
         </button>
       </nav>
 
-      {/* 只有一项的分类（通道/形态/量价/情绪/六/七/九）直接进那一页，不占第二行 */}
+      {/* 只有一项的分类（通道/形态/量价/情绪/六/七）直接进那一页，不占第二行 */}
       {activeGroup.views.length > 1 ? (
         activeGroup.id === 'martingale' ? (
           <>

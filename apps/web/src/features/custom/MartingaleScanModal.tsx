@@ -119,15 +119,17 @@ export function MartingaleScanModal({
   );
 
   const rows = useMemo(() => {
+    // 没有任何组合达到 85 分时退回展示全部候选，避免弹层只留表头没有内容
+    const base = eligible.length ? eligible : scored;
     const filtered = only90
-      ? eligible.filter((item) => item.score >= 90)
-      : eligible;
+      ? base.filter((item) => item.score >= 90)
+      : base;
     return [...filtered].sort((a, b) =>
       sortMode === 'score'
         ? b.score - a.score || b.stats.netPnl - a.stats.netPnl
         : b.stats.netPnl - a.stats.netPnl || b.score - a.score,
     );
-  }, [eligible, only90, sortMode]);
+  }, [eligible, scored, only90, sortMode]);
 
   const bestScore = useMemo(
     () =>
@@ -195,37 +197,45 @@ export function MartingaleScanModal({
             <TriangleAlert size={16} />
             {error}
           </div>
-        ) : data && bestScore && bestNet ? (
+        ) : data ? (
           <>
-            <div className="scan-summary-cards">
-              <div className="scan-card">
-                <span>最高评分</span>
-                <b>{bestScore.score} 分</b>
-                <em>
-                  {bestScore.design.leverage}x · {bestScore.design.layers} 层 · 止盈 {bestScore.design.tp}% · 止损{' '}
-                  {STOP_LABEL(bestScore.design.stop)}
-                </em>
-                <small>净盈亏 {fixed(bestScore.stats.netPnl, 0)} USDT</small>
+            {bestScore && bestNet ? (
+              <div className="scan-summary-cards">
+                <div className="scan-card">
+                  <span>最高评分</span>
+                  <b>{bestScore.score} 分</b>
+                  <em>
+                    {bestScore.design.leverage}x · {bestScore.design.layers} 层 · 止盈 {bestScore.design.tp}% · 止损{' '}
+                    {STOP_LABEL(bestScore.design.stop)}
+                  </em>
+                  <small>净盈亏 {fixed(bestScore.stats.netPnl, 0)} USDT</small>
+                </div>
+                <div className="scan-card">
+                  <span>最高净盈亏</span>
+                  <b>{fixed(bestNet.stats.netPnl, 0)} USDT</b>
+                  <em>
+                    {bestNet.design.leverage}x · {bestNet.design.layers} 层 · 止盈 {bestNet.design.tp}% · 止损{' '}
+                    {STOP_LABEL(bestNet.design.stop)}
+                  </em>
+                  <small>评分 {bestNet.score} 分 · 爆仓 {bestNet.risk.liquidations} 次</small>
+                </div>
+                <div className="scan-card muted">
+                  <span>本次组合</span>
+                  <b>{eligible.length} 组</b>
+                  <em>
+                    ≥85 分（共扫描 {data.candidates.length} 组）· 最长空档{' '}
+                    {Math.max(0, ...eligible.map((item) => item.maxFlatBars))} 根 15m
+                  </em>
+                  <small>评分与净盈亏均按当前页面评分口径与固定本金计算</small>
+                </div>
               </div>
-              <div className="scan-card">
-                <span>最高净盈亏</span>
-                <b>{fixed(bestNet.stats.netPnl, 0)} USDT</b>
-                <em>
-                  {bestNet.design.leverage}x · {bestNet.design.layers} 层 · 止盈 {bestNet.design.tp}% · 止损{' '}
-                  {STOP_LABEL(bestNet.design.stop)}
-                </em>
-                <small>评分 {bestNet.score} 分 · 爆仓 {bestNet.risk.liquidations} 次</small>
+            ) : (
+              <div className="scan-modal-state">
+                本次扫描没有评分 ≥85 的组合（最高{' '}
+                {scored.length ? Math.max(...scored.map((item) => item.score)) : 0}{' '}
+                分），已展示全部 {scored.length} 组候选
               </div>
-              <div className="scan-card muted">
-                <span>本次组合</span>
-                <b>{eligible.length} 组</b>
-                <em>
-                  ≥85 分（共扫描 {data.candidates.length} 组）· 最长空档{' '}
-                  {Math.max(0, ...eligible.map((item) => item.maxFlatBars))} 根 15m
-                </em>
-                <small>评分与净盈亏均按当前页面评分口径与固定本金计算</small>
-              </div>
-            </div>
+            )}
 
             <div className="scan-toolbar">
               <div className="scan-sort">
