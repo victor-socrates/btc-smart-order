@@ -424,7 +424,7 @@ function guideE(config: IndicatorConfig): StrategyGuide {
         ],
       }),
       entry('dc', {
-        params: '唐奇安(20) · 窗口 i−19..i（含当根）',
+        params: `唐奇安(${config.dc.period}) · 窗口 i−19..i（含当根）`,
         steps: [
           {
             stage: '开仓',
@@ -436,7 +436,7 @@ function guideE(config: IndicatorConfig): StrategyGuide {
         ],
       }),
       entry('kc', {
-        params: 'KC(EMA20 ± 2×ATR(14))',
+        params: `KC(EMA${config.kc.period} ± ${config.kc.mult}×ATR(${config.kc.atrPeriod}))`,
         steps: [
           {
             stage: '开仓',
@@ -452,7 +452,7 @@ function guideE(config: IndicatorConfig): StrategyGuide {
         ],
       }),
       entry('ene', {
-        params: 'ENE(MA20 × 1.02 / 0.98)',
+        params: `ENE(MA${config.ene.period} × (1 ± ${config.ene.pct}%))`,
         steps: [
           {
             stage: '开仓',
@@ -468,7 +468,7 @@ function guideE(config: IndicatorConfig): StrategyGuide {
         ],
       }),
       entry('sar', {
-        params: 'SAR(0.02, 0.2)',
+        params: `SAR(${config.sar.step}, ${config.sar.max})`,
         steps: [
           {
             stage: '开仓',
@@ -484,19 +484,20 @@ function guideE(config: IndicatorConfig): StrategyGuide {
         ],
       }),
       entry('atr', {
-        params: 'ATR(14) · 止损 2×ATR / 止盈 4×ATR / 超时 24 根 15m',
+        params: 'ATR(14) · 可选 ATR 止损（2×ATR）或没有止损 · 固定止盈 1% / 2% / 3% / 5%（默认 5%）· 超时 24 根 15m',
         steps: [
           {
             stage: '开仓',
-            text: 'ATR(14) 同时是肯特纳通道的带宽来源（EMA20 ± 2×ATR）。',
+            text: 'ATR(14) 同时是肯特纳通道的带宽来源（EMA20 ± 2×ATR），不直接投票。',
           },
           {
             stage: '平仓',
-            text: '多头止损 = 开仓价 − 2×ATR(14)、止盈 = 开仓价 + 4×ATR(14)；空头镜像。持有满 24 根 15m（6 小时）按当根收盘价超时平仓；同根同时触发按先止损。反手口径不用 ATR 离场。',
+            text: '止损可选：ATR 止损（多头 开仓价 − 2×ATR(14)、空头 开仓价 + 2×ATR(14)）或 没有止损；止盈可选固定百分比（1% / 2% / 3% / 5%，多头 开仓价 × (1 + p%)、空头 开仓价 × (1 − p%)）；持有满 24 根 15m（6 小时）按当根收盘价超时平仓；同根同时触发按先止损。',
           },
         ],
         pitfalls: [
-          '策略 E 的 ATR 只参与 KC 通道与平仓，不直接投票；止损止盈在开仓时固定。',
+          '策略 E 的 ATR 只参与 KC 通道与 ATR 止损换算，不直接投票；止损止盈在开仓时固定。',
+          '策略 E 属于趋势型，不提供反手模式；平仓只由止损（ATR 或没有）、固定百分比止盈与超时决定，不会因为出现反向信号、跌回通道或 SAR 翻转而平仓或反手。',
         ],
       }),
       regimeEntry({
@@ -1405,6 +1406,58 @@ function guideChart(config: IndicatorConfig): StrategyGuide {
       entry('td', {
         params: 'TD Setup 9 / Countdown 13',
         steps: [{ stage: '图表', text: '副图：显示 TD Setup / Countdown 计数。' }],
+      }),
+    );
+  }
+  if (config.atr.enabled) {
+    entries.push(
+      entry('atr', {
+        params: `ATR(${config.atr.period})`,
+        steps: [
+          {
+            stage: '图表',
+            text: '副图：显示 ATR 平均真实波幅曲线，用于观察波动幅度。',
+          },
+        ],
+      }),
+    );
+  }
+  if (config.vpvr.enabled) {
+    entries.push(
+      entry('vpvr', {
+        params: 'VPVR(96 根 / 24 桶 / 70%)',
+        steps: [
+          {
+            stage: '图表',
+            text: '主图叠加：显示分价成交量直方图、POC 与价值区 VAH / VAL。',
+          },
+        ],
+      }),
+    );
+  }
+  if (config.ichimoku.enabled) {
+    entries.push(
+      entry('ichimoku', {
+        params: '一目(9, 26, 52) · 先行带前移 26 根',
+        steps: [
+          {
+            stage: '图表',
+            text: '主图叠加：显示转换线、基准线与先行带 A / B 围成的云层。',
+          },
+        ],
+      }),
+    );
+  }
+  if (config.alligator.enabled) {
+    entries.push(
+      entry('alligator', {
+        params: '鳄鱼线(13 / 8 / 5) · 错位 8 / 5 / 3',
+        steps: [
+          {
+            stage: '图表',
+            text: '主图叠加：显示颚、齿、唇三条错位平滑线。',
+          },
+        ],
       }),
     );
   }

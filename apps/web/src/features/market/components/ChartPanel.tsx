@@ -36,6 +36,15 @@ import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { tdSequential } from '@/features/market/lib/td';
 import { adxSeries } from '@/features/market/lib/adx';
 import { cciSeries } from '@/features/market/lib/cci';
+import {
+  atrSeries,
+  donchianSeries,
+  envelopeSeries,
+  keltnerSeries,
+  parabolicSarSeries,
+} from '@/features/market/lib/channels';
+import { alligatorSeries, ichimokuSeries } from '@/features/market/lib/shape';
+import { volumeProfileSeries } from '@/features/market/lib/vpvr';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 
 /** 开仓订单阶梯的一档：初始订单 / 加仓单 #k */
@@ -71,6 +80,10 @@ export interface ChartMarker {
   open?: boolean;
   /** 开仓订单阶梯（合约马丁）：hover 开仓标记时绘制水平虚线与价格标签 */
   orderLadder?: ChartOrderLevel[];
+  /** 合约马丁：该轮实际持仓层数 / 当前选择的最大层数 / 加仓次数 */
+  layers?: number;
+  maxLayers?: number;
+  addCount?: number;
 }
 
 /** 策略信号单根 K 线标记：趋势市 / 趋势反转 / 突破信号，只标在对应 K 线高低点外侧 */
@@ -195,6 +208,7 @@ const SUB_PANES = [
   'pane_kdj',
   'pane_cci',
   'pane_adx',
+  'pane_atr',
   'pane_vol',
   'pane_mavol',
   'pane_td',
@@ -215,6 +229,7 @@ const SUB_PANE_HEIGHTS: Record<(typeof SUB_PANES)[number], number> = {
   pane_kdj: 120,
   pane_cci: 120,
   pane_adx: 120,
+  pane_atr: 120,
   pane_vol: 146,
   pane_mavol: 110,
   pane_td: 110,
@@ -248,6 +263,8 @@ function enabledSubPanes(config: IndicatorConfig): (typeof SUB_PANES)[number][] 
         return config.cci.enabled;
       case 'pane_adx':
         return config.adx.enabled;
+      case 'pane_atr':
+        return config.atr.enabled;
       case 'pane_vol':
         return config.volume.enabled;
       case 'pane_mavol':
@@ -397,6 +414,22 @@ registerIndicator({
 });
 
 /**
+ * ATR：自定义指标模板，算法与后端回测同源（lib/channels.ts 的 atrSeries）。
+ * 副图只画 ATR 一条线，用于观察波动幅度与给止损止盈换算距离。
+ */
+registerIndicator({
+  name: 'ATR',
+  shortName: 'ATR',
+  calcParams: [14],
+  figures: [{ key: 'atr', title: 'ATR: ', type: 'line' }],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 14;
+    const series = atrSeries(dataList, period);
+    return dataList.map((_, index) => ({ atr: series[index] }));
+  },
+});
+
+/**
  * CCI：自定义指标模板，算法与后端回测同源（lib/cci.ts）。
  * 典型价相对 20 期均线的偏离，用平均绝对偏差归一化；输出无固定边界。
  */
@@ -409,6 +442,211 @@ registerIndicator({
     const period = Number(indicator.calcParams[0]) || 20;
     const series = cciSeries(dataList, period);
     return dataList.map((_, index) => ({ cci: series[index] }));
+  },
+});
+
+/**
+ * DC 唐奇安：最近 N 根最高/最低价通道，算法与后端回测同源（lib/channels.ts）。
+ * 上下轨对称同色，由实例 styles 跟随主题色。
+ */
+registerIndicator({
+  name: 'DC',
+  shortName: 'DC',
+  calcParams: [20],
+  figures: [
+    { key: 'upper', title: '上轨: ', type: 'line' },
+    { key: 'lower', title: '下轨: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 20;
+    const series = donchianSeries(dataList, period);
+    return dataList.map((_, index) => ({
+      upper: series.upper[index],
+      lower: series.lower[index],
+    }));
+  },
+});
+
+/**
+ * KC 肯特纳：EMA20 ± 2×ATR(14)，随真实波动自适应伸缩，算法与后端回测同源。
+ */
+registerIndicator({
+  name: 'KC',
+  shortName: 'KC',
+  calcParams: [20, 14, 2],
+  figures: [
+    { key: 'upper', title: '上轨: ', type: 'line' },
+    { key: 'mid', title: '中轨: ', type: 'line' },
+    { key: 'lower', title: '下轨: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 20;
+    const atrPeriod = Number(indicator.calcParams[1]) || 14;
+    const mult = Number(indicator.calcParams[2]) || 2;
+    const series = keltnerSeries(dataList, period, atrPeriod, mult);
+    return dataList.map((_, index) => ({
+      upper: series.upper[index],
+      mid: series.mid[index],
+      lower: series.lower[index],
+    }));
+  },
+});
+
+/**
+ * ENE 轨道线：MA20 按固定百分比外扩成上下轨，算法与后端回测同源。
+ */
+registerIndicator({
+  name: 'ENE',
+  shortName: 'ENE',
+  calcParams: [20, 2],
+  figures: [
+    { key: 'upper', title: '上轨: ', type: 'line' },
+    { key: 'mid', title: '中轨: ', type: 'line' },
+    { key: 'lower', title: '下轨: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const period = Number(indicator.calcParams[0]) || 20;
+    const pct = Number(indicator.calcParams[1]) || 2;
+    const series = envelopeSeries(dataList, period, pct);
+    return dataList.map((_, index) => ({
+      upper: series.upper[index],
+      mid: series.mid[index],
+      lower: series.lower[index],
+    }));
+  },
+});
+
+/**
+ * SAR 抛物线转向：输出按多空方向拆成两列圆点，
+ * 多头点（sarLong）画在价格下方，空头点（sarShort）画在上方，颜色由实例 circles 样式决定。
+ */
+registerIndicator({
+  name: 'SAR',
+  shortName: 'SAR',
+  calcParams: [0.02, 0.2],
+  figures: [
+    { key: 'sarLong', title: 'SAR(多): ', type: 'circle' },
+    { key: 'sarShort', title: 'SAR(空): ', type: 'circle' },
+  ],
+  calc: (dataList, indicator) => {
+    const step = Number(indicator.calcParams[0]) || 0.02;
+    const max = Number(indicator.calcParams[1]) || 0.2;
+    const series = parabolicSarSeries(dataList, step, max);
+    return dataList.map((_, index) => ({
+      sarLong: series.trend[index] === 1 ? series.sar[index] : null,
+      sarShort: series.trend[index] === -1 ? series.sar[index] : null,
+    }));
+  },
+});
+
+/**
+ * 一目均衡表：转换线(9) / 基准线(26) / 先行带 A / 先行带 B（52，前移 26 根），
+ * 算法与后端回测同源（lib/shape.ts）；云层填充由实例的 draw 绘制。
+ */
+registerIndicator({
+  name: 'ICHIMOKU',
+  shortName: 'ICHIMOKU',
+  calcParams: [9, 26, 52, 26],
+  figures: [
+    { key: 'tenkan', title: '转换线: ', type: 'line' },
+    { key: 'kijun', title: '基准线: ', type: 'line' },
+    { key: 'senkouA', title: '先行带A: ', type: 'line' },
+    { key: 'senkouB', title: '先行带B: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const tenkanPeriod = Number(indicator.calcParams[0]) || 9;
+    const kijunPeriod = Number(indicator.calcParams[1]) || 26;
+    const spanPeriod = Number(indicator.calcParams[2]) || 52;
+    const shift = Number(indicator.calcParams[3]) || 26;
+    const series = ichimokuSeries(
+      dataList,
+      tenkanPeriod,
+      kijunPeriod,
+      spanPeriod,
+      shift,
+    );
+    return dataList.map((_, index) => ({
+      tenkan: series.tenkan[index],
+      kijun: series.kijun[index],
+      senkouA: series.senkouA[index],
+      senkouB: series.senkouB[index],
+    }));
+  },
+});
+
+/**
+ * 鳄鱼线：中位价 SMMA 的颚(13, 前移 8) / 齿(8, 前移 5) / 唇(5, 前移 3)，
+ * 算法与后端回测同源（lib/shape.ts）。
+ */
+registerIndicator({
+  name: 'ALLIGATOR',
+  shortName: 'ALLIGATOR',
+  calcParams: [13, 8, 5, 8, 5, 3],
+  figures: [
+    { key: 'jaw', title: '颚: ', type: 'line' },
+    { key: 'teeth', title: '齿: ', type: 'line' },
+    { key: 'lips', title: '唇: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const [jawPeriod, teethPeriod, lipsPeriod, jawShift, teethShift, lipsShift] =
+      indicator.calcParams.map((value) => Number(value));
+    const series = alligatorSeries(
+      dataList,
+      jawPeriod || 13,
+      teethPeriod || 8,
+      lipsPeriod || 5,
+      jawShift || 8,
+      teethShift || 5,
+      lipsShift || 3,
+    );
+    return dataList.map((_, index) => ({
+      jaw: series.jaw[index],
+      teeth: series.teeth[index],
+      lips: series.lips[index],
+    }));
+  },
+});
+
+interface VpvrRow {
+  poc?: number | null;
+  vah?: number | null;
+  val?: number | null;
+  profileLow?: number;
+  profileHigh?: number;
+  profileVolumes?: number[];
+}
+
+/**
+ * VPVR 分价成交量分布：96 根窗口 / 24 桶 / 70% 价值区，算法与后端同源（lib/vpvr.ts）。
+ * 输出 POC / VAH / VAL 三个价位供图例读取，直方图由实例 draw 自绘（draw 返回 true 跳过默认连线）。
+ */
+registerIndicator({
+  name: 'VPVR',
+  shortName: 'VPVR',
+  calcParams: [96, 24, 0.7],
+  figures: [
+    { key: 'poc', title: 'POC: ', type: 'line' },
+    { key: 'vah', title: 'VAH: ', type: 'line' },
+    { key: 'val', title: 'VAL: ', type: 'line' },
+  ],
+  calc: (dataList, indicator) => {
+    const window = Number(indicator.calcParams[0]) || 96;
+    const bins = Number(indicator.calcParams[1]) || 24;
+    const coverage = Number(indicator.calcParams[2]) || 0.7;
+    const series = volumeProfileSeries(dataList, window, bins, coverage);
+    const lastIndex = dataList.length - 1;
+    return dataList.map((_, index) => ({
+      poc: series.poc[index],
+      vah: series.vah[index],
+      val: series.val[index],
+      ...(index === lastIndex && series.latest
+        ? {
+            profileLow: series.latest.low,
+            profileHigh: series.latest.high,
+            profileVolumes: series.latest.volumes,
+          }
+        : {}),
+    }));
   },
 });
 
@@ -455,6 +693,18 @@ const barStyle = (upColor: string, downColor: string, noChangeColor: string) => 
   downColor,
   noChangeColor,
   style: PolygonType.StrokeFill,
+  borderStyle: LineType.Solid,
+  borderSize: 0,
+  borderDashedValue: [],
+});
+
+/** 圆点样式：SAR 抛物线转向点 */
+const circleStyle = (color: string) => ({
+  style: PolygonType.Fill,
+  color,
+  upColor: color,
+  downColor: color,
+  noChangeColor: color,
   borderStyle: LineType.Solid,
   borderSize: 0,
   borderDashedValue: [],
@@ -514,6 +764,186 @@ function drawGuideBand(
   ctx.save();
   ctx.fillStyle = color;
   ctx.fillRect(bounding.left, start, bounding.width, end - start);
+  ctx.restore();
+}
+
+/**
+ * 一目均衡表云层：先行带 A 与 B 之间的区域。
+ * 在指标线之前用低透明度填充，A ≥ B 用多头色、A < B 用空头色。
+ */
+function drawIchimokuCloud(
+  ctx: CanvasRenderingContext2D,
+  indicator: Indicator,
+  visibleRange: { from: number; to: number },
+  bounding: Bounding,
+  xAxis: Axis,
+  yAxis: Axis,
+  colors: [string, string],
+) {
+  const result = indicator.result as
+    | { senkouA?: number | null; senkouB?: number | null }[]
+    | undefined;
+  if (!result?.length) return;
+  const from = Math.max(1, Math.ceil(visibleRange.from));
+  const to = Math.min(result.length - 1, Math.floor(visibleRange.to));
+  const finite = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(bounding.left, 0, bounding.width, bounding.height);
+  ctx.clip();
+
+  let run: { index: number; a: number; b: number }[] = [];
+  const flush = () => {
+    if (run.length >= 2) {
+      const bullish = run[0].a >= run[0].b;
+      ctx.beginPath();
+      run.forEach((point, position) => {
+        const x = xAxis.convertToPixel(point.index);
+        const y = yAxis.convertToPixel(point.a);
+        if (position === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      for (let position = run.length - 1; position >= 0; position -= 1) {
+        const point = run[position];
+        ctx.lineTo(
+          xAxis.convertToPixel(point.index),
+          yAxis.convertToPixel(point.b),
+        );
+      }
+      ctx.closePath();
+      ctx.fillStyle = bullish ? colors[0] : colors[1];
+      ctx.fill();
+    }
+    run = [];
+  };
+
+  for (let index = from - 1; index <= to; index += 1) {
+    const row = result[index];
+    const a = row?.senkouA;
+    const b = row?.senkouB;
+    if (!finite(a) || !finite(b)) {
+      flush();
+      continue;
+    }
+    if (run.length && (run[0].a >= run[0].b) !== (a >= b)) flush();
+    run.push({ index, a, b });
+  }
+  flush();
+  ctx.restore();
+}
+
+/**
+ * VPVR 分价成交量分布：主图右侧画横向成交量柱（价值区内高亮、POC 深色、区外淡色），
+ * 并用水平虚线标出 POC / VAH / VAL。
+ */
+function drawVpvr(
+  ctx: CanvasRenderingContext2D,
+  indicator: Indicator,
+  bounding: Bounding,
+  yAxis: Axis,
+  palette: Palette,
+) {
+  const result = indicator.result as VpvrRow[] | undefined;
+  const latest = result?.[result.length - 1];
+  const volumes = latest?.profileVolumes;
+  if (
+    !volumes?.length ||
+    typeof latest?.profileLow !== 'number' ||
+    typeof latest?.profileHigh !== 'number'
+  ) {
+    return;
+  }
+  const low = latest.profileLow;
+  const high = latest.profileHigh;
+  const span = high - low;
+  if (!(span > 0)) return;
+  const bins = volumes.length;
+  const left = bounding.left;
+  const width = bounding.width;
+  const right = left + width;
+  const colors = palette.vpvrBars;
+  const poc = latest.poc;
+  const vah = latest.vah;
+  const val = latest.val;
+  const finite = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, 0, width, bounding.height);
+  ctx.clip();
+
+  // 价值区淡色背景带
+  if (finite(vah) && finite(val)) {
+    const yTop = yAxis.convertToPixel(vah);
+    const yBottom = yAxis.convertToPixel(val);
+    if (Number.isFinite(yTop) && Number.isFinite(yBottom)) {
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = colors.inArea;
+      ctx.fillRect(
+        left,
+        Math.min(yTop, yBottom),
+        width,
+        Math.abs(yBottom - yTop),
+      );
+      ctx.restore();
+    }
+  }
+
+  // 右侧横向成交量柱
+  const profileWidth = Math.min(160, width * 0.16);
+  let maxVol = 0;
+  let maxBin = 0;
+  for (let b = 0; b < bins; b += 1) {
+    if (volumes[b] > maxVol) {
+      maxVol = volumes[b];
+      maxBin = b;
+    }
+  }
+  if (maxVol > 0) {
+    for (let b = 0; b < bins; b += 1) {
+      const priceLow = low + (span * b) / bins;
+      const priceHigh = low + (span * (b + 1)) / bins;
+      const yHigh = yAxis.convertToPixel(priceHigh);
+      const yLow = yAxis.convertToPixel(priceLow);
+      if (!Number.isFinite(yHigh) || !Number.isFinite(yLow)) continue;
+      const barHeight = Math.max(1, Math.abs(yLow - yHigh) - 1);
+      const barWidth = (volumes[b] / maxVol) * profileWidth;
+      const inArea =
+        finite(vah) && finite(val) && priceHigh >= val && priceLow <= vah;
+      ctx.fillStyle =
+        b === maxBin ? colors.poc : inArea ? colors.inArea : colors.outArea;
+      ctx.fillRect(right - barWidth - 4, Math.min(yHigh, yLow), barWidth, barHeight);
+    }
+  }
+
+  // POC / VAH / VAL 水平虚线
+  const drawLevel = (
+    value: number | null | undefined,
+    color: string,
+    dash: number[],
+    lineWidth: number,
+  ) => {
+    if (!finite(value)) return;
+    const y = yAxis.convertToPixel(value);
+    if (!Number.isFinite(y)) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(right, y);
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawLevel(vah, colors.level, [6, 4], 1.2);
+  drawLevel(val, colors.level, [6, 4], 1.2);
+  drawLevel(poc, palette.vpvr[0], [3, 4], 1.5);
+
   ctx.restore();
 }
 
@@ -657,8 +1087,8 @@ function macdBarFigure(palette: Palette): IndicatorFigure<Record<string, number>
 }
 
 function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette) {
-  ['MA', 'EMA', 'BOLL'].forEach((name) =>
-    chart.removeIndicator('candle_pane', name),
+  ['MA', 'EMA', 'BOLL', 'DC', 'KC', 'ENE', 'SAR', 'ICHIMOKU', 'ALLIGATOR', 'VPVR'].forEach(
+    (name) => chart.removeIndicator('candle_pane', name),
   );
 
   if (config.ma.enabled) {
@@ -702,6 +1132,114 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
         calcParams: [config.boll.period, config.boll.mult],
         precision: 1,
         styles: { lines: palette.boll.map((color) => lineStyle(color)) },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.dc.enabled) {
+    chart.createIndicator(
+      {
+        name: 'DC',
+        calcParams: [config.dc.period],
+        precision: 1,
+        styles: { lines: palette.dc.map((color) => lineStyle(color)) },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.kc.enabled) {
+    chart.createIndicator(
+      {
+        name: 'KC',
+        calcParams: [config.kc.period, config.kc.atrPeriod, config.kc.mult],
+        precision: 1,
+        styles: { lines: palette.kc.map((color) => lineStyle(color)) },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.ene.enabled) {
+    chart.createIndicator(
+      {
+        name: 'ENE',
+        calcParams: [config.ene.period, config.ene.pct],
+        precision: 1,
+        styles: { lines: palette.ene.map((color) => lineStyle(color)) },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.sar.enabled) {
+    chart.createIndicator(
+      {
+        name: 'SAR',
+        calcParams: [config.sar.step, config.sar.max],
+        precision: 1,
+        styles: { circles: palette.sar.map((color) => circleStyle(color)) },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.ichimoku.enabled) {
+    chart.createIndicator(
+      {
+        name: 'ICHIMOKU',
+        calcParams: [9, 26, 52, 26],
+        precision: 1,
+        styles: { lines: palette.ichimoku.map((color) => lineStyle(color)) },
+        draw: (params) => {
+          drawIchimokuCloud(
+            params.ctx,
+            params.indicator,
+            params.visibleRange,
+            params.bounding,
+            params.xAxis,
+            params.yAxis,
+            palette.ichimokuCloud,
+          );
+          return false;
+        },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.alligator.enabled) {
+    chart.createIndicator(
+      {
+        name: 'ALLIGATOR',
+        calcParams: [13, 8, 5, 8, 5, 3],
+        precision: 1,
+        styles: {
+          lines: palette.alligator.map((color) => lineStyle(color)),
+        },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.vpvr.enabled) {
+    const vpvrColors = [
+      palette.vpvr[0],
+      palette.vpvr[1],
+      palette.vpvr[1],
+    ];
+    chart.createIndicator(
+      {
+        name: 'VPVR',
+        calcParams: [96, 24, 0.7],
+        precision: 1,
+        styles: { lines: vpvrColors.map((color) => lineStyle(color)) },
+        draw: ({ ctx, indicator, bounding, yAxis }) => {
+          drawVpvr(ctx, indicator, bounding, yAxis, palette);
+          // 返回 true：跳过 POC / VAH / VAL 的默认连线，只保留自绘分布与水平线
+          return true;
+        },
       },
       true,
       { id: 'candle_pane' },
@@ -808,6 +1346,20 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
       },
       false,
       { id: 'pane_adx', height: SUB_PANE_HEIGHTS.pane_adx, minHeight: 56 },
+    );
+  }
+  if (config.atr.enabled) {
+    chart.createIndicator(
+      {
+        name: 'ATR',
+        calcParams: [config.atr.period],
+        precision: 2,
+        styles: {
+          lines: palette.atr.map((color) => lineStyle(color)),
+        },
+      },
+      false,
+      { id: 'pane_atr', height: SUB_PANE_HEIGHTS.pane_atr, minHeight: 56 },
     );
   }
   if (config.volume.enabled) {
@@ -1623,7 +2175,7 @@ export function ChartPanel({
 
     ctx.restore();
 
-    // 开仓订单阶梯（合约马丁）：hover 到初始订单标记时，按图示画出初始订单 + 加仓单 #1–#7
+    // 开仓订单阶梯（合约马丁）：hover 到开仓标记时按所选层数画出初始订单 + 各层加仓单（实线档为已成交，淡色为规划层位）
     const hoveredLadder = hoveredLadders[0];
     if (hoveredLadder) {
       const ladder = hoveredLadder.marker.orderLadder ?? [];
@@ -2269,6 +2821,91 @@ export function ChartPanel({
         });
       }
     }
+    /** 主图叠加（DC / KC / ENE / 一目 / 鳄鱼线）共用：按图例顺序取颜色、数值保留 1 位小数 */
+    const pushChannelOverlay = (
+      name: string,
+      enabled: boolean,
+      title: string,
+      colors: string[],
+      labels: string[],
+    ) => {
+      if (!enabled) return;
+      const data = readIndicator(chart, 'candle_pane', name, activeIndex);
+      if (!data) return;
+      blocks[0].lines.push({
+        title,
+        items: data.figures.map((figure, index) => ({
+          label: labels[index] ?? figure.title.replace(/:\s*$/, ''),
+          value: fixed(data.row[figure.key], 1),
+          color: colors[index % colors.length],
+        })),
+      });
+    };
+
+    pushChannelOverlay(
+      'DC',
+      config.dc.enabled,
+      `DC(${config.dc.period})`,
+      palette.dc,
+      ['DC上轨', 'DC下轨'],
+    );
+    pushChannelOverlay(
+      'KC',
+      config.kc.enabled,
+      `KC(${config.kc.period},${config.kc.atrPeriod},${config.kc.mult})`,
+      palette.kc,
+      ['KC上轨', 'KC中轨', 'KC下轨'],
+    );
+    pushChannelOverlay(
+      'ENE',
+      config.ene.enabled,
+      `ENE(${config.ene.period},${config.ene.pct}%)`,
+      palette.ene,
+      ['ENE上轨', 'ENE中轨', 'ENE下轨'],
+    );
+    if (config.sar.enabled) {
+      const data = readIndicator(chart, 'candle_pane', 'SAR', activeIndex);
+      if (data) {
+        const items = data.figures
+          .map((figure, index) => {
+            const value = data.row[figure.key];
+            if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+            return {
+              label: figure.key === 'sarLong' ? 'SAR多' : 'SAR空',
+              value: fixed(value, 1),
+              color: palette.sar[index % palette.sar.length],
+            };
+          })
+          .filter((item): item is LegendItem => item !== null);
+        if (items.length) {
+          blocks[0].lines.push({
+            title: `SAR(${config.sar.step},${config.sar.max})`,
+            items,
+          });
+        }
+      }
+    }
+    pushChannelOverlay(
+      'ICHIMOKU',
+      config.ichimoku.enabled,
+      '一目(9,26,52)',
+      palette.ichimoku,
+      ['转换线', '基准线', '先行带A', '先行带B'],
+    );
+    pushChannelOverlay(
+      'ALLIGATOR',
+      config.alligator.enabled,
+      '鳄鱼线(13,8,5)',
+      palette.alligator,
+      ['颚', '齿', '唇'],
+    );
+    pushChannelOverlay(
+      'VPVR',
+      config.vpvr.enabled,
+      'VPVR(96,24,70%)',
+      [palette.vpvr[0], palette.vpvr[1], palette.vpvr[1]],
+      ['POC', 'VAH', 'VAL'],
+    );
 
     const pushSubPane = (
       paneId: string,
@@ -2343,6 +2980,15 @@ export function ChartPanel({
         'ADX',
         palette.adx,
         `ADX(${config.adx.period})`,
+        2,
+      );
+    }
+    if (config.atr.enabled) {
+      pushSubPane(
+        'pane_atr',
+        'ATR',
+        palette.atr,
+        `ATR(${config.atr.period})`,
         2,
       );
     }
@@ -2678,6 +3324,20 @@ export function ChartPanel({
               <em>{fixed(markerHover.marker.exitPrice, 1)}</em>
             </div>
           )}
+          {typeof markerHover.marker.layers === 'number' ? (
+            <div className="marker-tip-row">
+              <span>持仓层数</span>
+              <b>
+                {markerHover.marker.layers}
+                {typeof markerHover.marker.maxLayers === 'number'
+                  ? ` / ${markerHover.marker.maxLayers} 层`
+                  : ' 层'}
+              </b>
+              {typeof markerHover.marker.addCount === 'number' ? (
+                <em>加仓 {markerHover.marker.addCount} 次</em>
+              ) : null}
+            </div>
+          ) : null}
           {markerHover.marker.market ? (
             <div className="marker-tip-row">
               <span>市场</span>

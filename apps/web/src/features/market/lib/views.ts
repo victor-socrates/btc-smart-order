@@ -61,8 +61,8 @@ export interface ViewTab {
 
 /**
  * 技术项取自 apps/api/src/signals/strategies.ts 里各 evaluateX 实际计算的指标：
- * 只有能在底部指标栏开关的（MA / EMA / BOLL / MACD / KDJ / RSI / CCI / ADX / VOLUME / TD）才挂 indicator，
- * BBI、ATR、一目、鳄鱼线、通道类、VPVR 等没有独立开关，只做展示。
+ * 能在底部指标栏开关的（MA / EMA / MACD / ADX / 一目均衡表 / 鳄鱼线 / SAR / BOLL / DC / KC / ENE / ATR / KDJ / RSI / CCI / TD / VPVR / VOLUME / MAVOL）才挂 indicator，
+ * BBI、筹码、大单、承接占比等没有独立图表开关，只做展示。
  */
 export const VIEW_TABS: ViewTab[] = [
   {
@@ -83,7 +83,7 @@ export const VIEW_TABS: ViewTab[] = [
     tech: [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
       { label: 'ADX(14) · 区间过滤', id: 'adx', indicator: 'adx' },
-      { label: 'ATR(14) · 区间宽度 / 止损缓冲', id: 'atr' },
+      { label: 'ATR(14) · 区间宽度 / 止损缓冲', id: 'atr', indicator: 'atr' },
       { label: '区间上下沿（144 根高低点）' },
     ],
   },
@@ -115,10 +115,10 @@ export const VIEW_TABS: ViewTab[] = [
     label: '策略 D · 形态',
     icon: Shapes,
     tech: [
-      { label: '一目均衡表(9,26,52)', id: 'ichimoku' },
-      { label: '鳄鱼线(13/8/5)', id: 'alligator' },
+      { label: '一目均衡表(9,26,52)', id: 'ichimoku', indicator: 'ichimoku' },
+      { label: '鳄鱼线(13/8/5)', id: 'alligator', indicator: 'alligator' },
       { label: 'TD 结构 9 / 计数 13', id: 'td', indicator: 'td' },
-      { label: 'ATR(14)', id: 'atr' },
+      { label: 'ATR(14)', id: 'atr', indicator: 'atr' },
     ],
   },
   {
@@ -127,10 +127,10 @@ export const VIEW_TABS: ViewTab[] = [
     icon: Layers,
     tech: [
       { label: 'BOLL(20,2)', id: 'boll', indicator: 'boll' },
-      { label: 'DC 唐奇安(20)', id: 'dc' },
-      { label: 'KC 肯特纳(EMA20±2ATR)', id: 'kc' },
-      { label: 'ENE(MA20±2%)', id: 'ene' },
-      { label: 'SAR(0.02/0.2)', id: 'sar' },
+      { label: 'DC 唐奇安(20)', id: 'dc', indicator: 'dc' },
+      { label: 'KC 肯特纳(EMA20±2ATR)', id: 'kc', indicator: 'kc' },
+      { label: 'ENE(MA20±2%)', id: 'ene', indicator: 'ene' },
+      { label: 'SAR(0.02/0.2)', id: 'sar', indicator: 'sar' },
     ],
   },
   {
@@ -138,7 +138,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: '策略 F · 量价',
     icon: BarChart3,
     tech: [
-      { label: 'VPVR 价值区(96根/24桶)', id: 'vpvr' },
+      { label: 'VPVR 价值区(96根/24桶)', id: 'vpvr', indicator: 'vpvr' },
       { label: '筹码分布(480根)', id: 'chips' },
       { label: '大额成交(3×MA20)', id: 'bigTrade', indicator: 'volume' },
       { label: '主力大单(12根放量代理)', id: 'mainMoney' },
@@ -218,7 +218,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: 'M3L · ATR 动态间距马丁 2x（固定做多）',
     icon: ShieldAlert,
     tech: [
-      { label: 'ATR(14)', id: 'atr' },
+      { label: 'ATR(14)', id: 'atr', indicator: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -228,7 +228,7 @@ export const VIEW_TABS: ViewTab[] = [
     icon: ShieldAlert,
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
-      { label: 'ATR(14)', id: 'atr' },
+      { label: 'ATR(14)', id: 'atr', indicator: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -279,7 +279,7 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'ADX(14) + DI · 趋势强度与方向', id: 'adx', indicator: 'adx' },
       { label: 'RSI(14) · 两段式确认', id: 'rsi', indicator: 'rsi' },
       { label: '成交量 / 量比', id: 'volume', indicator: 'volume' },
-      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'OBV / 24h VWAP（趋势确认）' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
@@ -291,7 +291,7 @@ export const VIEW_TABS: ViewTab[] = [
     tech: [
       { label: 'EMA(20,60)', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
-      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -312,7 +312,7 @@ export const VIEW_TABS: ViewTab[] = [
     tech: [
       { label: 'EMA(20,60) · 方向过滤与交叉反手', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
-      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
@@ -324,7 +324,7 @@ export const VIEW_TABS: ViewTab[] = [
     tech: [
       { label: 'EMA(20,60) · 方向过滤与交叉反手', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 0.7%）', id: 'volume', indicator: 'volume' },
-      { label: 'ATR(14) · 波动扩张', id: 'atr' },
+      { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],

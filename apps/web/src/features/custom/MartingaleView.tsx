@@ -27,29 +27,32 @@ import { useTradeFocus } from '@/features/market/hooks/useTradeFocus';
 import { DailyEquityChart } from '@/features/backtest/DailyEquityChart';
 import { buildChartMarkers } from '@/features/backtest/markers';
 import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
+import { atrSeries } from '@/features/market/lib/channels';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import { VIEW_GROUPS, VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techTimingSection, techUsage } from '@/features/signals/techInfo';
 import { TechChipContent } from '@/features/signals/TechChipContent';
 import {
-  ANNUALIZED_RETURN_TIP,
   PAYOFF_RATIO_TIP,
+  PNL_YEARS,
   SIDE_LABEL,
   StatsCards,
   StatusPanel,
   StopLossTradeList,
   TradeSectionTitle,
-  computeAnnualizedReturnPct,
+  computeAverageYearAnnualized,
   computeYearlyPnl,
   dayOf,
-  formatAnnualizedReturn,
+  formatYearAnnualized,
   formatYearPnl,
+  yearAnnualizedMethodTipProps,
   yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
 import type {
   MartingaleAtrMultiple,
+  MartingaleLayer,
   MartingaleMarginMode,
   MartingaleResponse,
   MartingaleResult,
@@ -356,30 +359,111 @@ const MARKER_COLOR: Record<MartingaleSchemeId, string> = {
 
 const WATERMARK = '合约马丁格尔';
 
-/**
- * 展示层订单阶梯（按图示）：初始订单 + 加仓单 #1–#7 共 8 层，
- * 第 k 张加仓单 = 首单价 × (1 ∓ 0.5% × k)。多头向下 / 空头向上。
- * 算法仍按各方案自身的固定 1% / ATR 间距与层数回测，这里只做图表示意。
- */
-const DISPLAY_GRID_PCT = 0.005;
-const DISPLAY_GRID_LAYERS = 8;
+interface OrderLadderOptions {
+  entryTs: number;
+  /** 当前页面选择的最大层数（初始订单 + maxLayers - 1 张加仓单） */
+  maxLayers: number;
+  spacingType: 'fixed' | 'atr' | 'grid';
+  spacingPct: number | null;
+  atrMultiple: number | null;
+  multiplier: number;
+  baseNotional: number;
+  /** 该轮回测实际成交的各层（初始订单 + 已触发的加仓单） */
+  layerDetails?: MartingaleLayer[];
+  /** 15m ATR(14) 按 K 线时间戳索引，仅 ATR 间距方案在不足两层时用于推算后续规划层 */
+  atrByTs?: Map<number, number> | null;
+}
 
+/**
+ * 订单阶梯（K 线 hover 开仓点展示）：层数取当前页面选择的最大层数。
+ * - 已成交层：直接使用该轮回测的实际成交价（layerDetails）
+ * - 未触发层：按该方案真实加仓规则推算规划点位——fixed 沿当前持仓均价偏移固定百分比，
+ *   grid 锚定首单价线性等距，atr 沿持仓均价偏移 15m ATR(14) × 所选倍数
+ */
 function buildOrderLadder(
   firstEntryPrice: number,
   side: 'long' | 'short',
+  options: OrderLadderOptions,
 ): ChartOrderLevel[] {
-  const direction = side === 'long' ? -1 : 1;
-
-  return Array.from({ length: DISPLAY_GRID_LAYERS }, (_, index) => {
-    if (index === 0) {
-      return { label: '初始订单', price: firstEntryPrice, filled: true };
-    }
-    return {
-      label: `加仓单 #${index}`,
-      price: firstEntryPrice * (1 + direction * DISPLAY_GRID_PCT * index),
+  const totalLayers = Math.max(1, Math.floor(options.maxLayers));
+  const long = side === 'long';
+  const direction = long ? -1 : 1;
+  const details = options.layerDetails ?? [];
+  const levels: ChartOrderLevel[] = details
+    .slice(0, totalLayers)
+    .map((layer, index) => ({
+      label: index === 0 ? '初始订单' : `加仓单 #${index}`,
+      price: layer.price,
       filled: true,
-    };
-  });
+    }));
+  if (levels.length >= totalLayers) return levels;
+
+  let costBasis = details.reduce((sum, layer) => sum + layer.notional, 0);
+  let qty = details.reduce((sum, layer) => sum + layer.qty, 0);
+  if (!(costBasis > 0) || !(qty > 0)) {
+    return levels.length
+      ? levels
+      : [{ label: '初始订单', price: firstEntryPrice, filled: true }];
+  }
+
+  const baseNotional = details[0]?.notional ?? options.baseNotional;
+  const multiplier = options.multiplier > 0 ? options.multiplier : 1;
+  const spacingPct = options.spacingPct;
+
+  // ATR 间距：优先用最近一次成交那根 15m 的 ATR(14) × 所选倍数（与引擎下一根加仓口径一致）；
+  // 缺少该根 ATR 时退回用最近一次实际加仓相对加仓前均价的偏移估算
+  let atrDistance: number | null = null;
+  if (options.spacingType === 'atr') {
+    if (options.atrByTs && options.atrMultiple) {
+      const last = details[details.length - 1];
+      const anchorTs = last?.ts ?? options.entryTs;
+      const atrValue = options.atrByTs.get(anchorTs);
+      if (atrValue && atrValue > 0) {
+        atrDistance = atrValue * options.atrMultiple;
+      }
+    }
+    if (atrDistance === null && details.length >= 2) {
+      let prevCost = 0;
+      let prevQty = 0;
+      for (let i = 0; i < details.length - 1; i += 1) {
+        prevCost += details[i].notional;
+        prevQty += details[i].qty;
+      }
+      const prevAvg = prevQty > 0 ? prevCost / prevQty : 0;
+      const last = details[details.length - 1];
+      if (prevAvg > 0) {
+        const distance = Math.abs(last.price - prevAvg);
+        if (distance > 0) atrDistance = distance;
+      }
+    }
+  }
+
+  for (let k = levels.length; k < totalLayers; k += 1) {
+    let price: number;
+    if (options.spacingType === 'grid') {
+      if (!(spacingPct && spacingPct > 0)) break;
+      price = firstEntryPrice * (1 + direction * spacingPct * k);
+    } else {
+      const average = costBasis / qty;
+      if (options.spacingType === 'atr') {
+        if (atrDistance === null) break;
+        price = long ? average - atrDistance : average + atrDistance;
+      } else {
+        if (!(spacingPct && spacingPct > 0)) break;
+        price = long
+          ? average * (1 - spacingPct)
+          : average * (1 + spacingPct);
+      }
+    }
+    if (!Number.isFinite(price) || !(price > 0)) break;
+    levels.push({ label: `加仓单 #${k}`, price, filled: false });
+    const layerNotional = baseNotional * multiplier ** k;
+    if (!(layerNotional > 0)) break;
+    costBasis += layerNotional;
+    qty += layerNotional / price;
+  }
+
+  return levels;
 }
 
 /** 候选对比用：总开仓次数（首单 + 加仓单，含未平仓）与累计手续费（未平仓只计已发生的开仓 / 加仓费） */
@@ -526,7 +610,7 @@ export function MartingaleView({
   const researchSummary = useMemo(
     () =>
       data?.research.summary ??
-      `合约马丁格尔 12 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 EMA 无止损马丁 2x、M5 EMA 交叉反手马丁、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手、M9 EMA 交叉反手趋势加速 2x、M10 M5 趋势市软马丁切换、M11 M9 趋势市软马丁切换，各方案按自身间距与层数回测。图表 hover 到开仓点的 8 层 0.5% 阶梯仅作展示示意。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
+      `合约马丁格尔 12 套子策略在同一口径下回测对比：M1 经典等距马丁 2x、M2 软马丁等距 1.5x、M3 ATR 动态间距马丁 2x（多空双向）、M3L ATR 动态间距马丁 2x（固定做多）、M4 EMA 无止损马丁 2x、M5 EMA 交叉反手马丁、M6 M4 突破止损 C2、M7 M4 突破止损 C6、M8 M4 趋势市反手、M9 EMA 交叉反手趋势加速 2x、M10 M5 趋势市软马丁切换、M11 M9 趋势市软马丁切换，各方案按自身间距与层数回测。图表 hover 到开仓点的订单阶梯按当前所选层数与该方案实际间距动态生成。本金 100,000 USDT、${marginLabel} ${data?.params.leverage ?? 10}x、每轮保证金预算 10,000 USDT、双边 taker 0.05%、按 8 小时结算点逐期计资金费；数据取 2025-01-01 之后全部 15m 已收盘 K 线。`,
     [data?.research.summary, data?.params.leverage, marginLabel],
   );
   const strategySections = useMemo<StrategyDescriptionSection[]>(
@@ -614,6 +698,18 @@ export function MartingaleView({
   const stopTrades = activeResult
     ? activeResult.trades.filter((trade) => trade.reason === 'stop')
     : [];
+  const ladderLayers = active?.params.maxLayers ?? layers;
+  const ladderSpacingText = (() => {
+    const params = active?.params;
+    if (!params) return '';
+    if (params.spacingType === 'atr') {
+      return ` · ${params.atrMultiple ?? atrMultiple}×ATR(14) 动态间距`;
+    }
+    if (params.spacingPct === null) return '';
+    return params.spacingType === 'grid'
+      ? ` · 首单价 ${fixed(params.spacingPct * 100, 2)}% 线性网格`
+      : ` · 固定 ${fixed(params.spacingPct * 100, 2)}% 间距`;
+  })();
 
   const history = useChartHistory({
     candles,
@@ -627,8 +723,29 @@ export function MartingaleView({
     `custom-${schemeId}-${marginMode}-${layers}-${takeProfitTier}-${stopLossTier}-${atrMultiple}-${m8Rule}`,
   );
 
+  // ATR 间距方案（M3 / M3L）推算未触发规划层需要 15m ATR(14)；其他间距方案不计算
+  const atrByTs = useMemo(() => {
+    if (
+      active?.params.spacingType !== 'atr' ||
+      timeframe !== '15m' ||
+      !history.candles.length
+    ) {
+      return null;
+    }
+    const values = atrSeries(history.candles, 14);
+    const map = new Map<number, number>();
+    history.candles.forEach((candle, index) => {
+      const value = values[index];
+      if (value !== null && Number.isFinite(value)) {
+        map.set(candle.timestamp, value);
+      }
+    });
+    return map;
+  }, [active?.params.spacingType, timeframe, history.candles]);
+
   const markers: ChartMarker[] | undefined = useMemo(() => {
     if (!activeResult) return undefined;
+    const params = active?.params;
     const base = buildChartMarkers(
       activeResult.trades,
       activeResult.floating,
@@ -658,6 +775,9 @@ export function MartingaleView({
         ...marker,
         // 无趋势过滤的方案（M1 / M2 等）不展示与策略无关的趋势市判断
         market: active?.params.trendFilter ? marker.market : null,
+        layers: trade?.layers ?? (isOpen ? open?.layers : undefined),
+        maxLayers: params?.maxLayers,
+        addCount: trade?.addCount ?? (isOpen ? open?.addCount : undefined),
         entryHardStop: !marker.open && marker.reason === 'stop',
         reasonLabel:
           marker.reason === 'reverse'
@@ -667,10 +787,27 @@ export function MartingaleView({
               : marker.reason === 'stop'
                 ? '硬止损'
                 : undefined,
-        orderLadder: buildOrderLadder(firstEntryPrice, marker.side),
+        orderLadder: params
+          ? buildOrderLadder(firstEntryPrice, marker.side, {
+              entryTs: trade?.entryTs ?? open?.entryTs ?? marker.entryTs,
+              maxLayers: params.maxLayers,
+              spacingType: params.spacingType,
+              spacingPct: params.spacingPct,
+              atrMultiple: params.atrMultiple,
+              multiplier:
+                trade?.multiplier ??
+                (isOpen ? open?.multiplier : undefined) ??
+                params.multiplier,
+              baseNotional: params.baseNotional,
+              layerDetails:
+                trade?.layerDetails ??
+                (isOpen ? open?.layerDetails : undefined),
+              atrByTs,
+            })
+          : undefined,
       };
     });
-  }, [activeResult, active?.params, data?.barTs]);
+  }, [activeResult, active?.params, data?.barTs, atrByTs]);
 
   const signalMarkers: ChartSignalMarker[] = useMemo(
     () =>
@@ -923,7 +1060,9 @@ export function MartingaleView({
             </span>
             <span className="strategy-tag">
               <Layers className="ui-icon" size={11} />
-              图表示意：初始订单 + 加仓单 #1–#7 · 0.5% 线性网格
+              {`K 线订单阶梯：${ladderLayers} 层（初始订单 + 加仓单 #1–#${
+                ladderLayers - 1
+              }${ladderSpacingText}）`}
             </span>
             <span className="strategy-tag regime-both">
               <ShieldAlert className="ui-icon" size={11} />
@@ -1080,7 +1219,7 @@ export function MartingaleView({
             </h3>
             <StickyTable
               className="martingale-compare-table"
-              colWidths={[140, 156, 128, 120, 101, 145, 70, 89, 89, 84, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
+              colWidths={[140, 156, 128, 120, 101, 145, 70, 89, 89, 84, 114, 114, 168, 45, 114, 135, 131, 56, 217, 125, 78, 97, 137, 92, 56, 82, 213, 110, 235]}
               head={
                 <>
                   <tr className="martingale-group-row">
@@ -1140,18 +1279,27 @@ export function MartingaleView({
                       </span>
                     </th>
                     <th>净盈亏</th>
-                    <th>
-                      <span className="th-tip-label">
-                        平均年化收益率
-                        <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-                          <Info
-                            className="ui-icon th-tip-icon"
-                            size={11}
-                            aria-label="平均年化收益率说明"
-                          />
-                        </Tooltip>
-                      </span>
-                    </th>
+                    {PNL_YEARS.map((year) => (
+                      <th key={year}>
+                        <span className="th-tip-label">
+                          {year} 年化收益率
+                          <Tooltip
+                            {...yearAnnualizedMethodTipProps(
+                              year,
+                              data?.from,
+                              data?.to,
+                            )}
+                            focusable
+                          >
+                            <Info
+                              className="ui-icon th-tip-icon"
+                              size={11}
+                              aria-label={`${year} 年化收益率说明`}
+                            />
+                          </Tooltip>
+                        </span>
+                      </th>
+                    ))}
                     <th>胜率</th>
                     <th>
                       <span className="th-tip-label">
@@ -1189,7 +1337,7 @@ export function MartingaleView({
                     const st = r.stats;
                     const k = r.risk;
                     const yearlyPnl = computeYearlyPnl(r, data.from, data.to);
-                    const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+                    const annualizedPct = computeAverageYearAnnualized(yearlyPnl);
                     const orderStat = summarizeOrdersAndFees(r, data.params.feeRate);
                     const score = scoreMartingaleScheme({
                       annualizedPct,
@@ -1334,19 +1482,22 @@ export function MartingaleView({
                             {fixedSigned(st.netPnl, 2)}
                           </span>
                         </td>
-                        <td
-                          className={
-                            annualizedPct === null
-                              ? ''
-                              : annualizedPct >= 0
-                                ? 'up'
-                                : 'down'
-                          }
-                        >
-                          <span className="martingale-cell-main">
-                            {formatAnnualizedReturn(annualizedPct)}
-                          </span>
-                        </td>
+                        {yearlyPnl.map((item) => (
+                          <td
+                            key={item.year}
+                            className={
+                              item.annualizedPct === null
+                                ? ''
+                                : item.annualizedPct >= 0
+                                  ? 'up'
+                                  : 'down'
+                            }
+                          >
+                            <span className="martingale-cell-main">
+                              {formatYearAnnualized(item)}
+                            </span>
+                          </td>
+                        ))}
                         <td>
                           <span className="martingale-cell-main">
                             {fixed(st.winRate, 1)}%
@@ -2014,14 +2165,17 @@ export function MartingaleView({
         </>
       ) : null}
 
-      <ul className="disclaimer disclaimer-list">
+      <ul className="disclaimer disclaimer-list panel-block">
         <li>
           全周期单段回测（2025-01-01 起全部数据
           {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单（M3 按 EMA20/60 判多空方向，M3L 与 M1 相同固定做多），用最高 / 最低价处理加仓、强平与止盈 / 止损。
         </li>
         <li>
-          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M5 / M6 / M7 / M8 / M9 / M10 / M11 相对持仓均价每 1% 固定间距加仓（最多 5
-          层），M3 / M3L 按上一根 15m 的 {data?.params.atrMultiple ?? atrMultiple}×ATR(14) 动态间距（页面可选 2 / 3 / 4 / 6 / 8 / 10×，最多 5 层；M3 多空双向、M3L 固定做多）；M5 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M9 / M11 在 EMA 交叉反手基础上叠加标准 6 趋势确认（24h VWAP 偏离 ≥1.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；M9 / M11 将 VWAP 阈值放宽到 1.0%，M11 止盈续单不再重复趋势确认；M10 / M11 分别以 M5 / M9 为主策略，仅在每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL 带宽分位选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁），BOLL 不参与方向判断；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的初始订单 + 加仓单 #1–#7（0.5% × k 线性 8 层）仅为展示层示意，不改变回测算法。
+          算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 相对持仓均价每 1% 固定间距加仓（最多{' '}
+          {layers} 层），M3 / M3L 按上一根 15m 的{' '}
+          {data?.params.atrMultiple ?? atrMultiple}×ATR(14) 动态间距（页面可选 2 / 3 / 4 / 6 / 8 / 10×，最多{' '}
+          {layers} 层；M3 多空双向、M3L 固定做多）；M5 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M9 / M11 在 EMA 交叉反手基础上叠加标准 6 趋势确认（24h VWAP 偏离 ≥1.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；M9 / M11 将 VWAP 阈值放宽到 1.0%，M11 止盈续单不再重复趋势确认；M10 / M11 分别以 M5 / M9 为主策略，仅在每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL 带宽分位选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁），BOLL 不参与方向判断；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的订单阶梯按当前所选层数（{layers}{' '}
+          层）与该方案实际间距动态生成：已成交层为回测实际成交价，未触发层为按当前持仓均价 / 首单价 / ATR 推算的规划点位。
         </li>
         <li>
           固定本金 100,000 USDT，{marginLabel} 10x，每轮保证金预算 10,000 USDT（满层名义上限 100,000

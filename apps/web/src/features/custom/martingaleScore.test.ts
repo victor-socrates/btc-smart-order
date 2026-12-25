@@ -191,7 +191,7 @@ test('封顶规则：负收益、两年双亏、爆仓重亏、高频爆仓、�
   );
   assert.equal(negative.total, 55);
   assert.ok(
-    negative.caps.some((cap) => cap.includes('平均年化 ≤ 0 或净盈亏 ≤ 0')),
+    negative.caps.some((cap) => cap.includes('分年年化均值 ≤ 0 或净盈亏 ≤ 0')),
   );
 
   const bothYearsLosing = scoreMartingaleScheme(

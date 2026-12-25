@@ -170,10 +170,11 @@ const FALLBACK: Record<
       '市况闸门：只在趋势市开仓（仅按布林带宽近 96 根分位 ≥60% 判定）',
     ],
     exits: [
-      '止损：多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)',
-      '止盈：多头 开仓价 + 4×ATR(14)，空头 开仓价 − 4×ATR(14)',
+      '止损：可选 ATR 止损（多头 开仓价 − 2×ATR(14)，空头 开仓价 + 2×ATR(14)）或 没有止损',
+      '止盈：可选固定止盈 1% / 2% / 3% / 5%（多头 开仓价 × (1 + p%)，空头 开仓价 × (1 − p%)）',
       '超时：持有满 24 根 15m（6 小时）按当根收盘价平仓',
       '同一根 K 线同时触发止损与止盈时，按最坏情况先结算止损',
+      '趋势型不做反手：不因跌回/涨回通道内、SAR 反向翻转或出现反向信号提前离场',
     ],
     exitsReverse: [
       '没有止损、没有止盈、没有超时',
@@ -226,7 +227,7 @@ export function StrategyPanel({
   const mode = usePreferences((state) => state.exitMode);
   const setMode = usePreferences((state) => state.setExitMode);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const isTrendExit = strategy === 'B' || strategy === 'C';
+  const isTrendExit = strategy === 'B' || strategy === 'C' || strategy === 'E';
   const [trendStop, setTrendStop] = useState<'atr' | 'none'>('atr');
   const [trendTake, setTrendTake] = useState<number>(5);
   useEffect(() => {

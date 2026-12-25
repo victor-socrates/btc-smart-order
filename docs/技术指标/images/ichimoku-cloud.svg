@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-label="一目均衡表手算例子与云层多空结构">
+<rect x="1" y="1" width="958" height="448" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">一目均衡表手算例子与云层多空结构</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">转换线 = 9 根区间中值；基准线 = 26 根区间中值；先行带 A = (转换 + 基准) ÷ 2；先行带 B = 52 根区间中值</text>
+<rect x="40" y="100" width="438" height="68" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="58" y="124" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#64748B" text-anchor="start">转换线（9 根）</text>
+<text x="58" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="500" fill="#0F172A" text-anchor="start">9 根最高 108、最低 100</text>
+<text x="462" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#2563EB" text-anchor="end">→ (108 + 100) ÷ 2 = 104</text>
+<rect x="40" y="182" width="438" height="68" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="58" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#64748B" text-anchor="start">基准线（26 根）</text>
+<text x="58" y="230" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="500" fill="#0F172A" text-anchor="start">26 根最高 110、最低 94</text>
+<text x="462" y="230" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#2563EB" text-anchor="end">→ (110 + 94) ÷ 2 = 102</text>
+<rect x="40" y="264" width="438" height="68" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="58" y="288" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#64748B" text-anchor="start">先行带 A</text>
+<text x="58" y="312" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="500" fill="#0F172A" text-anchor="start">(转换线 + 基准线) ÷ 2</text>
+<text x="462" y="312" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#2563EB" text-anchor="end">→ (104 + 102) ÷ 2 = 103</text>
+<rect x="40" y="346" width="438" height="68" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="58" y="370" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#64748B" text-anchor="start">先行带 B（52 根）</text>
+<text x="58" y="394" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="500" fill="#0F172A" text-anchor="start">52 根最高 114、最低 88</text>
+<text x="462" y="394" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#2563EB" text-anchor="end">→ (114 + 88) ÷ 2 = 101</text>
+<rect x="500" y="100" width="420" height="314" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="520" y="128" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#0F172A" text-anchor="start">价格与云层的三种位置</text>
+<rect x="560" y="220" width="250" height="44" fill="#E0F2FE" stroke="none"/>
+<line x1="560" y1="220" x2="810" y2="220" stroke="#16A34A" stroke-width="2.4"/>
+<line x1="560" y1="264" x2="810" y2="264" stroke="#DC2626" stroke-width="2.4"/>
+<text x="820" y="224" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">上沿 103（较高者）</text>
+<text x="820" y="268" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">下沿 101（较低者）</text>
+<circle cx="684" cy="172" r="7" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"/>
+<text x="700" y="177" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#166534" text-anchor="start">价格 106 → 云上：偏多</text>
+<circle cx="684" cy="242" r="6" fill="#64748B" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="700" y="247" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">云层内：均衡 / 支撑压力带</text>
+<circle cx="684" cy="312" r="7" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+<text x="700" y="317" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#991B1B" text-anchor="start">价格 98 → 云下：偏空</text>
+<text x="520" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">本仓库策略 D 只在同时满足以下两条时计 1 项结构证据：</text>
+<text x="532" y="382" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="start">做多：收盘 &gt; 云层上沿 且 转换线 &gt; 基准线；做空镜像。</text>
+<text x="532" y="402" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#94A3B8" text-anchor="start">先行带已按 26 根平移：当前比较的云，是 26 根前算出来的值。</text>
+</svg>

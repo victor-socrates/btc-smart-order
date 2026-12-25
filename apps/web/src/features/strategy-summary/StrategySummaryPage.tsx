@@ -3,14 +3,16 @@ import { usePreferences } from '@/stores/preferences';
 import { Info, LayoutGrid, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import {
-  ANNUALIZED_RETURN_TIP,
   ExitModeTabs,
   PAYOFF_RATIO_TIP,
+  PNL_YEARS,
   WIN_RATE_TIP,
-  computeAnnualizedReturnPct,
+  computeAverageYearAnnualized,
   computeYearlyPnl,
-  formatAnnualizedReturn,
+  formatYearAnnualized,
   formatYearPnl,
+  yearAnnualizedMethodTipProps,
+  yearAnnualizedTipProps,
   yearPnlMethodTipProps,
   yearPnlTipProps,
 } from '@/features/backtest/ui';
@@ -48,7 +50,7 @@ import {
 
 
 /** 汇总总览表 15 列固定列宽（px）：表头与表体各自成表，靠同一组列宽保证横向滚动时对齐 */
-const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 76, 62, 116, 62, 360];
+const SUMMARY_COL_WIDTHS = [145, 180, 72, 48, 56, 66, 96, 96, 82, 112, 112, 76, 62, 116, 62, 360];
 
 const STRATEGY_IDS: StrategyId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SENTIMENT_IDS = ['S1', 'S2', 'S3', 'S4'] as const;
@@ -211,7 +213,7 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
             stat.from ?? null,
             stat.to ?? null,
           );
-          const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+          const annualizedPct = computeAverageYearAnnualized(yearlyPnl);
           const martingaleResult = asMartingaleResult(card.key, result);
           const score = martingaleResult
             ? scoreMartingaleScheme({
@@ -257,29 +259,6 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                   {stats ? fixedSigned(stats.netPnl, 2) : '--'}
                 </b>
               </span>
-              <span className="summary-metric">
-                <em className="th-tip-label">
-                  平均年化收益率
-                  <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-                    <Info
-                      className="ui-icon th-tip-icon"
-                      size={11}
-                      aria-label="平均年化收益率说明"
-                    />
-                  </Tooltip>
-                </em>
-                <b
-                  className={
-                    annualizedPct === null
-                      ? ''
-                      : annualizedPct >= 0
-                        ? 'up'
-                        : 'down'
-                  }
-                >
-                  {formatAnnualizedReturn(annualizedPct)}
-                </b>
-              </span>
               {yearlyPnl.map((item) => (
                 <span className="summary-metric" key={item.year}>
                   <em className="th-tip-label">
@@ -302,6 +281,31 @@ function SummaryCardView({ card }: { card: GroupedCard }) {
                     }
                   >
                     {formatYearPnl(item)}
+                  </b>
+                </span>
+              ))}
+              {yearlyPnl.map((item) => (
+                <span className="summary-metric" key={`annualized-${item.year}`}>
+                  <em className="th-tip-label">
+                    {item.year} 年化收益率
+                    <Tooltip {...yearAnnualizedTipProps(item)} focusable>
+                      <Info
+                        className="ui-icon th-tip-icon"
+                        size={11}
+                        aria-label={`${item.year} 年化收益率说明`}
+                      />
+                    </Tooltip>
+                  </em>
+                  <b
+                    className={
+                      item.annualizedPct === null
+                        ? ''
+                        : item.annualizedPct >= 0
+                          ? 'up'
+                          : 'down'
+                    }
+                  >
+                    {formatYearAnnualized(item)}
                   </b>
                 </span>
               ))}
@@ -426,18 +430,20 @@ function SummaryTableHead() {
           </span>
         </th>
         <th className="num-head">累计盈亏</th>
-        <th className="num-head">
-          <span className="th-tip-label">
-            平均年化收益率
-            <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-              <Info
-                className="ui-icon th-tip-icon"
-                size={11}
-                aria-label="平均年化收益率说明"
-              />
-            </Tooltip>
-          </span>
-        </th>
+        {PNL_YEARS.map((year) => (
+          <th className="num-head" key={year}>
+            <span className="th-tip-label">
+              {year} 年化收益率
+              <Tooltip {...yearAnnualizedMethodTipProps(year)} focusable>
+                <Info
+                  className="ui-icon th-tip-icon"
+                  size={11}
+                  aria-label={`${year} 年化收益率说明`}
+                />
+              </Tooltip>
+            </span>
+          </th>
+        ))}
         <th className="num-head">累计资金费</th>
         <th className="num-head">最大回撤</th>
         <th className="num-head">
@@ -550,9 +556,9 @@ export function StrategySummaryPage() {
       const base = STRATEGY_BASES[id];
       const meta = metaById.get(id);
       const rules = meta?.rules ?? [];
-      // 趋势策略 B / C 没有反手模式：固定展示「ATR 止损 + 固定止盈 5%」默认组合，
-      // 其余组合与数据可在策略 B / C 页的「止损 × 固定止盈回测对比」里查看
-      const isTrendExit = id === 'B' || id === 'C';
+      // 趋势策略 B / C / E 没有反手模式：固定展示「ATR 止损 + 固定止盈 5%」默认组合，
+      // 其余组合与数据可在策略 B / C / E 页的「止损 × 固定止盈回测对比」里查看
+      const isTrendExit = id === 'B' || id === 'C' || id === 'E';
       const exits = isTrendExit
         ? meta?.exits ?? []
         : (mode === 'atr' ? meta?.exits : meta?.exitsReverse) ?? [];
@@ -1089,7 +1095,7 @@ export function StrategySummaryPage() {
                         stat.from ?? windowFrom,
                         stat.to ?? windowTo,
                       );
-                      const annualizedReturnPct = computeAnnualizedReturnPct(yearlyPnl);
+                      const annualizedReturnPct = computeAverageYearAnnualized(yearlyPnl);
                       const martingaleResult = asMartingaleResult(card.key, result);
                       const score = martingaleResult
                         ? scoreMartingaleScheme({
@@ -1153,17 +1159,20 @@ export function StrategySummaryPage() {
                           <td className={`num-cell ${stats ? (stats.netPnl >= 0 ? 'up' : 'down') : ''}`}>
                             {stats ? fixedSigned(stats.netPnl, 2) : '--'}
                           </td>
-                          <td
-                            className={`num-cell ${
-                              annualizedReturnPct === null
-                                ? ''
-                                : annualizedReturnPct >= 0
-                                  ? 'up'
-                                  : 'down'
-                            }`}
-                          >
-                            {formatAnnualizedReturn(annualizedReturnPct)}
-                          </td>
+                          {yearlyPnl.map((item) => (
+                            <td
+                              key={item.year}
+                              className={`num-cell ${
+                                item.annualizedPct === null
+                                  ? ''
+                                  : item.annualizedPct >= 0
+                                    ? 'up'
+                                    : 'down'
+                              }`}
+                            >
+                              {formatYearAnnualized(item)}
+                            </td>
+                          ))}
                           <td
                             className={`num-cell ${
                               result?.funding?.applied

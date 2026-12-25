@@ -31,20 +31,21 @@ import type { ColorMode, Theme } from '@/features/market/lib/chartTheme';
 import { fixed, fixedSigned, openInterval } from '@/features/market/lib/format';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
 import {
-  ANNUALIZED_RETURN_TIP,
   ExitModeControl,
   PAYOFF_RATIO_TIP,
+  PNL_YEARS,
   REGIME_LABEL,
   StatsCards,
   WIN_RATE_TIP,
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
-  computeAnnualizedReturnPct,
   computeYearlyPnl,
   dayOf,
-  formatAnnualizedReturn,
+  formatYearAnnualized,
   formatYearPnl,
+  yearAnnualizedMethodText,
+  yearAnnualizedMethodTipProps,
   yearPnlMethodText,
   yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
@@ -270,23 +271,26 @@ function VariantCompare({
         tone: (variant.modes[mode].stats.netPnl >= 0 ? 'up' : 'down') as 'up' | 'down',
       })),
     },
-    {
-      label: '平均年化收益率',
-      tip: ANNUALIZED_RETURN_TIP,
+    ...PNL_YEARS.map((year) => ({
+      label: `${year} 年化收益率`,
+      tip: yearAnnualizedMethodText(year, from, to),
       values: variants.map((variant) => {
-        const pct = computeAnnualizedReturnPct(
-          computeYearlyPnl(variant.modes[mode], from, to),
-        );
+        const item = computeYearlyPnl(
+          variant.modes[mode],
+          from,
+          to,
+        ).find((entry) => entry.year === year);
+        const pct = item?.annualizedPct ?? null;
         return {
           key: variant.key,
-          value: formatAnnualizedReturn(pct),
+          value: item ? formatYearAnnualized(item) : '--',
           tone:
             pct === null
               ? undefined
               : ((pct >= 0 ? 'up' : 'down') as 'up' | 'down'),
         };
       }),
-    },
+    })),
     {
       label: '每笔期望',
       values: variants.map((variant) => ({
@@ -400,7 +404,7 @@ function ComboPanel({
         </h3>
         <StickyTable
           className="sentiment-combo-table"
-          colWidths={[160, 56, 68, 78, 110, 110, 94, 118, 72, 86, 348]}
+          colWidths={[160, 56, 68, 78, 110, 110, 94, 118, 118, 72, 86, 348]}
           head={
             <tr>
               <th>规则</th>
@@ -450,18 +454,23 @@ function ComboPanel({
                 </span>
               </th>
               <th className="num-head">盈亏</th>
-              <th className="num-head">
-                <span className="th-tip-label">
-                  平均年化收益率
-                  <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-                    <Info
-                      className="ui-icon th-tip-icon"
-                      size={11}
-                      aria-label="平均年化收益率说明"
-                    />
-                  </Tooltip>
-                </span>
-              </th>
+              {PNL_YEARS.map((year) => (
+                <th className="num-head" key={year}>
+                  <span className="th-tip-label">
+                    {year} 年化收益率
+                    <Tooltip
+                      {...yearAnnualizedMethodTipProps(year, from, to)}
+                      focusable
+                    >
+                      <Info
+                        className="ui-icon th-tip-icon"
+                        size={11}
+                        aria-label={`${year} 年化收益率说明`}
+                      />
+                    </Tooltip>
+                  </span>
+                </th>
+              ))}
               <th className="num-head">资金费</th>
               <th className="num-head">最大回撤</th>
               <th>备注</th>
@@ -471,7 +480,6 @@ function ComboPanel({
           {combo.candidates.map((candidate) => {
             const result = candidate.modes[mode];
             const yearlyPnl = computeYearlyPnl(result, from, to);
-            const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
             const flag =
               result.stats.count < combo.params.minTrades
                 ? `样本不足 ${combo.params.minTrades} 笔，不参与排名`
@@ -505,17 +513,20 @@ function ComboPanel({
                 <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
                   {fixedSigned(result.stats.netPnl, 2)}
                 </td>
-                <td
-                  className={`num-cell ${
-                    annualizedPct === null
-                      ? ''
-                      : annualizedPct >= 0
-                        ? 'up'
-                        : 'down'
-                  }`}
-                >
-                  {formatAnnualizedReturn(annualizedPct)}
-                </td>
+                {yearlyPnl.map((item) => (
+                  <td
+                    key={item.year}
+                    className={`num-cell ${
+                      item.annualizedPct === null
+                        ? ''
+                        : item.annualizedPct >= 0
+                          ? 'up'
+                          : 'down'
+                    }`}
+                  >
+                    {formatYearAnnualized(item)}
+                  </td>
+                ))}
                 <td
                   className={`num-cell ${
                     result.funding?.applied

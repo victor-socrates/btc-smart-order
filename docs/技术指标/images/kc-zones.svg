@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" role="img" aria-label="肯特纳通道手算例子与带宽来源">
+<rect x="1" y="1" width="958" height="428" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">肯特纳通道手算例子与带宽来源</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">EMA20 = 100、ATR(14) = 2.5、倍数 = 2 → 上轨 105、下轨 95；收盘 106 突破上轨</text>
+<rect x="180" y="146" width="520" height="158" fill="#FFF7ED" stroke="none"/>
+<line x1="180" y1="146" x2="700" y2="146" stroke="#EA580C" stroke-width="2.6"/>
+<line x1="180" y1="225" x2="700" y2="225" stroke="#2563EB" stroke-width="2.2" stroke-dasharray="7 5"/>
+<line x1="180" y1="304" x2="700" y2="304" stroke="#EA580C" stroke-width="2.6"/>
+<text x="718" y="151" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="600" fill="#0F172A" text-anchor="start">上轨 105 = EMA20 + 2×ATR</text>
+<text x="718" y="230" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="600" fill="#2563EB" text-anchor="start">中轨 100 = EMA20</text>
+<text x="718" y="309" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="600" fill="#0F172A" text-anchor="start">下轨 95 = EMA20 − 2×ATR</text>
+<text x="198" y="186" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#9A3412" text-anchor="start">带宽 = 2 × 2 × 2.5 = 10（随 ATR 伸缩）</text>
+<line x1="470" y1="146" x2="470" y2="120" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="4 4"/>
+<circle cx="470" cy="112" r="7" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="326" y="80" width="288" height="28" rx="14.0" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.2"/>
+<text x="470.0" y="98.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#166534" text-anchor="middle">收盘 106 &gt; 上轨 105 → 突破做多</text>
+<rect x="180" y="336" width="700" height="56" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="198" y="358" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">KC 用 ATR（真实波幅）：TR = max(高−低, |高−前收|, |低−前收|)，跳空也被算进去；再取 14 期 Wilder 平滑。</text>
+<text x="198" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#94A3B8" text-anchor="start">BOLL 用标准差（收盘价离散度）：两者回答的都是「波动多大」，但 ATR 更平滑、更贴近实际走出来的距离。</text>
+</svg>

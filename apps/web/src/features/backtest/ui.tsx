@@ -472,20 +472,35 @@ export const WIN_RATE_TIP =
 export const PAYOFF_RATIO_TIP =
   '盈亏比（盈利因子）＝ 全部盈利轮次的盈利总额 ÷ 全部亏损轮次的亏损总额（亏损取绝对值，含手续费与资金费）。大于 1 表示整体盈利大于整体亏损，小于 1 表示整体亏损大于整体盈利；需与胜率、每笔期望一起看。';
 
-/** 回测数据横跨 2025 / 2026 两年：按自然年分别汇总已实现盈亏 */
+/** 回测数据横跨 2025 / 2026 两年：按自然年分别汇总已实现盈亏并折算年化收益率 */
 export const PNL_YEARS = [2025, 2026] as const;
+
+const YEAR_DAYS = 365;
+const DAY_MS = 24 * 60 * 60_000;
 
 export interface YearPnl {
   year: number;
   /** 当年已实现盈亏（USDT，按平仓时间归属当年）；null = 该年不在回测覆盖区间内 */
   pnl: number | null;
+  /** 该自然年在回测区间内的覆盖天数（用于按 365 天折算年化）；null = 无覆盖 */
+  coveredDays: number | null;
+  /** 该自然年年化收益率（%）= 当年盈亏 ÷ 固定本金 × 365 ÷ 覆盖天数 */
+  annualizedPct: number | null;
 }
 
-function yearCovered(
+function yearRange(year: number): [number, number] {
+  return [
+    new Date(year, 0, 1, 0, 0, 0, 0).getTime(),
+    new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime(),
+  ];
+}
+
+/** 该自然年在回测区间 [from, to] 内的覆盖天数（按实际起止时间折算） */
+export function yearCoveredDays(
   year: number,
   from: number | null | undefined,
   to: number | null | undefined,
-): boolean {
+): number | null {
   if (
     typeof from !== 'number' ||
     typeof to !== 'number' ||
@@ -493,16 +508,53 @@ function yearCovered(
     !Number.isFinite(to) ||
     to < from
   ) {
-    return false;
+    return null;
   }
-  const yearStart = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
-  const yearEnd = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
-  return to >= yearStart && from < yearEnd;
+  const [yearStart, yearEnd] = yearRange(year);
+  const start = Math.max(from, yearStart);
+  const end = Math.min(to, yearEnd);
+  if (end <= start) return null;
+  const days = (end - start) / DAY_MS;
+  return days > 0 ? days : null;
+}
+
+/** 全站统一固定本金：年度与累计收益率均按固定本金 100,000 USDT 计 */
+export const FIXED_PRINCIPAL = 100_000;
+
+function annualizePnl(
+  pnl: number | null,
+  coveredDays: number | null,
+): number | null {
+  if (pnl === null || coveredDays === null || !(coveredDays > 0)) return null;
+  return (pnl / FIXED_PRINCIPAL) * (YEAR_DAYS / coveredDays) * 100;
+}
+
+/** 年度汇总补全「覆盖天数 + 按 365 天折算的年化收益率」 */
+export function buildYearPnl(
+  row: { year: number; pnl: number | null },
+  from: number | null | undefined,
+  to: number | null | undefined,
+): YearPnl {
+  const coveredDays = yearCoveredDays(row.year, from, to);
+  return {
+    ...row,
+    coveredDays,
+    annualizedPct: annualizePnl(row.pnl, coveredDays),
+  };
+}
+
+export function buildYearlyPnl(
+  rows: { year: number; pnl: number | null }[],
+  from: number | null | undefined,
+  to: number | null | undefined,
+): YearPnl[] {
+  return rows.map((row) => buildYearPnl(row, from, to));
 }
 
 /**
- * 按自然年（2025 / 2026）分别汇总已实现盈亏：
- * 按平仓时间把每笔已实现盈亏归属到当年，不含末尾未平仓位浮动；不合并、不复利。
+ * 按自然年（2025 / 2026）分别汇总已实现盈亏并折算年化收益率：
+ * 按平仓时间把每笔已实现盈亏归属到当年，不含末尾未平仓位浮动；
+ * 年化 = 当年盈亏 ÷ 固定本金 × 365 ÷ 当年在回测区间内的覆盖天数（不足一年按覆盖天数折算），不复利。
  */
 export function computeYearlyPnl(
   result: Pick<SimResult, 'trades'> | null | undefined,
@@ -510,16 +562,38 @@ export function computeYearlyPnl(
   to: number | null | undefined,
 ): YearPnl[] {
   return PNL_YEARS.map((year) => {
-    if (!result || !yearCovered(year, from, to)) {
-      return { year, pnl: null };
+    const coveredDays = yearCoveredDays(year, from, to);
+    if (!result || coveredDays === null) {
+      return { year, pnl: null, coveredDays: null, annualizedPct: null };
     }
-    const yearStart = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
-    const yearEnd = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
+    const [yearStart, yearEnd] = yearRange(year);
     const pnl = result.trades
       .filter((trade) => trade.exitTs >= yearStart && trade.exitTs < yearEnd)
       .reduce((sum, trade) => sum + trade.pnl, 0);
-    return { year, pnl };
+    return {
+      year,
+      pnl,
+      coveredDays,
+      annualizedPct: annualizePnl(pnl, coveredDays),
+    };
   });
+}
+
+/** 分年年化收益率的算术平均：仅用于综合评分参考，不在页面当作整体年化收益率展示 */
+export function computeAverageYearAnnualized(
+  yearlyPnl: YearPnl[],
+): number | null {
+  if (
+    !yearlyPnl.length ||
+    yearlyPnl.some((item) => item.annualizedPct === null)
+  ) {
+    return null;
+  }
+  const total = yearlyPnl.reduce(
+    (sum, item) => sum + (item.annualizedPct ?? 0),
+    0,
+  );
+  return total / yearlyPnl.length;
 }
 
 /** 单年盈亏 Tooltip：写清按平仓时间归属当年、仅含已实现盈亏 */
@@ -569,28 +643,139 @@ export function formatYearPnl(item: YearPnl): string {
   return item.pnl === null ? '--' : fixedSigned(item.pnl, 2);
 }
 
-/** 全站统一固定本金：平均年化收益率按 (2025 年总盈亏 + 2026 年总盈亏) ÷ 100,000 计算 */
-export const FIXED_PRINCIPAL = 100_000;
+/** 年度覆盖天数说明文案 */
+function coveredDaysLabel(item: YearPnl): string {
+  if (item.coveredDays === null) return '该年不在回测区间内';
+  const days = Math.round(item.coveredDays);
+  if (days >= YEAR_DAYS) return `覆盖 ${days} 天（满年 365 天）`;
+  return `覆盖 ${days} 天，按 365 ÷ ${days} 折算为全年`;
+}
 
-/** 平均年化收益率（简化口径，返回百分数数值，如 -15.11 表示 -15.11%） */
-export function computeAnnualizedReturnPct(yearlyPnl: YearPnl[]): number | null {
-  if (!yearlyPnl.length || yearlyPnl.some((item) => item.pnl === null)) {
-    return null;
+/** 单年化收益率 Tooltip：写清公式、覆盖天数与折算方式 */
+export function yearAnnualizedTipProps(
+  item: YearPnl,
+): Pick<TooltipProps, 'title' | 'meta' | 'sections' | 'footer'> {
+  const days = item.coveredDays === null ? null : Math.round(item.coveredDays);
+  return {
+    title: `${item.year} 年化收益率`,
+    meta: formatSignedPercent(item.annualizedPct),
+    sections: [
+      {
+        label: '计算公式',
+        content: `${item.year} 年已实现盈亏 ÷ 固定本金 ${FIXED_PRINCIPAL.toLocaleString(
+          'en-US',
+        )} USDT × 365 ÷ ${item.year} 年覆盖天数${
+          days !== null ? `（${days} 天）` : ''
+        }`,
+      },
+      {
+        label: '覆盖天数',
+        content: coveredDaysLabel(item),
+      },
+      {
+        label: '不含浮动',
+        content: '仅含已实现盈亏，不含末尾未平仓位浮动，固定本金、不复利',
+      },
+    ],
+    footer: '按自然年分别折算年化收益率，不再把两年累计收益当作单年',
+  };
+}
+
+/** 表头用分年年化收益率口径说明 */
+export function yearAnnualizedMethodTipProps(
+  year: number,
+  from?: number | null,
+  to?: number | null,
+): Pick<TooltipProps, 'title' | 'meta' | 'sections' | 'footer'> {
+  const coveredDays = yearCoveredDays(year, from, to);
+  const days = coveredDays === null ? null : Math.round(coveredDays);
+  return {
+    title: `${year} 年化收益率`,
+    meta: '按自然年折算',
+    sections: [
+      {
+        label: '计算公式',
+        content: `${year} 年已实现盈亏 ÷ 固定本金 ${FIXED_PRINCIPAL.toLocaleString(
+          'en-US',
+        )} USDT × 365 ÷ ${year} 年覆盖天数${
+          days !== null ? `（${days} 天）` : ''
+        }`,
+      },
+      {
+        label: '覆盖天数',
+        content:
+          days === null
+            ? `${year} 年按该年在回测区间内的实际覆盖天数折算 365 天`
+            : days >= YEAR_DAYS
+              ? `覆盖 ${days} 天（满年 365 天）`
+              : `覆盖 ${days} 天，按 365 ÷ ${days} 折算为全年`,
+      },
+      {
+        label: '不含浮动',
+        content: '仅含已实现盈亏，不含末尾未平仓位浮动，固定本金、不复利',
+      },
+    ],
+    footer: '2025 / 2026 两年分别折算，不合并、不复利',
+  };
+}
+
+/** 多列对比表行标题用分年年化收益率口径说明（纯文本） */
+export function yearAnnualizedMethodText(
+  year: number,
+  from?: number | null,
+  to?: number | null,
+): string {
+  const coveredDays = yearCoveredDays(year, from, to);
+  const days = coveredDays === null ? null : Math.round(coveredDays);
+  const dayText =
+    days === null
+      ? '按该年在回测区间内的实际覆盖天数折算'
+      : days >= YEAR_DAYS
+        ? `覆盖 ${days} 天`
+        : `覆盖 ${days} 天，按 365 ÷ ${days} 折算为全年`;
+  return `${year} 年化收益率 = ${year} 年已实现盈亏 ÷ 固定本金 100,000 USDT × 365 ÷ 覆盖天数；${
+    days !== null ? `${year} 年${dayText}。` : dayText
+  }仅含已实现盈亏，不含末尾未平仓位浮动；2025 / 2026 两年分别折算，不合并、不复利。`;
+}
+
+/** 分年年化收益率展示（带正负号与百分号） */
+export function formatYearAnnualized(
+  item: YearPnl | null | undefined,
+): string {
+  return formatSignedPercent(item?.annualizedPct ?? null);
+}
+
+/** 回测区间跨度（年），用于标注累计收益率的统计时长 */
+export function formatSpanYears(
+  from?: number | null,
+  to?: number | null,
+): string {
+  if (typeof from !== 'number' || typeof to !== 'number' || !(to > from)) {
+    return '';
   }
-  const total = yearlyPnl.reduce((sum, item) => sum + (item.pnl ?? 0), 0);
-  return (total / FIXED_PRINCIPAL) * 100;
+  const years = (to - from) / DAY_MS / YEAR_DAYS;
+  return `约 ${years.toFixed(2)} 年`;
+}
+
+/** 区间累计收益率说明：跨年累计，不等同于年化收益率 */
+export function cumulativeReturnTip(
+  from?: number | null,
+  to?: number | null,
+): string {
+  const days =
+    typeof from === 'number' && typeof to === 'number' && to > from
+      ? Math.round((to - from) / DAY_MS)
+      : null;
+  const years = days ? (days / YEAR_DAYS).toFixed(2) : null;
+  return `累计收益率 = 累计已实现盈亏 ÷ 固定本金 100,000 USDT；仅含已实现盈亏，不含末尾未平仓浮动，不复利${
+    days
+      ? `；统计区间约 ${years} 年（${days} 天），是跨年累计收益，不等同于单年收益率`
+      : ''
+  }`;
 }
 
 export const MAX_DRAWDOWN_TIP =
   '最大回撤：按每笔已平仓后的累计净值（初始本金 + 已实现盈亏，含手续费与资金费）计算，从历史最高点回落到随后最低点的最大跌幅，公式 =（峰值 − 谷值）÷ 峰值 × 100%。只统计已实现净值，不含未平仓浮盈亏；例如净值从 120,000 跌到 100,000，回撤约 16.67%。合约马丁页另有「含浮亏最大回撤」，会把持仓期间的未实现浮亏计入，可与本指标对照。';
-
-export const ANNUALIZED_RETURN_TIP =
-  '简化口径：(2025 年总盈亏 + 2026 年总盈亏) ÷ 固定本金 100,000 USDT；仅含已实现盈亏，不含末尾未平仓浮动，不复利';
-
-/** 平均年化收益率单元格展示（带正负号与百分号） */
-export function formatAnnualizedReturn(pct: number | null): string {
-  return formatSignedPercent(pct);
-}
 
 /** 多列对比表行标题用口径说明（纯文本） */
 export function yearPnlMethodText(year: number): string {
@@ -672,7 +857,7 @@ export function StatsCards({
   const totalPct = ((result.balance - startBalance) / startBalance) * 100;
   const interval = openInterval(from, to, stats.count);
   const yearlyPnl = computeYearlyPnl(result, from, to);
-  const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
+  const spanYears = formatSpanYears(from, to);
   const winTrades = result.trades.filter((trade) => trade.pnl > 0);
   const avgWin =
     winTrades.length > 0
@@ -718,7 +903,10 @@ export function StatsCards({
     {
       label: '累计盈亏',
       value: fixedSigned(stats.netPnl, 2),
-      hint: `${fixedSigned(totalPct, 2)}%`,
+      hint: `${fixedSigned(totalPct, 2)}%${
+        spanYears ? ` · 累计收益率（${spanYears}）` : ''
+      }`,
+      tip: cumulativeReturnTip(from, to),
       tone: stats.netPnl >= 0 ? 'up' : 'down',
     },
     ...yearlyPnl.map((item) => ({
@@ -736,18 +924,23 @@ export function StatsCards({
             ? ('up' as const)
             : ('down' as const),
     })),
-    {
-      label: '平均年化收益率',
-      value: formatAnnualizedReturn(annualizedPct),
-      hint: '（2025 + 2026 年盈亏）÷ 本金 100,000',
-      tip: ANNUALIZED_RETURN_TIP,
+    ...yearlyPnl.map((item) => ({
+      label: `${item.year} 年化收益率`,
+      value: formatYearAnnualized(item),
+      hint:
+        item.coveredDays === null
+          ? '无覆盖数据'
+          : item.coveredDays >= YEAR_DAYS
+            ? `${Math.round(item.coveredDays)} 天 · 满年`
+            : `${Math.round(item.coveredDays)} 天折算 365 天`,
+      tip: yearAnnualizedTipProps(item),
       tone:
-        annualizedPct === null
+        item.annualizedPct === null
           ? undefined
-          : annualizedPct >= 0
+          : item.annualizedPct >= 0
             ? ('up' as const)
             : ('down' as const),
-    },
+    })),
     {
       label: '胜率',
       value: `${fixed(stats.winRate, 1)}%`,

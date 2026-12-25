@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-label="TD 结构的计算步骤与手算例子">
+<rect x="1" y="1" width="958" height="478" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">TD 结构的计算步骤与手算例子</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">结构 9 = 连续 9 根满足条件；Countdown 13 更严，用于确认衰竭；计数只看收盘价与前 4 根 / 前 2 根的极值</text>
+<rect x="40" y="100" width="280" height="158" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="58" y="128" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">① 结构 Setup</text>
+<text x="58" y="158" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#2563EB" text-anchor="start">连续 9 根</text>
+<circle cx="62" cy="184" r="2.6" fill="#94A3B8"/>
+<text x="72" y="188" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">买入：收盘 &lt; 前第 4 根收盘</text>
+<circle cx="62" cy="202" r="2.6" fill="#94A3B8"/>
+<text x="72" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">卖出：收盘 &gt; 前第 4 根收盘</text>
+<circle cx="62" cy="220" r="2.6" fill="#94A3B8"/>
+<text x="72" y="224" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">条件任一不成立 → 计数归零</text>
+<circle cx="62" cy="238" r="2.6" fill="#94A3B8"/>
+<text x="72" y="242" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">数到 9 → 本轮结构完成</text>
+<path d="M323 179 L340 179" stroke="#94A3B8" stroke-width="1.8"/>
+<path d="M340 179 l-6 -4 v8 z" fill="#94A3B8"/>
+<rect x="344" y="100" width="280" height="158" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="362" y="128" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">② 倒数 Countdown</text>
+<text x="362" y="158" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#D97706" text-anchor="start">累计 13 根</text>
+<circle cx="366" cy="184" r="2.6" fill="#94A3B8"/>
+<text x="376" y="188" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">结构 9 完成后才启动</text>
+<circle cx="366" cy="202" r="2.6" fill="#94A3B8"/>
+<text x="376" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">买入：收盘 ≤ 前 2 根最低价</text>
+<circle cx="366" cy="220" r="2.6" fill="#94A3B8"/>
+<text x="376" y="224" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">卖出：收盘 ≥ 前 2 根最高价</text>
+<circle cx="366" cy="238" r="2.6" fill="#94A3B8"/>
+<text x="376" y="242" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">条件不满足不计数、不重置</text>
+<path d="M627 179 L644 179" stroke="#94A3B8" stroke-width="1.8"/>
+<path d="M644 179 l-6 -4 v8 z" fill="#94A3B8"/>
+<rect x="648" y="100" width="280" height="158" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="666" y="128" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">③ 完成含义</text>
+<text x="666" y="158" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#DC2626" text-anchor="start">衰竭提示</text>
+<circle cx="670" cy="184" r="2.6" fill="#94A3B8"/>
+<text x="680" y="188" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">结构 9 = 衰竭提示，不是立即反手</text>
+<circle cx="670" cy="202" r="2.6" fill="#94A3B8"/>
+<text x="680" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">Countdown 13 可靠性更高</text>
+<circle cx="670" cy="220" r="2.6" fill="#94A3B8"/>
+<text x="680" y="224" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">反向结构 9 会取消进行中的倒数</text>
+<circle cx="670" cy="238" r="2.6" fill="#94A3B8"/>
+<text x="680" y="242" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">策略 D：命中即记 1 项形态证据</text>
+<rect x="40" y="282" width="440" height="156" rx="12" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1.4"/>
+<text x="60" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#166534" text-anchor="start">手算例子（买入结构）</text>
+<text x="60" y="336" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="500" fill="#0F172A" text-anchor="start">第 1 根：收盘 98.6 &lt; 前第 4 根收盘 99.8 ✓ → 买入结构 1</text>
+<text x="60" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="500" fill="#0F172A" text-anchor="start">连续 9 根都满足（每根都低于自己前第 4 根收盘）</text>
+<text x="60" y="386" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">→ 第 9 根：收盘 95.2 &lt; 前第 4 根收盘 96.8 ✓ → 结构 9 完成</text>
+<text x="60" y="414" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">之后：某根收盘 94.1 ≤ 前 2 根最低 94.5 ✓ → Countdown 计数 +1</text>
+<rect x="500" y="282" width="420" height="156" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="520" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#0F172A" text-anchor="start">本仓库口径与策略 D 用法</text>
+<text x="520" y="336" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">· 结构固定 9、Countdown 固定 13，参数不可调；</text>
+<text x="520" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">· 买入结构用收盘 &lt; 前第 4 根收盘，卖出结构镜像；</text>
+<text x="520" y="384" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">· 策略 D：结构 9 刚完成、或 Countdown ≥ 13 记 1 项，</text>
+<text x="520" y="408" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">  且 TD 命中直接视为「本根新发生」；需与一目/鳄鱼 ≥ 2 项。</text>
+</svg>

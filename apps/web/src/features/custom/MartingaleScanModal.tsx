@@ -7,7 +7,11 @@ import {
 } from '@/api/custom';
 import { StickyTable } from '@/components/StickyTable';
 import {
-  formatAnnualizedReturn,
+  PNL_YEARS,
+  buildYearPnl,
+  buildYearlyPnl,
+  computeAverageYearAnnualized,
+  formatYearAnnualized,
   formatYearPnl,
 } from '@/features/backtest/ui';
 import { MartingaleScoreBadge } from '@/features/custom/MartingaleScoreBadge';
@@ -36,29 +40,25 @@ interface Props {
 interface ScoredCandidate extends MartingaleScanCandidate {
   score: number;
   scoreResult: MartingaleScoreResult;
-  annualizedPct: number;
 }
 
 function scoreOf(data: MartingaleScanResponse, candidate: MartingaleScanCandidate) {
-  const totalYearly = candidate.yearly.reduce((sum, item) => sum + item.pnl, 0);
-  const annualizedPct = (totalYearly / data.principal) * 100;
-  return {
+  const yearlyPnl = buildYearlyPnl(candidate.yearly, data.from, data.to);
+  const annualizedPct = computeAverageYearAnnualized(yearlyPnl);
+  return scoreMartingaleScheme({
     annualizedPct,
-    scoreResult: scoreMartingaleScheme({
-      annualizedPct,
-      yearlyPnl: candidate.yearly.map((item) => ({ year: item.year, pnl: item.pnl })),
-      result: {
-        stats: candidate.stats,
-        risk: candidate.risk,
-        funding: { totalCost: candidate.fundingCost },
-        trades: [],
-        floating: null,
-      } as unknown as MartingaleResult,
-      fees: candidate.fees,
-      principal: data.principal,
-      marginBudget: data.marginBudget,
-    }),
-  };
+    yearlyPnl,
+    result: {
+      stats: candidate.stats,
+      risk: candidate.risk,
+      funding: { totalCost: candidate.fundingCost },
+      trades: [],
+      floating: null,
+    } as unknown as MartingaleResult,
+    fees: candidate.fees,
+    principal: data.principal,
+    marginBudget: data.marginBudget,
+  });
 }
 
 const STOP_LABEL = (stop: number | null) => (stop === null ? '—' : `${stop}%`);
@@ -108,8 +108,8 @@ export function MartingaleScanModal({
   const scored = useMemo<ScoredCandidate[]>(() => {
     if (!data) return [];
     return data.candidates.map((candidate) => {
-      const { scoreResult, annualizedPct } = scoreOf(data, candidate);
-      return { ...candidate, score: scoreResult.total, scoreResult, annualizedPct };
+      const scoreResult = scoreOf(data, candidate);
+      return { ...candidate, score: scoreResult.total, scoreResult };
     });
   }, [data]);
 
@@ -145,10 +145,14 @@ export function MartingaleScanModal({
   );
 
   const yearlyOf = (candidate: MartingaleScanCandidate, year: number) =>
-    candidate.yearly.find((item) => item.year === year) ?? {
-      year,
-      pnl: null,
-    };
+    buildYearPnl(
+      candidate.yearly.find((item) => item.year === year) ?? {
+        year,
+        pnl: null,
+      },
+      data?.from,
+      data?.to,
+    );
 
   return (
     <div className="scan-modal-backdrop" onClick={onClose} role="presentation">
@@ -254,9 +258,9 @@ export function MartingaleScanModal({
               <StickyTable
                 className="martingale-compare-table scan-compare-table"
                 colWidths={[
-                  60, 50, 60, 70, 120, 101, 145, 86, 92, 92, 90, 114, 168, 86,
-                  114, 135, 131, 92, 60, 160, 120, 130, 140, 125, 90, 96, 100,
-                  150, 105, 235,
+                  60, 50, 60, 70, 120, 101, 145, 86, 92, 92, 90, 114, 114, 168,
+                  86, 114, 135, 131, 92, 60, 160, 120, 130, 140, 125, 90, 96,
+                  100, 150, 105, 235,
                 ]}
                 head={
                   <>
@@ -264,7 +268,7 @@ export function MartingaleScanModal({
                       <th colSpan={4}>参数</th>
                       <th colSpan={2}>综合评估</th>
                       <th colSpan={2}>成交与成本</th>
-                      <th colSpan={10}>收益与回撤</th>
+                      <th colSpan={11}>收益与回撤</th>
                       <th colSpan={9}>风险与仓位</th>
                       <th colSpan={3}>反手 / 突破与结论</th>
                     </tr>
@@ -280,7 +284,9 @@ export function MartingaleScanModal({
                       <th>2025 年盈亏</th>
                       <th>2026 年盈亏</th>
                       <th>净盈亏</th>
-                      <th>平均年化收益率</th>
+                      {PNL_YEARS.map((year) => (
+                        <th key={year}>{year} 年化收益率</th>
+                      ))}
                       <th>胜率</th>
                       <th>盈亏比</th>
                       <th>期望收益</th>
@@ -348,7 +354,7 @@ export function MartingaleScanModal({
                           {fixedSigned(row.fundingCost, 2)}
                         </span>
                       </td>
-                      {[2025, 2026].map((year) => {
+                      {PNL_YEARS.map((year) => {
                         const item = yearlyOf(row, year);
                         return (
                           <td
@@ -368,11 +374,25 @@ export function MartingaleScanModal({
                           {fixedSigned(st.netPnl, 2)}
                         </span>
                       </td>
-                      <td className={row.annualizedPct >= 0 ? 'up' : 'down'}>
-                        <span className="martingale-cell-main">
-                          {formatAnnualizedReturn(row.annualizedPct)}
-                        </span>
-                      </td>
+                      {PNL_YEARS.map((year) => {
+                        const item = yearlyOf(row, year);
+                        return (
+                          <td
+                            key={year}
+                            className={
+                              item.annualizedPct === null
+                                ? ''
+                                : item.annualizedPct >= 0
+                                  ? 'up'
+                                  : 'down'
+                            }
+                          >
+                            <span className="martingale-cell-main">
+                              {formatYearAnnualized(item)}
+                            </span>
+                          </td>
+                        );
+                      })}
                       <td>
                         <span className="martingale-cell-main">
                           {fixed(st.winRate, 1)}%

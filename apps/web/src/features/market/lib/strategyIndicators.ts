@@ -5,8 +5,9 @@ import type { IndicatorConfig } from './indicators';
  * 策略页图表要展示的指标组合，来源是 apps/api/src/signals/strategies.ts
  * 里各 evaluateX 真正参与计算的指标与周期（buildSeries 里 RSI(14)、BOLL(20,2)、
  * KDJ(9,3,3)、MACD(12,26,9)、EMA/MA/均量周期）。
- * 只列图表画得出来的：BBI、ATR、一目、鳄鱼线、通道类、VPVR / 筹码 /
- * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现。
+ * 只列图表画得出来的：BBI、VPVR / 筹码 /
+ * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现；
+ * BOLL / DC / KC / ENE / SAR / 一目均衡表 / 鳄鱼线 / ATR 均已接入主图或副图与指标栏。
  */
 const PRESETS: Record<
   | StrategyId
@@ -48,16 +49,23 @@ const PRESETS: Record<
     ema: { enabled: true, periods: [12, 26] },
     adx: { enabled: true, period: 14 },
   },
-  // D：形态组合里只有 TD 有独立图表
+  // D：形态组合三项全部有独立图表 —— 一目均衡表 + 鳄鱼线 + TD
   D: {
+    ichimoku: { enabled: true },
+    alligator: { enabled: true },
     td: { enabled: true },
   },
-  // E：通道系统里只有 BOLL 有独立图表
+  // E：通道系统五个指标全部在图表上打开
   E: {
     boll: { enabled: true, period: 20, mult: 2 },
+    dc: { enabled: true, period: 20 },
+    kc: { enabled: true, period: 20, atrPeriod: 14, mult: 2 },
+    ene: { enabled: true, period: 20, pct: 2 },
+    sar: { enabled: true, step: 0.02, max: 0.2 },
   },
-  // F：量价里只有成交量有独立图表（3×MA20 的大额成交口径）
+  // F：量价主图展示 VPVR 分价成交量分布，副图展示成交量（3×MA20 的大额成交口径）
   F: {
+    vpvr: { enabled: true },
     volume: { enabled: true, maPeriods: [20] },
   },
   // K1：KDJ 双周期拐点共振，只开 KDJ(9,3,3)
@@ -140,12 +148,20 @@ const ALL_OFF: IndicatorConfig = {
   ma: { enabled: false, periods: [5, 10, 30] },
   ema: { enabled: false, periods: [5, 10, 30, 60, 120] },
   boll: { enabled: false, period: 20, mult: 2 },
+  dc: { enabled: false, period: 20 },
+  kc: { enabled: false, period: 20, atrPeriod: 14, mult: 2 },
+  ene: { enabled: false, period: 20, pct: 2 },
+  sar: { enabled: false, step: 0.02, max: 0.2 },
+  ichimoku: { enabled: false },
+  alligator: { enabled: false },
+  vpvr: { enabled: false },
   volume: { enabled: false, maPeriods: [5, 10] },
   macd: { enabled: false, fast: 12, slow: 26, signal: 9 },
   kdj: { enabled: false, n: 9, k: 3, d: 3 },
   rsi: { enabled: false, periods: [6, 12, 24] },
   cci: { enabled: false, period: 20 },
   adx: { enabled: false, period: 14 },
+  atr: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
 };

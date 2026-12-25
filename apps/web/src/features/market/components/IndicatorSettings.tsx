@@ -177,6 +177,154 @@ export function IndicatorSettings({ config, onChange }: Props) {
                 onChange={(mult) => update({ boll: { ...config.boll, mult } })}
               />
             </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.dc.enabled}
+                  onChange={(event) =>
+                    update({ dc: { ...config.dc, enabled: event.target.checked } })
+                  }
+                />
+                <span>DC</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.dc.period}
+                min={2}
+                max={500}
+                onChange={(period) => update({ dc: { ...config.dc, period } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.kc.enabled}
+                  onChange={(event) =>
+                    update({ kc: { ...config.kc, enabled: event.target.checked } })
+                  }
+                />
+                <span>KC</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.kc.period}
+                min={2}
+                max={200}
+                onChange={(period) => update({ kc: { ...config.kc, period } })}
+              />
+              <span className="hint">ATR</span>
+              <NumberField
+                value={config.kc.atrPeriod}
+                min={2}
+                max={200}
+                onChange={(atrPeriod) =>
+                  update({ kc: { ...config.kc, atrPeriod } })
+                }
+              />
+              <span className="hint">倍数</span>
+              <NumberField
+                value={config.kc.mult}
+                min={1}
+                max={10}
+                onChange={(mult) => update({ kc: { ...config.kc, mult } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.ene.enabled}
+                  onChange={(event) =>
+                    update({ ene: { ...config.ene, enabled: event.target.checked } })
+                  }
+                />
+                <span>ENE</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.ene.period}
+                min={2}
+                max={500}
+                onChange={(period) => update({ ene: { ...config.ene, period } })}
+              />
+              <span className="hint">±%</span>
+              <NumberField
+                value={config.ene.pct}
+                min={1}
+                max={50}
+                onChange={(pct) => update({ ene: { ...config.ene, pct } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.sar.enabled}
+                  onChange={(event) =>
+                    update({ sar: { ...config.sar, enabled: event.target.checked } })
+                  }
+                />
+                <span>SAR</span>
+              </label>
+              <span className="hint">加速 0.02 / 上限 0.2</span>
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.ichimoku.enabled}
+                  onChange={(event) =>
+                    update({
+                      ichimoku: { ...config.ichimoku, enabled: event.target.checked },
+                    })
+                  }
+                />
+                <span>一目均衡表</span>
+              </label>
+              <span className="hint">固定 9 / 26 / 52 · 先行带前移 26</span>
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.alligator.enabled}
+                  onChange={(event) =>
+                    update({
+                      alligator: {
+                        ...config.alligator,
+                        enabled: event.target.checked,
+                      },
+                    })
+                  }
+                />
+                <span>鳄鱼线</span>
+              </label>
+              <span className="hint">固定 13 / 8 / 5 · 错位 8 / 5 / 3</span>
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.vpvr.enabled}
+                  onChange={(event) =>
+                    update({
+                      vpvr: { ...config.vpvr, enabled: event.target.checked },
+                    })
+                  }
+                />
+                <span>VPVR</span>
+              </label>
+              <span className="hint">96 根 / 24 桶 / 70%（固定口径）</span>
+            </div>
           </div>
 
           <div className="group">
@@ -323,6 +471,26 @@ export function IndicatorSettings({ config, onChange }: Props) {
                 min={2}
                 max={200}
                 onChange={(period) => update({ adx: { ...config.adx, period } })}
+              />
+            </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.atr.enabled}
+                  onChange={(event) =>
+                    update({ atr: { ...config.atr, enabled: event.target.checked } })
+                  }
+                />
+                <span>ATR</span>
+              </label>
+              <span className="hint">周期</span>
+              <NumberField
+                value={config.atr.period}
+                min={2}
+                max={200}
+                onChange={(period) => update({ atr: { ...config.atr, period } })}
               />
             </div>
 

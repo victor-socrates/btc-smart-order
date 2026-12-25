@@ -30,17 +30,17 @@ import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techTimingSection, techUsage } from '@/features/signals/techInfo';
 import { TechChipContent } from '@/features/signals/TechChipContent';
 import {
-  ANNUALIZED_RETURN_TIP,
+  PNL_YEARS,
   REGIME_LABEL,
   StatsCards,
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
-  computeAnnualizedReturnPct,
   computeYearlyPnl,
   dayOf,
-  formatAnnualizedReturn,
+  formatYearAnnualized,
   formatYearPnl,
+  yearAnnualizedMethodTipProps,
   yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
@@ -543,7 +543,7 @@ export function KdjResonanceView({
             </h3>
             <StickyTable
               className="kdj-compare-table"
-              colWidths={[108, 46, 64, 79, 119, 119, 96, 118, 88, 75, 75, 75, 81, 100, 56]}
+              colWidths={[108, 46, 64, 79, 119, 119, 96, 118, 118, 88, 75, 75, 75, 81, 100, 56]}
               head={
                 <tr>
                   <th>共振口径</th>
@@ -597,18 +597,27 @@ export function KdjResonanceView({
                     </span>
                   </th>
                   <th className="num-head">净盈亏</th>
-                  <th className="num-head">
-                    <span className="th-tip-label">
-                      平均年化收益率
-                      <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-                        <Info
-                          className="ui-icon th-tip-icon"
-                          size={11}
-                          aria-label="平均年化收益率说明"
-                        />
-                      </Tooltip>
-                    </span>
-                  </th>
+                  {PNL_YEARS.map((year) => (
+                    <th className="num-head" key={year}>
+                      <span className="th-tip-label">
+                        {year} 年化收益率
+                        <Tooltip
+                          {...yearAnnualizedMethodTipProps(
+                            year,
+                            data.from,
+                            data.to,
+                          )}
+                          focusable
+                        >
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label={`${year} 年化收益率说明`}
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
+                  ))}
                   <th className="num-head">累计资金费</th>
                   <th className="num-head">强平次数</th>
                   <th className="num-head">最大回撤</th>
@@ -623,7 +632,6 @@ export function KdjResonanceView({
                 const result = variant.result;
                 const flag = result.stats.netPnl <= 0 ? '全周期亏损' : '';
                 const yearlyPnl = computeYearlyPnl(result, data.from, data.to);
-                const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
                 return (
                   <tr
                     key={variant.id}
@@ -651,17 +659,20 @@ export function KdjResonanceView({
                     <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
                       {fixedSigned(result.stats.netPnl, 2)}
                     </td>
-                    <td
-                      className={`num-cell ${
-                        annualizedPct === null
-                          ? ''
-                          : annualizedPct >= 0
-                            ? 'up'
-                            : 'down'
-                      }`}
-                    >
-                      {formatAnnualizedReturn(annualizedPct)}
-                    </td>
+                    {yearlyPnl.map((item) => (
+                      <td
+                        key={item.year}
+                        className={`num-cell ${
+                          item.annualizedPct === null
+                            ? ''
+                            : item.annualizedPct >= 0
+                              ? 'up'
+                              : 'down'
+                        }`}
+                      >
+                        {formatYearAnnualized(item)}
+                      </td>
+                    ))}
                     <td
                       className={`num-cell ${
                         result.funding?.applied

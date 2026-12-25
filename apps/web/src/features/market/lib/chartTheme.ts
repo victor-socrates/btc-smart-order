@@ -36,11 +36,24 @@ export interface Palette {
   ema: string[];
   ma: string[];
   boll: string[];
+  dc: string[];
+  kc: string[];
+  ene: string[];
+  sar: string[];
+  ichimoku: string[];
+  /** 一目云层填充色：[先行带 A ≥ B, 先行带 A < B] */
+  ichimokuCloud: [string, string];
+  alligator: string[];
+  /** VPVR 图例颜色：[POC, VAH / VAL] */
+  vpvr: string[];
+  /** VPVR 直方图与水平线颜色 */
+  vpvrBars: { inArea: string; outArea: string; poc: string; level: string };
   rsi: string[];
   macd: string[];
   kdj: string[];
   cci: string[];
   adx: string[];
+  atr: string[];
   vol: string[];
   td: string[];
 }
@@ -83,11 +96,31 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
       ? ['#555b66', '#c9a227', '#28afe3', '#2abb93']
       : ['#dddddd', '#ded645', '#b2df8a', '#28afe3'],
     boll: ['#8c96a3', '#ded645', '#8c96a3'],
+    dc: ['#b07cf5', '#b07cf5'],
+    kc: ['#ff9f43', '#8c96a3', '#ff9f43'],
+    ene: ['#28afe3', '#8c96a3', '#28afe3'],
+    // SAR 点在价格下方为多头、上方为空头，跟随涨跌配色
+    sar: [up, down],
+    // 一目：转换线 / 基准线 / 先行带 A / 先行带 B；云层用低透明度填充
+    ichimoku: ['#ffb400', '#28afe3', '#26a380', '#cf3e3e'],
+    ichimokuCloud: light
+      ? ['rgba(38, 163, 128, 0.16)', 'rgba(207, 62, 62, 0.13)']
+      : ['rgba(50, 240, 140, 0.14)', 'rgba(232, 70, 58, 0.14)'],
+    // 鳄鱼线：颚（蓝）/ 齿（红）/ 唇（绿）
+    alligator: ['#28afe3', '#ed4a54', '#2abb93'],
+    vpvr: ['#ffb400', '#28afe3'],
+    vpvrBars: {
+      inArea: light ? 'rgba(245, 158, 11, 0.62)' : 'rgba(245, 158, 11, 0.58)',
+      outArea: light ? 'rgba(148, 163, 184, 0.42)' : 'rgba(148, 163, 184, 0.32)',
+      poc: 'rgba(217, 119, 6, 0.95)',
+      level: '#28afe3',
+    },
     rsi: INDICATOR_COLORS.rsi,
     macd: INDICATOR_COLORS.macd,
     kdj: INDICATOR_COLORS.kdj,
     cci: INDICATOR_COLORS.cci,
     adx: INDICATOR_COLORS.adx,
+    atr: ['#30d2b3'],
     vol: light ? ['#2abb93', '#ffb400'] : ['#dddddd', '#ded645'],
     // TD：买入结构 / 卖出结构 / 买入计数 / 卖出计数
     td: [up, down, '#ffb400', '#b07cf5'],

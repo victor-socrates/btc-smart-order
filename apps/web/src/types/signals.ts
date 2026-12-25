@@ -125,7 +125,7 @@ export interface BacktestStrategyResult {
   id: StrategyId;
   /** 同一份逐根信号，按两种离场口径各回放一遍 */
   modes: Record<ExitMode, SimResult>;
-  /** 仅趋势策略 B / C：止损（ATR / 无）× 固定止盈（1% / 2% / 3% / 5%）组合 */
+  /** 仅趋势策略 B / C / E：止损（ATR / 无）× 固定止盈（1% / 2% / 3% / 5%）组合 */
   exitVariants?: TrendExitVariant[];
 }
 

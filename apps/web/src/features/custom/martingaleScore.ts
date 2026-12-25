@@ -19,6 +19,7 @@ export interface MartingaleScoreResult {
 }
 
 export interface MartingaleScoreInput {
+  /** 分年年化收益率的算术平均（仅用于评分参考，页面按自然年分别展示年化） */
   annualizedPct: number | null;
   yearlyPnl: { year: number; pnl: number | null }[];
   result: MartingaleResult;
@@ -29,7 +30,7 @@ export interface MartingaleScoreInput {
 }
 
 export const MARTINGALE_SCORE_TIP =
-  '综合评分（100 分制绝对评分，仅适用于合约马丁格尔方案）：收益能力 30 分（平均年化收益率 18 分 + 2025 / 2026 两年各盈利 6 分）、回撤控制 25 分（已实现最大回撤 15 分 + 含浮亏最大回撤 10 分）、收益质量 20 分（盈亏比 8 分 + 每笔期望 8 分 + 胜率 4 分）、尾部风险 15 分（爆仓 7 分 + 最大连亏 4 分 + 单轮最大亏损 2 分 + 最小强平缓冲 2 分）、成本与样本 10 分（手续费 + 资金费占本金 6 分 + 完成轮次样本充足度 4 分）。封顶规则：平均年化 ≤0 或净盈亏 ≤0 最高 55 分；两年均亏损最高 50 分；出现爆仓且单轮最大亏损 >10% 本金最高 60 分；爆仓 ≥10 次最高 65 分；完成轮次 <30 最高 70 分。阈值均为经验性分段，仅供参考。';
+  '综合评分（100 分制绝对评分，仅适用于合约马丁格尔方案）：收益能力 30 分（分年年化收益率均值 18 分 + 2025 / 2026 两年各盈利 6 分）、回撤控制 25 分（已实现最大回撤 15 分 + 含浮亏最大回撤 10 分）、收益质量 20 分（盈亏比 8 分 + 每笔期望 8 分 + 胜率 4 分）、尾部风险 15 分（爆仓 7 分 + 最大连亏 4 分 + 单轮最大亏损 2 分 + 最小强平缓冲 2 分）、成本与样本 10 分（手续费 + 资金费占本金 6 分 + 完成轮次样本充足度 4 分）。封顶规则：分年年化均值 ≤0 或净盈亏 ≤0 最高 55 分；两年均亏损最高 50 分；出现爆仓且单轮最大亏损 >10% 本金最高 60 分；爆仓 ≥10 次最高 65 分；完成轮次 <30 最高 70 分。阈值均为经验性分段，仅供参考。';
 
 function clampScore(value: number, max: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -72,7 +73,7 @@ export function scoreMartingaleScheme(
       (result.floating?.layerDetails.reduce((sum, layer) => sum + layer.fee, 0) ??
         0);
 
-  // 1. 收益能力 30 = 平均年化 18 + 两年稳定性 12
+  // 1. 收益能力 30 = 分年年化均值 18 + 两年稳定性 12
   const annualScore = clampScore(
     interpolate(annualized, [
       [0, 0],
@@ -205,7 +206,7 @@ export function scoreMartingaleScheme(
       label: '收益能力',
       score: returnScore,
       max: 30,
-      detail: `平均年化 ${annualized >= 0 ? '+' : ''}${fmt1(annualized)}%（${fmt1(annualScore)}/18）· ${yearsDetail}`,
+      detail: `分年年化均值 ${annualized >= 0 ? '+' : ''}${fmt1(annualized)}%（${fmt1(annualScore)}/18）· ${yearsDetail}`,
     },
     {
       label: '回撤控制',
@@ -241,7 +242,7 @@ export function scoreMartingaleScheme(
     caps.push(reason);
   };
   if (annualized <= 0 || stats.netPnl <= 0) {
-    applyCap(55, '平均年化 ≤ 0 或净盈亏 ≤ 0：总分封顶 55');
+    applyCap(55, '分年年化均值 ≤ 0 或净盈亏 ≤ 0：总分封顶 55');
   }
   if (coveredYears.length > 0 && coveredYears.every((item) => (item.pnl ?? 0) < 0)) {
     applyCap(50, '2025 与 2026 两年均亏损：总分封顶 50');

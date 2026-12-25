@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450" role="img" aria-label="鳄鱼线的多空排列、睡眠与张口宽度">
+<rect x="1" y="1" width="958" height="448" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">鳄鱼线的多空排列、睡眠与张口宽度</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">颚 = SMMA13 前移 8；齿 = SMMA8 前移 5；唇 = SMMA5 前移 3；张口宽度 = 唇 − 颚，过滤阈值 0.1×ATR(14)</text>
+<rect x="40" y="100" width="288" height="312" rx="12" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1.4"/>
+<text x="58" y="132" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#166534" text-anchor="start">多头进食（张口向上）</text>
+<path d="M72 298 L312 242" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<path d="M72 312 L312 270" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<circle cx="72" cy="298" r="6" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="192" cy="268" r="6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="312" cy="242" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="68" cy="174" r="4.5" fill="#16A34A"/>
+<text x="80" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">唇 5（前移 3）  唇 105.0</text>
+<circle cx="68" cy="196" r="4.5" fill="#DC2626"/>
+<text x="80" y="200" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">齿 8（前移 5）  齿 102.6</text>
+<circle cx="68" cy="218" r="4.5" fill="#2563EB"/>
+<text x="80" y="222" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">颚 13（前移 8）  颚 100.0</text>
+<text x="58" y="356" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#166534" text-anchor="start">唇 &gt; 齿 &gt; 颚</text>
+<text x="58" y="382" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#64748B" text-anchor="start">张口宽度 105 − 100 = 5.0 &gt; 0.1×ATR(3) = 0.3 ✓</text>
+<rect x="344" y="100" width="288" height="312" rx="12" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.4"/>
+<text x="362" y="132" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#991B1B" text-anchor="start">空头进食（张口向下）</text>
+<path d="M376 256 L616 312" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<path d="M376 270 L616 298" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<circle cx="376" cy="256" r="6" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="496" cy="282" r="6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="616" cy="312" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="372" cy="174" r="4.5" fill="#16A34A"/>
+<text x="384" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">唇 5（前移 3）  唇 95.0</text>
+<circle cx="372" cy="196" r="4.5" fill="#DC2626"/>
+<text x="384" y="200" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">齿 8（前移 5）  齿 97.4</text>
+<circle cx="372" cy="218" r="4.5" fill="#2563EB"/>
+<text x="384" y="222" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">颚 13（前移 8）  颚 100.0</text>
+<text x="362" y="356" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#991B1B" text-anchor="start">唇 &lt; 齿 &lt; 颚</text>
+<text x="362" y="382" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#64748B" text-anchor="start">张口宽度 100 − 95 = 5.0 &gt; 0.1×ATR(3) = 0.3 ✓</text>
+<rect x="648" y="100" width="288" height="312" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4"/>
+<text x="666" y="132" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#64748B" text-anchor="start">缠绕（睡眠）</text>
+<path d="M680 286 Q800 272 920 292" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<path d="M680 286 Q800 298 920 292" fill="none" stroke="#94A3B8" stroke-width="1" stroke-dasharray="4 4"/>
+<circle cx="680" cy="286" r="6" fill="#16A34A" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="800" cy="278" r="6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="920" cy="292" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="676" cy="174" r="4.5" fill="#16A34A"/>
+<text x="688" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#0F172A" text-anchor="start">唇 ≈ 齿 ≈ 颚（同一水平）</text>
+<text x="666" y="356" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#64748B" text-anchor="start">三线纠缠、张口 ≈ 0</text>
+<text x="666" y="382" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="500" fill="#64748B" text-anchor="start">张口宽度 0.2 ≤ 0.3 → 不构成张口 ✗</text>
+<text x="40" y="436" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">本仓库实现：唇 / 齿 / 颚 = 中位价 (最高+最低)÷2 的 SMMA，在 i 位置分别取 i−3 / i−5 / i−8 的值，相当于把均线向右平移。</text>
+</svg>

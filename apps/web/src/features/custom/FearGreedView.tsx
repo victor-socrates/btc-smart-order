@@ -29,20 +29,20 @@ import { VIEW_TABS, type TechItem } from '@/features/market/lib/views';
 import { TECH_DOCS, techTimingSection, techUsage } from '@/features/signals/techInfo';
 import { TechChipContent } from '@/features/signals/TechChipContent';
 import {
-  ANNUALIZED_RETURN_TIP,
   ExitModeControl,
   PAYOFF_RATIO_TIP,
+  PNL_YEARS,
   REGIME_LABEL,
   StatsCards,
   StatusPanel,
   TradeSectionTitle,
   TradeTable,
   WIN_RATE_TIP,
-  computeAnnualizedReturnPct,
   computeYearlyPnl,
   dayOf,
-  formatAnnualizedReturn,
+  formatYearAnnualized,
   formatYearPnl,
+  yearAnnualizedMethodTipProps,
   yearPnlMethodTipProps,
 } from '@/features/backtest/ui';
 import type { Candle, Timeframe } from '@/types/market';
@@ -356,7 +356,7 @@ export function FearGreedView({
             </p>
             <StickyTable
               className="fear-greed-compare-table"
-              colWidths={[130, 52, 64, 78, 106, 106, 96, 122, 88, 74, 74, 74, 108, 128]}
+              colWidths={[130, 52, 64, 78, 106, 106, 96, 122, 122, 88, 74, 74, 74, 108, 128]}
               head={
                 <tr>
                   <th>恐惧指数阈值</th>
@@ -402,18 +402,27 @@ export function FearGreedView({
                     </span>
                   </th>
                   <th className="num-head">净盈亏</th>
-                  <th className="num-head">
-                    <span className="th-tip-label">
-                      平均年化收益率
-                      <Tooltip title="平均年化收益率" content={ANNUALIZED_RETURN_TIP} focusable>
-                        <Info
-                          className="ui-icon th-tip-icon"
-                          size={11}
-                          aria-label="平均年化收益率说明"
-                        />
-                      </Tooltip>
-                    </span>
-                  </th>
+                  {PNL_YEARS.map((year) => (
+                    <th className="num-head" key={year}>
+                      <span className="th-tip-label">
+                        {year} 年化收益率
+                        <Tooltip
+                          {...yearAnnualizedMethodTipProps(
+                            year,
+                            data.from,
+                            data.to,
+                          )}
+                          focusable
+                        >
+                          <Info
+                            className="ui-icon th-tip-icon"
+                            size={11}
+                            aria-label={`${year} 年化收益率说明`}
+                          />
+                        </Tooltip>
+                      </span>
+                    </th>
+                  ))}
                   <th className="num-head">累计资金费</th>
                   <th className="num-head">最大回撤</th>
                   <th className="num-head">反手次数</th>
@@ -428,7 +437,6 @@ export function FearGreedView({
                 const enough = result.stats.count >= data.params.minTrades;
                 const isBest = candidate.id === bestId;
                 const yearlyPnl = computeYearlyPnl(result, data.from, data.to);
-                const annualizedPct = computeAnnualizedReturnPct(yearlyPnl);
                 const flag =
                   result.stats.count === 0
                     ? '无成交'
@@ -465,17 +473,20 @@ export function FearGreedView({
                     <td className={`num-cell ${result.stats.netPnl >= 0 ? 'up' : 'down'}`}>
                       {fixedSigned(result.stats.netPnl, 2)}
                     </td>
-                    <td
-                      className={`num-cell ${
-                        annualizedPct === null
-                          ? ''
-                          : annualizedPct >= 0
-                            ? 'up'
-                            : 'down'
-                      }`}
-                    >
-                      {formatAnnualizedReturn(annualizedPct)}
-                    </td>
+                    {yearlyPnl.map((item) => (
+                      <td
+                        key={item.year}
+                        className={`num-cell ${
+                          item.annualizedPct === null
+                            ? ''
+                            : item.annualizedPct >= 0
+                              ? 'up'
+                              : 'down'
+                        }`}
+                      >
+                        {formatYearAnnualized(item)}
+                      </td>
+                    ))}
                     <td
                       className={`num-cell ${
                         result.funding?.applied

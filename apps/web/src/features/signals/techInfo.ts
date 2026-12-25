@@ -424,7 +424,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     role: '衡量平均波动幅度，把止损止盈换算成与波动匹配的价格距离。',
     formula:
       'TR = max(最高 − 最低, |最高 − 昨收|, |最低 − 昨收|)；ATR 是 TR 的 14 期 Wilder 平滑。',
-    params: () => 'ATR(14)',
+    params: (config) => `ATR(${config.atr.period})`,
     usage: {
       A: '区间宽度过滤 1～16×ATR(14)；收盘突破边界 ±0.2×ATR 区间失效；止损放到边界外 1.2×ATR(14)，止盈目标为 52% 区间高度。',
       D: '鳄鱼线张口宽度要与 0.1×ATR 比较；该策略止损 2×ATR、止盈 4×ATR 也按它换算。',
@@ -462,7 +462,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     role: '以最近 N 根的最高/最低价画通道，突破上轨代表创出阶段新高。',
     formula:
       '上轨 = 最近 20 根最高价的最大值、下轨 = 最近 20 根最低价的最小值；当前代码窗口 i−19..i 包含当根 K 线。',
-    params: () => '唐奇安(20)',
+    params: (config) => `唐奇安(${config.dc.period})`,
     usage: {
       E: '按设计收盘突破上轨 / 跌破下轨算一次通道突破；但当前实现窗口包含当根，上轨 ≥ 当根最高 ≥ 收盘，这一票实际永远不会命中。',
       M6: '突破确认项：要求收盘突破前 20 根最高价（唐奇安 20）且站上前 50 根高点（唐奇安 50），同时突破两级通道才算有效突破；本页用前 N 根（不含当根）口径，与图表 DC 指标的含当根窗口不同。',
@@ -473,7 +473,8 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     name: 'KC · 肯特纳通道',
     role: '用均线 ± ATR 画出随波动自适应的通道，突破上轨代表强势。',
     formula: '中轨 = EMA20，上/下轨 = 中轨 ± 2 × ATR(14)。',
-    params: () => '肯特纳(EMA20 ± 2×ATR)',
+    params: (config) =>
+      `肯特纳(EMA${config.kc.period} ± ${config.kc.mult}×ATR(${config.kc.atrPeriod}))`,
     usage: {
       E: '收盘突破上轨算一次通道突破，同样要求上一根在上轨下方才算「新突破」。',
     },
@@ -482,7 +483,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     name: 'ENE · 轨道线',
     role: '用均线按固定百分比外扩成轨道，突破上轨视为强势突破。',
     formula: '上轨 = MA20 × 1.02，下轨 = MA20 × 0.98。',
-    params: () => 'ENE(MA20 ± 2%)',
+    params: (config) => `ENE(MA${config.ene.period} ± ${config.ene.pct}%)`,
     usage: {
       E: '收盘突破上轨算一次通道突破，要求上一根在上轨下方。',
     },
@@ -492,7 +493,7 @@ export const TECH_DOCS: Record<TechId, TechDoc> = {
     role: '用点位翻转提示趋势方向改变，翻多翻空都是趋势信号。',
     formula:
       '加速因子从 0.02 起步、每次创新高/低加 0.02、上限 0.2，价格穿越 SAR 即翻向。',
-    params: () => 'SAR(0.02, 0.2)',
+    params: (config) => `SAR(${config.sar.step}, ${config.sar.max})`,
     usage: {
       E: '本根由空翻多算一次命中，并直接视为「新突破」，是五项里唯一自带 freshness 的一项。',
     },

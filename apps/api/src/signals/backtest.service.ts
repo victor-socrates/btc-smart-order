@@ -19,7 +19,7 @@ import { OkxMetricsService } from '../sentiment/okx-metrics.service';
 import { STRATEGY_META, buildSeries, evaluateAt } from './strategies';
 import type { StrategyId } from './types';
 
-/** 趋势策略 B / C 的止损 × 固定止盈组合回测 */
+/** 趋势策略 B / C / E 的止损 × 固定止盈组合回测 */
 export interface TrendExitVariant {
   key: string;
   /** 止损口径：ATR 止损 / 没有止损 */
@@ -37,7 +37,7 @@ export interface BacktestStrategyResult {
   id: StrategyId;
   /** 同一份逐根信号，按两种离场口径各回放一遍 */
   modes: Record<ExitMode, SimResult>;
-  /** 仅趋势策略 B / C：止损（ATR / 无）× 固定止盈（1% / 2% / 3% / 5%）组合 */
+  /** 仅趋势策略 B / C / E：止损（ATR / 无）× 固定止盈（1% / 2% / 3% / 5%）组合 */
   exitVariants?: TrendExitVariant[];
 }
 
@@ -184,7 +184,7 @@ export class BacktestService {
         });
 
       let exitVariants: TrendExitVariant[] | undefined;
-      if (strategy === 'B' || strategy === 'C') {
+      if (strategy === 'B' || strategy === 'C' || strategy === 'E') {
         exitVariants = [];
         for (const stopMode of ['atr', 'none'] as const) {
           for (const takeProfitPct of TREND_TAKE_PROFITS) {

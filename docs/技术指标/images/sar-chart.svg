@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-label="SAR 抛物线转向：会自己加速的移动止损线">
+<rect x="1" y="1" width="958" height="498" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">SAR 抛物线转向：会自己加速的移动止损线</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">多头时点在价格下方（绿点）、空头时在上方（红点）；价格穿越即翻向，AF 随新高低点逐步加速（合成示例数据）</text>
+<line x1="72" y1="116.0" x2="928" y2="116.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="64" y="120.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">118.1</text>
+<line x1="72" y1="192.0" x2="928" y2="192.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="64" y="196.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">113.0</text>
+<line x1="72" y1="268.0" x2="928" y2="268.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="64" y="272.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">107.8</text>
+<line x1="72" y1="344.0" x2="928" y2="344.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="64" y="348.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">102.6</text>
+<line x1="72" y1="420.0" x2="928" y2="420.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="64" y="424.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">97.4</text>
+<line x1="470" y1="92" x2="496" y2="92" stroke="#0F172A" stroke-width="2.6"/>
+<text x="502" y="96" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">价格</text>
+<line x1="620" y1="92" x2="646" y2="92" stroke="#16A34A" stroke-width="2.6"/>
+<text x="652" y="96" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">多头 SAR 点</text>
+<line x1="770" y1="92" x2="796" y2="92" stroke="#DC2626" stroke-width="2.6"/>
+<text x="802" y="96" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">空头 SAR 点</text>
+<path d="M72.0 386.0 L83.1 374.9 L94.2 362.6 L105.4 351.2 L116.5 348.3 L127.6 342.1 L138.7 335.8 L149.8 326.6 L160.9 327.6 L172.1 317.9 L183.2 313.3 L194.3 311.6 L205.4 300.6 L216.5 292.6 L227.6 283.1 L238.8 267.7 L249.9 265.4 L261.0 256.2 L272.1 239.2 L283.2 236.1 L294.3 231.4 L305.5 224.8 L316.6 219.9 L327.7 210.4 L338.8 212.5 L349.9 207.2 L361.0 203.9 L372.2 208.7 L383.3 209.6 L394.4 217.0 L405.5 229.6 L416.6 240.3 L427.7 244.1 L438.9 253.4 L450.0 274.0 L461.1 276.9 L472.2 284.4 L483.3 294.0 L494.4 304.5 L505.6 303.4 L516.7 308.5 L527.8 318.4 L538.9 319.1 L550.0 329.9 L561.1 339.7 L572.3 346.0 L583.4 351.6 L594.5 341.5 L605.6 330.2 L616.7 320.2 L627.8 311.8 L639.0 305.3 L650.1 299.9 L661.2 297.2 L672.3 297.4 L683.4 294.6 L694.5 286.4 L705.7 282.1 L716.8 275.0 L727.9 273.1 L739.0 264.2 L750.1 248.9 L761.2 242.3 L772.4 232.0 L783.5 228.0 L794.6 216.7 L805.7 204.5 L816.8 200.1 L827.9 191.5 L839.1 193.8 L850.2 187.3 L861.3 180.4 L872.4 179.4 L883.5 171.6 L894.6 168.0 L905.8 165.3 L916.9 157.7 L928.0 141.3" fill="none" stroke="#0F172A" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="72.0" cy="394.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="83.1" cy="394.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="94.2" cy="394.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="105.4" cy="392.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="116.5" cy="388.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="127.6" cy="383.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="138.7" cy="377.0" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="149.8" cy="369.9" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="160.9" cy="361.3" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="172.1" cy="354.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="183.2" cy="345.9" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="194.3" cy="337.4" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="205.4" cy="330.3" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="216.5" cy="322.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="227.6" cy="315.0" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="238.8" cy="306.9" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="249.9" cy="297.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="261.0" cy="288.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="272.1" cy="280.0" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="283.2" cy="269.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="294.3" cy="261.3" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="305.5" cy="253.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="316.6" cy="245.4" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="327.7" cy="238.5" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="338.8" cy="231.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="349.9" cy="225.5" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="361.0" cy="222.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="372.2" cy="195.3" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="383.3" cy="195.3" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="394.4" cy="196.3" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="405.5" cy="198.2" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="416.6" cy="201.4" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="427.7" cy="206.2" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="438.9" cy="211.8" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="450.0" cy="219.0" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="461.1" cy="229.1" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="472.2" cy="239.4" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="483.3" cy="250.3" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="494.4" cy="261.2" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="505.6" cy="271.9" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="516.7" cy="280.4" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="527.8" cy="288.1" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="538.9" cy="296.0" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="550.0" cy="302.4" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="561.1" cy="309.5" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="572.3" cy="317.5" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="583.4" cy="324.9" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="594.5" cy="332.1" r="3.2" fill="#DC2626" opacity="0.92"/>
+<circle cx="605.6" cy="360.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="616.7" cy="360.0" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="627.8" cy="358.0" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="639.0" cy="354.6" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="650.1" cy="349.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="661.2" cy="343.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="672.3" cy="337.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="683.4" cy="331.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="694.5" cy="324.5" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="705.7" cy="317.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="716.8" cy="309.1" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="727.9" cy="300.6" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="739.0" cy="293.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="750.1" cy="285.6" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="761.2" cy="276.4" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="772.4" cy="267.6" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="783.5" cy="258.5" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="794.6" cy="250.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="805.7" cy="241.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="816.8" cy="232.3" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="827.9" cy="223.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="839.1" cy="215.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="850.2" cy="209.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="861.3" cy="204.2" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="872.4" cy="197.6" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="883.5" cy="192.3" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="894.6" cy="188.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="905.8" cy="182.8" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="916.9" cy="178.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<circle cx="928.0" cy="175.7" r="3.2" fill="#16A34A" opacity="0.92"/>
+<line x1="372.2" y1="208.7" x2="372.2" y2="226.7" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3 4"/>
+<rect x="338.15584415584414" y="226.68279770561597" width="68" height="26" rx="13.0" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>
+<text x="372.15584415584414" y="244.00279770561596" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#991B1B" text-anchor="middle">翻空</text>
+<line x1="605.6" y1="330.2" x2="605.6" y2="312.2" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="3 4"/>
+<rect x="571.6103896103896" y="284.2328015130431" width="68" height="26" rx="13.0" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.2"/>
+<text x="605.6103896103896" y="301.5528015130431" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#166534" text-anchor="middle">翻多</text>
+<text x="72" y="468" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#64748B" text-anchor="start">点与价格的距离 = 当前跟踪止损距离：趋势越走越远、AF 越加越大，点就贴得越紧；横盘时反复翻向。</text>
+</svg>
