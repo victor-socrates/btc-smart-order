@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" role="img" aria-label="M12 原版与无空档版参数扫描关键配置对比">
+<rect x="1" y="1" width="958" height="428" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">M12 参数扫描：原版 vs 无空档版关键配置</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">同为全仓 · 10x/8x · 5/8 层 · 止盈 0.8%/1% · 硬止损 3%/5%/8%；条形为净盈亏（USDT），右侧为评分与空档</text>
+
+<text x="312" y="141" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="end">无空档版 · 最高净盈亏</text>
+<text x="312" y="160" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="end">10x · 5层 · 止盈 0.8% · 止损 8%</text>
+<rect x="330" y="133" width="359.6" height="22" rx="4" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="697.6" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">+113,555</text>
+<rect x="782" y="128" width="56" height="26" rx="13" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+<text x="810" y="146" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#DC2626" text-anchor="middle">85 分</text>
+<text x="852" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">空档 0 根</text>
+<text x="312" y="203" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="end">原版 · 最高净盈亏（评分 ≥90）</text>
+<text x="312" y="222" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="end">10x · 5层 · 止盈 0.8% · 止损 8%</text>
+<rect x="330" y="195" width="347.5" height="22" rx="4" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="685.5" y="210" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">+109,738</text>
+<rect x="782" y="190" width="56" height="26" rx="13" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.3"/>
+<text x="810" y="208" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#16A34A" text-anchor="middle">91 分</text>
+<text x="852" y="210" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">空档 289 根</text>
+<text x="312" y="265" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="end">原版 · 当前配置</text>
+<text x="312" y="284" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="end">10x · 5层 · 止盈 1% · 止损 5%</text>
+<rect x="330" y="257" width="294.6" height="22" rx="4" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="632.6" y="272" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">+93,037</text>
+<rect x="782" y="252" width="56" height="26" rx="13" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.3"/>
+<text x="810" y="270" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#16A34A" text-anchor="middle">92 分</text>
+<text x="852" y="272" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">空档 289 根</text>
+<text x="312" y="327" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="end">无空档版 · 最高评分</text>
+<text x="312" y="346" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="end">10x · 8层 · 止盈 1% · 止损 8%</text>
+<rect x="330" y="319" width="156.0" height="22" rx="4" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="494.0" y="334" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">+49,248</text>
+<rect x="782" y="314" width="56" height="26" rx="13" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.3"/>
+<text x="810" y="332" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#16A34A" text-anchor="middle">90 分</text>
+<text x="852" y="334" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">空档 0 根</text>
+<text x="32" y="392" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">结论：原版评分 90+ 且净盈亏最高 +109,738（91 分）；无空档版净盈亏最高 +113,555，但评分仅 85。</text>
+<text x="32" y="414" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">无空档版 216 组中仅 1 组达到 90 分：10x · 8层 · 止盈 1% · 止损 8%，净盈亏 +49,248。</text>
+</svg>

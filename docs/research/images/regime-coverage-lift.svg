@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" role="img" aria-label="趋势市口径覆盖、随机基线与放量提升概率">
+<rect x="1" y="1" width="958" height="438" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">趋势市口径覆盖与放量提升：先看基线，再谈信号</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">左：各口径趋势市覆盖率 vs 随机猜方向命中基线；右：不同量比档位的趋势市概率（宽口径 / 大行情）</text>
+
+<line x1="474" y1="92" x2="474" y2="404" stroke="#E2E8F0" stroke-width="1.5"/>
+<text x="32" y="110" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="start">口径覆盖 vs 随机方向基线</text>
+<rect x="32" y="120" width="12" height="10" rx="2" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="50" y="129" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="start">趋势市覆盖</text>
+<rect x="118.0" y="120" width="12" height="10" rx="2" fill="#94A3B8" stroke="none" stroke-width="1"/>
+<text x="136.0" y="129" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="start">随机方向基线</text>
+<line x1="120.0" y1="166" x2="120.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="120.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">0%</text>
+<line x1="162.0" y1="166" x2="162.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="162.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">10%</text>
+<line x1="204.0" y1="166" x2="204.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="204.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">20%</text>
+<line x1="246.0" y1="166" x2="246.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="246.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">30%</text>
+<line x1="288.0" y1="166" x2="288.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="288.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">40%</text>
+<line x1="330.0" y1="166" x2="330.0" y2="340" stroke="#E2E8F0" stroke-width="1"/>
+<text x="330.0" y="360" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">50%</text>
+<text x="112" y="194" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#0F172A" text-anchor="end">宽口径</text>
+<rect x="120" y="170" width="174.7" height="15" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="300.7" y="182" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">41.6%</text>
+<rect x="120" y="192" width="87.4" height="15" rx="3" fill="#94A3B8" stroke="none" stroke-width="1"/>
+<text x="213.4" y="204" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">20.8%</text>
+<text x="112" y="252" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#0F172A" text-anchor="end">主口径</text>
+<rect x="120" y="228" width="89.5" height="15" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="215.5" y="240" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">21.3%</text>
+<rect x="120" y="250" width="44.9" height="15" rx="3" fill="#94A3B8" stroke="none" stroke-width="1"/>
+<text x="170.9" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">10.7%</text>
+<text x="112" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#0F172A" text-anchor="end">大行情</text>
+<rect x="120" y="286" width="33.6" height="15" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="159.6" y="298" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">8.0%</text>
+<rect x="120" y="308" width="16.8" height="15" rx="3" fill="#94A3B8" stroke="none" stroke-width="1"/>
+<text x="142.8" y="320" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">4.0%</text>
+<text x="492" y="110" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="start">放量后的趋势市概率（按量比档位）</text>
+<rect x="492" y="120" width="12" height="10" rx="2" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="510" y="129" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="start">宽口径趋势市</text>
+<rect x="589.2" y="120" width="12" height="10" rx="2" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="607.2" y="129" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="start">大行情</text>
+<line x1="604.0" y1="166" x2="604.0" y2="358" stroke="#E2E8F0" stroke-width="1"/>
+<text x="604.0" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">0%</text>
+<line x1="670.7" y1="166" x2="670.7" y2="358" stroke="#E2E8F0" stroke-width="1"/>
+<text x="670.7" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">20%</text>
+<line x1="737.3" y1="166" x2="737.3" y2="358" stroke="#E2E8F0" stroke-width="1"/>
+<text x="737.3" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">40%</text>
+<line x1="804.0" y1="166" x2="804.0" y2="358" stroke="#E2E8F0" stroke-width="1"/>
+<text x="804.0" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10" font-weight="400" fill="#64748B" text-anchor="middle">60%</text>
+<text x="596" y="190" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="end">全样本</text>
+<rect x="604" y="170" width="138.7" height="13" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="748.7" y="181" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">41.6%</text>
+<rect x="604" y="189" width="26.7" height="13" rx="3" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="636.7" y="200" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">8.0%</text>
+<text x="596" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="end">量比 ≥2×</text>
+<rect x="604" y="218" width="147.7" height="13" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="757.7" y="229" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">44.3%</text>
+<rect x="604" y="237" width="33.0" height="13" rx="3" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="643.0" y="248" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">9.9%</text>
+<text x="596" y="286" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="end">量比 ≥4×</text>
+<rect x="604" y="266" width="161.3" height="13" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="771.3" y="277" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">48.4%</text>
+<rect x="604" y="285" width="39.7" height="13" rx="3" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="649.7" y="296" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">11.9%</text>
+<text x="596" y="334" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="end">量比 ≥6×</text>
+<rect x="604" y="314" width="168.3" height="13" rx="3" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="778.3" y="325" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">50.5%</text>
+<rect x="604" y="333" width="47.0" height="13" rx="3" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="657.0" y="344" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="start">14.1%</text>
+<text x="32" y="422" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">结论：放量把宽口径趋势概率从 41.6% 抬到 50.5%（大行情 8.0% → 14.1%），但幅度有限，更适合做质量过滤而非唯一开关。</text>
+</svg>

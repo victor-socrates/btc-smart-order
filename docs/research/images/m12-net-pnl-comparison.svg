@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" role="img" aria-label="M12 与全部马丁策略净盈亏对比（USDT）">
+<rect x="1" y="1" width="958" height="558" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">M12 与全部马丁策略：净盈亏对比（USDT）</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">口径：全仓 · 10x · 5 层 · 固定止盈 1% · 硬止损 5% · 每轮保证金预算 10,000 USDT · 双边 taker 0.05% · 含资金费 · 2025-01-01 起全部 15m · 样本内</text>
+
+<rect x="32" y="84" width="12" height="10" rx="2" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="50" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">M12（重点）</text>
+<rect x="140.39999999999998" y="84" width="12" height="10" rx="2" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="158.39999999999998" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">其他方案</text>
+<rect x="215.2" y="84" width="12" height="10" rx="2" fill="#DC2626" stroke="none" stroke-width="1"/>
+<text x="233.2" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">净亏损</text>
+<line x1="313.5" y1="98" x2="313.5" y2="516" stroke="#E2E8F0" stroke-width="1"/>
+<text x="313.5" y="534" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">-40k</text>
+<line x1="485.2" y1="98" x2="485.2" y2="516" stroke="#E2E8F0" stroke-width="1"/>
+<text x="485.2" y="534" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">0</text>
+<line x1="656.9" y1="98" x2="656.9" y2="516" stroke="#E2E8F0" stroke-width="1"/>
+<text x="656.9" y="534" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">40k</text>
+<line x1="828.7" y1="98" x2="828.7" y2="516" stroke="#E2E8F0" stroke-width="1"/>
+<text x="828.7" y="534" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">80k</text>
+<line x1="485.2" y1="96" x2="485.2" y2="516" stroke="#94A3B8" stroke-width="1.2"/>
+<text x="252" y="120.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M12 · M9 趋势确认软马丁</text>
+<rect x="485.2" y="107.0" width="399.4" height="18" rx="4" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="890.6" y="120.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">93,037</text>
+<text x="252" y="152.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M9 · EMA 交叉反手趋势加速 2x</text>
+<rect x="485.2" y="139.0" width="387.8" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="879.0" y="152.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">90,317</text>
+<text x="252" y="184.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M5 · EMA 交叉反手马丁 2x</text>
+<rect x="485.2" y="171.0" width="387.0" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="878.2" y="184.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">90,136</text>
+<text x="252" y="216.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M8 · M4 趋势市反手</text>
+<rect x="485.2" y="203.0" width="362.5" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="853.7" y="216.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">84,429</text>
+<text x="252" y="248.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M6 · M4 突破止损 C2</text>
+<rect x="485.2" y="235.0" width="235.5" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="726.7" y="248.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">54,864</text>
+<text x="252" y="280.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M10 · M5 趋势市软马丁切换</text>
+<rect x="485.2" y="267.0" width="233.1" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="724.3" y="280.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">54,293</text>
+<text x="252" y="312.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M7 · M4 突破止损 C6</text>
+<rect x="485.2" y="299.0" width="204.0" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="695.2" y="312.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">47,513</text>
+<text x="252" y="344.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M11 · M9 趋势市软马丁切换</text>
+<rect x="485.2" y="331.0" width="164.7" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="655.9" y="344.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">38,369</text>
+<text x="252" y="376.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M3 · ATR 动态间距马丁 2x（多空双向）</text>
+<rect x="485.2" y="363.0" width="139.2" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="630.4" y="376.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">32,430</text>
+<text x="252" y="408.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M4 · EMA 无止损马丁 2x</text>
+<rect x="485.2" y="395.0" width="125.9" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="617.1" y="408.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">29,313</text>
+<text x="252" y="440.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M1 · 经典等距马丁 2x</text>
+<rect x="485.2" y="427.0" width="70.7" height="18" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="561.9" y="440.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">16,476</text>
+<text x="252" y="472.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M2 · 软马丁等距 1.5x</text>
+<rect x="450.0" y="459.0" width="35.2" height="18" rx="4" fill="#DC2626" stroke="none" stroke-width="1"/>
+<text x="444.0" y="472.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#DC2626" text-anchor="end">-8,194</text>
+<text x="252" y="504.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="end">M3L · ATR 动态间距马丁 2x（固定做多）</text>
+<rect x="327.9" y="491.0" width="157.3" height="18" rx="4" fill="#DC2626" stroke="none" stroke-width="1"/>
+<text x="321.9" y="504.0" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#DC2626" text-anchor="end">-36,630</text>
+</svg>

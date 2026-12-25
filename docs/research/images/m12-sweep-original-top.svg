@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="665" viewBox="0 0 960 665" role="img" aria-label="原版 M12 参数扫描：评分 ≥90 的候选按净盈亏排序（前 18）">
+<rect x="1" y="1" width="958" height="663" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">原版 M12（含趋势确认）：评分 ≥90 的候选按净盈亏排序（前 18）</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">全仓 · 216 组扫描中评分 ≥90 的 39 组取净盈亏前 18；该版本最长空档均为 289 根 15m，累计约 2.34 万根</text>
+
+<rect x="32" y="84" width="12" height="10" rx="2" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="50" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">原版最高净盈亏（91 分）</text>
+<rect x="207.6" y="84" width="12" height="10" rx="2" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="225.6" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">当前配置（92 分）</text>
+<rect x="349.6" y="84" width="12" height="10" rx="2" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="367.6" y="93" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="400" fill="#64748B" text-anchor="start">其他 ≥90 分候选</text>
+<line x1="288.0" y1="110" x2="288.0" y2="634" stroke="#E2E8F0" stroke-width="1"/>
+<text x="288.0" y="652" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">0</text>
+<line x1="468.0" y1="110" x2="468.0" y2="634" stroke="#E2E8F0" stroke-width="1"/>
+<text x="468.0" y="652" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">40k</text>
+<line x1="648.0" y1="110" x2="648.0" y2="634" stroke="#E2E8F0" stroke-width="1"/>
+<text x="648.0" y="652" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">80k</text>
+<line x1="828.0" y1="110" x2="828.0" y2="634" stroke="#E2E8F0" stroke-width="1"/>
+<text x="828.0" y="652" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="400" fill="#64748B" text-anchor="middle">120k</text>
+<text x="278" y="130.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 0.8% · 止损 8%（91 分）</text>
+<rect x="288.0" y="118.0" width="493.8" height="17" rx="4" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="787.8" y="130.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">109,738</text>
+<text x="278" y="159.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 0.8% · 止损 5%（91 分）</text>
+<rect x="288.0" y="147.0" width="460.7" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="754.7" y="159.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">102,381</text>
+<text x="278" y="188.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 1% · 止损 5%（92 分）</text>
+<rect x="288.0" y="176.0" width="418.7" height="17" rx="4" fill="#D97706" stroke="none" stroke-width="1"/>
+<text x="712.7" y="188.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">93,037</text>
+<text x="278" y="217.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 1% · 止损 8%（90 分）</text>
+<rect x="288.0" y="205.0" width="405.9" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="699.9" y="217.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">90,205</text>
+<text x="278" y="246.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 0.8% · 止损 8%（91 分）</text>
+<rect x="288.0" y="234.0" width="395.1" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="689.1" y="246.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">87,791</text>
+<text x="278" y="275.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 0.8% · 止损 5%（91 分）</text>
+<rect x="288.0" y="263.0" width="368.6" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="662.6" y="275.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">81,905</text>
+<text x="278" y="304.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 1% · 止损 5%（92 分）</text>
+<rect x="288.0" y="292.0" width="334.9" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="628.9" y="304.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">74,429</text>
+<text x="278" y="333.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 1% · 止损 8%（90 分）</text>
+<rect x="288.0" y="321.0" width="324.7" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="618.7" y="333.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">72,164</text>
+<text x="278" y="362.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 0.8% · 止损 3%（90 分）</text>
+<rect x="288.0" y="350.0" width="313.2" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="607.2" y="362.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">69,609</text>
+<text x="278" y="391.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">10x · 5层 · 止盈 1% · 止损 3%（91 分）</text>
+<rect x="288.0" y="379.0" width="297.4" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="591.4" y="391.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">66,082</text>
+<text x="278" y="420.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">6x · 5层 · 止盈 0.8% · 止损 8%（91 分）</text>
+<rect x="288.0" y="408.0" width="296.3" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="590.3" y="420.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">65,843</text>
+<text x="278" y="449.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">6x · 5层 · 止盈 0.8% · 止损 5%（91 分）</text>
+<rect x="288.0" y="437.0" width="276.4" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="570.4" y="449.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">61,428</text>
+<text x="278" y="478.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">6x · 5层 · 止盈 1% · 止损 5%（91 分）</text>
+<rect x="288.0" y="466.0" width="251.2" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="545.2" y="478.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">55,822</text>
+<text x="278" y="507.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 0.8% · 止损 3%（90 分）</text>
+<rect x="288.0" y="495.0" width="250.6" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="544.6" y="507.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">55,687</text>
+<text x="278" y="536.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">5x · 5层 · 止盈 0.8% · 止损 8%（92 分）</text>
+<rect x="288.0" y="524.0" width="246.9" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="540.9" y="536.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">54,869</text>
+<text x="278" y="565.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">6x · 5层 · 止盈 1% · 止损 8%（91 分）</text>
+<rect x="288.0" y="553.0" width="243.6" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="537.6" y="565.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">54,123</text>
+<text x="278" y="594.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">8x · 5层 · 止盈 1% · 止损 3%（91 分）</text>
+<rect x="288.0" y="582.0" width="237.9" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="531.9" y="594.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">52,866</text>
+<text x="278" y="623.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="end">5x · 5层 · 止盈 0.8% · 止损 5%（92 分）</text>
+<rect x="288.0" y="611.0" width="230.4" height="17" rx="4" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<text x="524.4" y="623.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#0F172A" text-anchor="start">51,190</text>
+</svg>
