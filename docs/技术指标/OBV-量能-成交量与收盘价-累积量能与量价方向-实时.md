@@ -215,6 +215,6 @@ OBV 只回答一个问题：**截至当根，按收盘涨跌方向累加的成�
 
 ## 九、依据与未覆盖
 
-- OBV 由 Joe Granville 于 1963 年提出，属公开标准算法；项目实现见 `apps/api/src/signals/indicators.ts` 的 `obv` 与 `apps/api/src/custom/martingale-trend.ts` 的 `obvNewHigh / obvNewLow`；统计口径见 `docs/trend-regime-review-2026-12-23.md`；策略阈值与使用场景见 `apps/api/src/custom/martingale.service.ts`。
+- OBV 由 Joe Granville 于 1963 年提出，属公开标准算法；项目实现见 `apps/api/src/signals/indicators.ts` 的 `obv` 与 `apps/api/src/custom/martingale-trend.ts` 的 `obvNewHigh / obvNewLow`；统计口径见 `docs/BTC趋势市判断标准实证评估-2025-2026.md`；策略阈值与使用场景见 `apps/api/src/custom/martingale.service.ts`。
 - 文中数值为可手算复现的合成数据，图中走势为合成示例，不代表任何真实标的。
 - 未覆盖：分价 / 逐笔资金流版本的 OBV（如按主动买卖方向累加）、不同回看窗口（10 / 20 / 55 根）与不同周期（5m / 1H / 4H）的对比、OBV 与成交量口径（永续 vs 现货）差异的影响、背离出现后的价格演化统计。

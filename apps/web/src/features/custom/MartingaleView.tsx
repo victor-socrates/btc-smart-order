@@ -140,9 +140,9 @@ const SCHEME_TABLE_LINES: Record<MartingaleSchemeId, [string, string?]> = {
   M10: ['M10 · M5 ', '趋势市软马丁切换'],
   M11: ['M11 · M9 ', '趋势市软马丁切换'],
   M12: ['M12 · M9 ', '趋势确认软马丁'],
-  M13: ['M13 · 趋势确认', '精选马丁 2x'],
-  M14: ['M14 · 高收益均衡', '趋势马丁 2x'],
-  M15: ['M15 · 超高胜率', '趋势确认马丁 2x'],
+  M13: ['M13 · 评分极值', '防守马丁'],
+  M14: ['M14 · 均衡旗舰', '趋势马丁'],
+  M15: ['M15 · 高收益', '趋势马丁'],
 };
 /** 类型列按空格 / · / + / 逗号等逻辑分隔拆成不可再拆的词块，仅允许在词块之间换行（最多两行） */
 function categoryTokens(category: string): string[] {
@@ -330,47 +330,62 @@ function buildM5DiffSection(
   // M13 / M14 / M15：M5 → M9 → 精选混合（同时叠加标准 6 趋势市反向反手，即时同价反手）
   const hybridInfo = {
     M13: {
-      confirm: '3.5%',
-      spacing: '1%',
-      stop: '8%',
-      tp: '1%',
-      hold: '8',
-      band: '30%',
-      threshold: '60%',
+      confirm: '4.5%',
+      regimeVwap: '1.0%',
+      spacing: '0.7%',
+      stop: '5%',
+      tp: '0.6%',
+      tpScale: '趋势市轮 ×1.2（0.72%）',
+      hold: '32',
+      band: '40%',
+      threshold: '40%',
+      trendMult: '1.8x',
+      rangeMult: '1.9x',
+      layers: '8',
       recheck: '续单按 15m EMA50 × 4H EMA80 重判方向',
       recheckText:
         '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），续单免重复标准 6 确认。**',
     },
     M14: {
-      confirm: '3.0%',
-      spacing: '0.8%',
-      stop: '8%',
-      tp: '1%',
-      hold: '8',
-      band: '30%',
-      threshold: '70%',
+      confirm: '4.5%',
+      regimeVwap: '1.5%',
+      spacing: '0.6%',
+      stop: '5%',
+      tp: '0.6%',
+      tpScale: '高带宽轮 ×1.2（0.72%）',
+      hold: '32',
+      band: '40%',
+      threshold: '80%',
+      trendMult: '1.7x',
+      rangeMult: '1.9x',
+      layers: '8',
       recheck: '续单按 15m EMA50 × 4H EMA80 重判方向',
       recheckText:
         '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），续单免重复标准 6 确认。**',
     },
     M15: {
       confirm: '3.5%',
-      spacing: '1%',
-      stop: '6%',
+      regimeVwap: '1.5%',
+      spacing: '0.6%',
+      stop: '5%',
       tp: '0.6%',
+      tpScale: '不放大（0.6%）',
       hold: '32',
       band: '40%',
-      threshold: '60%',
-      recheck: '续单延续上一轮方向',
+      threshold: '80%',
+      trendMult: '1.7x',
+      rangeMult: '1.9x',
+      layers: '8',
+      recheck: '续单按 15m EMA50 × 4H EMA80 重判方向',
       recheckText:
-        '**止盈续单：与 M5 相同，续单方向延续上一轮；续单免重复标准 6 确认。**',
+        '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），续单免重复标准 6 确认。**',
     },
   }[scheme.id as 'M13' | 'M14' | 'M15'];
   return {
     title: '当前策略与 M5 的差异（重点）',
     items: [
       {
-        text: `**本策略（${scheme.label}）是 M5 的混合变体（M5 → M9 → 精选混合）：保留 M5 的 15m EMA50 × 4H EMA80 方向与金叉 / 死叉反手骨架，叠加 M9 的标准 6 开仓确认、标准 6（VWAP 1.5%）趋势市反向反手（方向相反时当根收盘平旧轮并同价反手开新一轮）与 BOLL 带宽分位倍率切换，并收紧确认与反手过滤；以下只列与 M5 不同的规则。**`,
+        text: `**本策略（${scheme.label}）是 M5 的混合变体（M5 → M9 → 精选混合）：保留 M5 的 15m EMA50 × 4H EMA80 方向与金叉 / 死叉反手骨架，叠加 M9 的标准 6 开仓确认、标准 6（VWAP ${hybridInfo.regimeVwap}）趋势市反向反手（方向相反时当根收盘平旧轮并同价反手开新一轮）与 BOLL 带宽分位倍率切换，并收紧确认与反手过滤；以下只列与 M5 不同的规则。**`,
       },
       {
         text: `**方向与开仓确认：**15m EMA50 × 4H EMA80 定方向；普通空仓开首单与反手后开仓要求标准 6 趋势确认（VWAP 偏离 ≥${hybridInfo.confirm} + OBV 20 根新高 / 新低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；止盈续单免确认（${hybridInfo.recheck}）。相对 M5 新增开仓确认与续单方向重判。`,
@@ -379,13 +394,13 @@ function buildM5DiffSection(
         text: hybridInfo.recheckText,
       },
       {
-        text: `**反手条件：**M5 的 15m EMA50 × 4H EMA80 交叉反手保留并追加过滤——需持仓满 ${hybridInfo.hold} 根 15m 且当根 15m BOLL 带宽分位 ≥${hybridInfo.band}；另叠加标准 6（VWAP 1.5%）趋势市反向反手（方向相反时当根收盘平旧轮并同价反手开新一轮，同向不操作、空仓不追）。`,
+        text: `**反手条件：**M5 的 15m EMA50 × 4H EMA80 交叉反手保留并追加过滤——需持仓满 ${hybridInfo.hold} 根 15m 且当根 15m BOLL 带宽分位 ≥${hybridInfo.band}；另叠加标准 6（VWAP ${hybridInfo.regimeVwap}）趋势市反向反手（方向相反时当根收盘平旧轮并同价反手开新一轮，同向不操作、空仓不追）。`,
       },
       {
-        text: `**参数与倍率：**固定止盈 ${hybridInfo.tp}（M5 0.8%）、硬止损 ${hybridInfo.stop}（M5 5%）、固定 ${hybridInfo.spacing} 间距（M5 1%）、2x 加仓、最多 7 层（M5 5 层）；每轮开首单时按 15m BOLL 带宽近 96 根分位 ≥${hybridInfo.threshold} 用 1.9x 软马丁、否则 2x 二叉马丁（M5 固定 2x），一轮内固定。`,
+        text: `**参数与倍率：**固定止盈 ${hybridInfo.tp}（${hybridInfo.tpScale}，M5 0.8%）、硬止损 ${hybridInfo.stop}（M5 5%）、固定 ${hybridInfo.spacing} 间距（M5 1%）、最多 ${hybridInfo.layers} 层（M5 5 层）；每轮开首单时按 15m BOLL 带宽近 96 根分位 ≥${hybridInfo.threshold} 用 ${hybridInfo.trendMult} 软马丁、否则 ${hybridInfo.rangeMult} 二叉马丁（M5 固定 2x），一轮内固定。`,
       },
       {
-        text: '与 M5 相同：15m EMA50 × 4H EMA80 趋势过滤开首单、以 2x 为基准的加仓框架（倍率在 1.9x / 2x 间按 BOLL 分位切换）、止盈与硬止损按规则整轮平仓。',
+        text: `与 M5 相同：15m EMA50 × 4H EMA80 趋势过滤开首单、以 ${hybridInfo.rangeMult} 为基准的加仓框架（倍率在 ${hybridInfo.trendMult} / ${hybridInfo.rangeMult} 间按 BOLL 分位切换）、止盈与硬止损按规则整轮平仓。`,
       },
     ],
   };
@@ -2740,7 +2755,7 @@ export function MartingaleView({
                         text: '「峰值保证金」= 单轮最高保证金占用 USDT / 占当轮权益%；「最大敞口」= 单轮峰值持仓名义 USDT / 占当轮权益%；「爆仓」附爆仓轮亏损合计；「最大浮亏」= 单轮持仓期间相对本轮起始权益的最大浮亏（含费用与资金费），百分比相对 100,000 本金；「最大回撤」先列已实现回撤，再列按 15m 收盘估值的含浮亏回撤；「平均层数」= 每轮平均用到的持仓层数 / 全周期最高层数；「跳过加仓」= 可用保证金不足而放弃的加仓次数；「最小强平缓冲」= 全周期持仓期间价格距强平价的最小百分比，越小说明曾越接近强平。',
                       },
                       {
-                        text: '「反手离场」拆开显示趋势反转反手（M5 / M9：15m EMA50 × 4H EMA80 金叉死叉，收盘平旧仓并反向开新仓；M9 还要求标准 6 趋势确认并放宽 VWAP 阈值且续单免重复确认；M10 沿用 M5、M11 沿用 M9 的反手与确认规则，并按 BOLL 趋势市切换本轮倍率）、趋势市反向止损（M8：按所选四档趋势市口径判定方向，与持仓相反时当根收盘价平旧轮，不在同一收盘价强制开仓，下一根 15m 收盘按 15m EMA50 × 4H EMA80 重新判断方向与开仓时机；同向不动、空仓不追）、趋势市反手（M13–M15：标准 6 VWAP 1.5% 反向信号出现时当根收盘平旧轮并同价反手开新一轮）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」= 回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。',
+                        text: '「反手离场」拆开显示趋势反转反手（M5 / M9：15m EMA50 × 4H EMA80 金叉死叉，收盘平旧仓并反向开新仓；M9 还要求标准 6 趋势确认并放宽 VWAP 阈值且续单免重复确认；M10 沿用 M5、M11 沿用 M9 的反手与确认规则，并按 BOLL 趋势市切换本轮倍率）、趋势市反向止损（M8：按所选四档趋势市口径判定方向，与持仓相反时当根收盘价平旧轮，不在同一收盘价强制开仓，下一根 15m 收盘按 15m EMA50 × 4H EMA80 重新判断方向与开仓时机；同向不动、空仓不追）、趋势市反手（M13–M15：标准 6 VWAP 1.0%–1.5% 反向信号出现时当根收盘平旧轮并同价反手开新一轮）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」= 回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。',
                       },
                       { text: MARTINGALE_SCORE_TIP },
                     ],

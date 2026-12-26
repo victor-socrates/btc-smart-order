@@ -1512,42 +1512,42 @@ function guideMartingale(
   };
   if (view === 'M13' || view === 'M14' || view === 'M15') {
     const meta = {
-      M13: { title: 'M13 · 趋势确认精选马丁 2x', vwap: '3.5%', spacing: '1%', stop: '8%', tp: '1%', hold: '8 根', band: '30%', threshold: '60%', recheck: true },
-      M14: { title: 'M14 · 高收益均衡趋势马丁 2x', vwap: '3.0%', spacing: '0.8%', stop: '8%', tp: '1%', hold: '8 根', band: '30%', threshold: '70%', recheck: true },
-      M15: { title: 'M15 · 超高胜率趋势确认马丁 2x', vwap: '3.5%', spacing: '1%', stop: '6%', tp: '0.6%', hold: '32 根', band: '40%', threshold: '60%', recheck: false },
+      M13: { title: 'M13 · 评分极值防守马丁', vwap: '4.5%', regimeVwap: '1.0%', spacing: '0.7%', stop: '5%', tp: '0.6%', hold: '32 根', band: '40%', threshold: '40%', trend: '1.8x', range: '1.9x', tpScale: '×1.2（0.72%）', layers: 8, recheck: true },
+      M14: { title: 'M14 · 均衡旗舰趋势马丁', vwap: '4.5%', regimeVwap: '1.5%', spacing: '0.6%', stop: '5%', tp: '0.6%', hold: '32 根', band: '40%', threshold: '80%', trend: '1.7x', range: '1.9x', tpScale: '×1.2（0.72%）', layers: 8, recheck: true },
+      M15: { title: 'M15 · 高收益趋势马丁', vwap: '3.5%', regimeVwap: '1.5%', spacing: '0.6%', stop: '5%', tp: '0.6%', hold: '32 根', band: '40%', threshold: '80%', trend: '1.7x', range: '1.9x', tpScale: '不放大（0.6%）', layers: 8, recheck: true },
     }[view];
     return {
       ...common,
       title: meta.title,
-      summary: `${meta.title} 是 M4 系列精选混合方案：M9 的 15m EMA50 × 4H EMA80 方向 + 金叉 / 死叉反手 + 止盈滚动续单骨架，叠加标准 6（VWAP 1.5%）趋势市反向反手；开仓趋势确认收紧到标准 6 的 24h VWAP 偏离 ≥${meta.vwap}%（OBV 20 新高/低 + ATR% 扩张 + 排除 V 反仍保留）；15m EMA50 × 4H EMA80 交叉反手要求持仓满 ${meta.hold} 且 15m BOLL 带宽分位 ≥${meta.band}%；每轮按 BOLL 带宽分位 ≥${meta.threshold} 切换 1.9x / 2x 倍率；固定 ${meta.spacing} 间距、2x 加仓、7 层、止盈 ${meta.tp}、硬止损 ${meta.stop}；止盈续单免确认（${meta.recheck ? '按 15m EMA50 × 4H EMA80 重判方向' : '延续上一轮方向'}）。推荐全仓 10x、每轮保证金预算 20,000 U。`,
+      summary: `${meta.title} 是 M4 系列精选混合方案：M9 的 15m EMA50 × 4H EMA80 方向 + 金叉 / 死叉反手 + 止盈滚动续单骨架，叠加标准 6（VWAP ${meta.regimeVwap}）趋势市反向反手；开仓趋势确认收紧到标准 6 的 24h VWAP 偏离 ≥${meta.vwap}%（OBV 20 新高/低 + ATR% 扩张 + 排除 V 反仍保留）；15m EMA50 × 4H EMA80 交叉反手要求持仓满 ${meta.hold} 且 15m BOLL 带宽分位 ≥${meta.band}%；每轮按 BOLL 带宽分位 ≥${meta.threshold} 切换 ${meta.trend} / ${meta.range} 倍率；固定 ${meta.spacing} 间距、${meta.layers} 层、止盈 ${meta.tp}（趋势市轮 ${meta.tpScale}）、硬止损 ${meta.stop}；止盈续单免确认（${meta.recheck ? '按 15m EMA50 × 4H EMA80 重判方向' : '延续上一轮方向'}）。推荐全仓 10x、每轮保证金预算 20,000 U。`,
       entries: [
         entry('ema', {
           params: `15m EMA50 × 4H EMA80 · 方向与交叉反手（持仓满 ${meta.hold} 且带宽分位 ≥${meta.band} 才反手）`,
           steps: [
             { stage: '过滤', text: '开首单 15m EMA50 ≥ 4H EMA80 做多、15m EMA50 < 4H EMA80 做空；普通开首单与反手后开仓需通过标准 6 趋势确认（24h VWAP 偏离 ≥' + meta.vwap + ' + OBV 创 20 根新高/低 + ATR% 高于近 20 根均值 + 排除 V 反插针），未确认保持空仓。' },
-            { stage: '平仓', text: `15m EMA50 × 4H EMA80 金叉 / 死叉时，需同时满足持仓至少 ${meta.hold} 15m 与 15m BOLL 带宽分位 ≥${meta.band} 才在当根 15m 收盘平旧轮并按新方向同价开新一轮；另叠加标准 6（VWAP 1.5%）趋势市反向反手，信号与持仓相反时当根收盘平旧轮并同价反手。` },
+            { stage: '平仓', text: `15m EMA50 × 4H EMA80 金叉 / 死叉时，需同时满足持仓至少 ${meta.hold} 15m 与 15m BOLL 带宽分位 ≥${meta.band} 才在当根 15m 收盘平旧轮并按新方向同价开新一轮；另叠加标准 6（VWAP ${meta.regimeVwap}）趋势市反向反手，信号与持仓相反时当根收盘平旧轮并同价反手。` },
           ],
-          pitfalls: ['收紧 VWAP 阈值与增加持仓冷却后交易次数显著减少（约 600–1300 轮），单年样本变少；参数来自样本内搜索，存在过拟合与行情切换衰减风险。'],
+          pitfalls: ['收紧 VWAP 阈值与增加持仓冷却后交易次数明显减少（约 700–1600 轮），单年样本变少；参数来自样本内搜索，存在过拟合与行情切换衰减风险。'],
         }),
         entry('boll', {
-          params: `BOLL(20, 2) · 15m 带宽近 96 根分位：≥${meta.threshold}% 用 1.9x、否则 2x；交叉反手需 ≥${meta.band}%`,
+          params: `BOLL(20, 2) · 15m 带宽近 96 根分位：≥${meta.threshold}% 用 ${meta.trend}、否则 ${meta.range}；交叉反手需 ≥${meta.band}%；趋势市轮止盈 ${meta.tpScale}`,
           steps: [
-            { stage: '开仓', text: `每轮开首单（含止盈续单与反手后重新开仓）按 BOLL(20,2) 带宽近 96 根（不含当根）分位选择本轮倍率：≥${meta.threshold}% 使用 1.9x 软马丁，否则 2x 二叉马丁；一轮内固定。` },
+            { stage: '开仓', text: `每轮开首单（含止盈续单与反手后重新开仓）按 BOLL(20,2) 带宽近 96 根（不含当根）分位选择本轮倍率：≥${meta.threshold}% 使用 ${meta.trend} 软马丁，否则 ${meta.range}；趋势市轮止盈放大 ${meta.tpScale}；一轮内固定。` },
             { stage: '过滤', text: `15m EMA50 × 4H EMA80 交叉反手只在 15m BOLL 带宽分位 ≥${meta.band}% 时允许，降低震荡市来回反手；止盈续单免重复趋势确认。` },
           ],
-          pitfalls: ['BOLL 只用于选择本轮倍率与过滤反手，不单独判断方向；阈值来自样本内对比，不宜外推到其他市况。'],
+          pitfalls: ['BOLL 只用于选择本轮倍率与过滤反手，不单独判断方向；阈值与倍率来自样本内对比，不宜外推到其他市况。'],
         }),
         entry('volume', {
           params: '标准 6：24h VWAP + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反',
           steps: [
-            { stage: '过滤', text: `开首单确认要求 24h VWAP 偏离 ≥${meta.vwap}（做空镜像 ≤-${meta.vwap}）、OBV 创 20 根新高/低、ATR% 高于近 20 根 ATR% 均值且非 V 反插针；趋势市反向反手使用标准 6 默认 VWAP 1.5% 口径。` },
+            { stage: '过滤', text: `开首单确认要求 24h VWAP 偏离 ≥${meta.vwap}（做空镜像 ≤-${meta.vwap}）、OBV 创 20 根新高/低、ATR% 高于近 20 根 ATR% 均值且非 V 反插针；趋势市反向反手使用标准 6 VWAP ${meta.regimeVwap} 口径。` },
           ],
-          pitfalls: ['VWAP 阈值收紧到 3.0%–3.5% 会明显减少信号、提高胜率与盈亏比，但也可能错过趋势早年段；阈值需按样本外验证。'],
+          pitfalls: ['VWAP 阈值收紧到 3.5%–4.5% 会明显减少信号、提高胜率与盈亏比，但也可能错过趋势早年段；阈值需按样本外验证。'],
         }),
         entry('kline', {
-          params: `15m 已收盘 K 线 · 全仓 10x · 每轮保证金 20,000 U（推荐）· 7 层 · 2x · 固定 ${meta.spacing} 间距 · 止盈 ${meta.tp} · 硬止损 ${meta.stop}`,
+          params: `15m 已收盘 K 线 · 全仓 10x · 每轮保证金 20,000 U（推荐）· ${meta.layers} 层 · ${meta.trend}/${meta.range} · 固定 ${meta.spacing} 间距 · 止盈 ${meta.tp} · 硬止损 ${meta.stop}`,
           steps: [
-            { stage: '开仓', text: `空仓时按 15m EMA50 × 4H EMA80 方向并通过收紧版标准 6 确认后开首单；每轮开首单按 BOLL 带宽分位选择 1.9x / 2x 倍率，2x 加仓、最多 7 层、固定 ${meta.spacing} 间距。` },
+            { stage: '开仓', text: `空仓时按 15m EMA50 × 4H EMA80 方向并通过收紧版标准 6 确认后开首单；每轮开首单按 BOLL 带宽分位选择 ${meta.trend} / ${meta.range} 倍率，固定 ${meta.spacing} 间距、最多 ${meta.layers} 层。` },
             { stage: '平仓', text: `多头均价 +${meta.tp} / 空头均价 −${meta.tp} 止盈滚动续单（${meta.recheck ? '按 15m EMA50 × 4H EMA80 重判方向，反向整轮全平后同价开新方向' : '方向延续上一轮'}）；相对持仓均价反向 ${meta.stop} 硬止损；15m EMA50 × 4H EMA80 交叉反手需持仓满 ${meta.hold} 且带宽分位 ≥${meta.band}%，标准 6 趋势市反向信号则立即同价反手。` },
           ],
           pitfalls: [...MG_RISK_PITFALLS, `20,000 U 口径下成本与回撤同步放大；${meta.title} 的 20,000 U 样本内结果不代表未来，需样本外 / 小资金复核。`],
@@ -1988,7 +1988,7 @@ function guideMartingale(
             },
           ],
           pitfalls: [
-            '四档趋势阈值来自 docs/trend-regime-review-2026-12-23.md 的同一段 2025-01 至 2026-12 样本内统计，报告正确率是 K 线状态 / 事件口径，不等价于马丁持仓路径的净收益；震荡市假信号会带来来回止损，下一根按 EMA 重判后可能再次开回原方向，随后仍可能被再次反向信号打穿。',
+            '四档趋势阈值来自 docs/BTC趋势市判断标准实证评估-2025-2026.md 的同一段 2025-01 至 2026-12 样本内统计，报告正确率是 K 线状态 / 事件口径，不等价于马丁持仓路径的净收益；震荡市假信号会带来来回止损，下一根按 EMA 重判后可能再次开回原方向，随后仍可能被再次反向信号打穿。',
           ],
         }),
         entry('adx', {

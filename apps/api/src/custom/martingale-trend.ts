@@ -89,7 +89,7 @@ export function buildHtfSmaSeries(
  * - two_stage：标准 8b 且（标准 6 或标准 7d：OBV 20 新高/低 + RSI≥60/≤40 + ADX≥20）
  * - steady：标准 7d 稳健版（OBV 创 20 根新高/低 + RSI≥60/≤40 + ADX≥20）
  *
- * 公式与 docs/trend-regime-review-2026-12-23.md 口径一致。
+ * 公式与 docs/BTC趋势市判断标准实证评估-2025-2026.md 口径一致。
  */
 export type MartingaleTrendMode =
   | 'early'

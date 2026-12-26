@@ -195,6 +195,6 @@ MA5 = (150 + 180 + 110 + 130 + 160) / 5 = 730 / 5 = 146
 
 ## 九、依据与未覆盖
 
-- 均量公式与 MA 相同，为公开标准算法；项目实现见前端 `apps/web/src/features/market/lib/indicators.ts`（配置默认 `MA5 / MA10`）与 `ChartPanel.tsx` 的 MAVOL 指标模板；成交量基准口径与 `apps/api/src/signals/strategies.ts` 的 `volMa5 / volMa10`、趋势复盘报告 `docs/trend-regime-review-2026-12-23.md` 的量比定义一致。
+- 均量公式与 MA 相同，为公开标准算法；项目实现见前端 `apps/web/src/features/market/lib/indicators.ts`（配置默认 `MA5 / MA10`）与 `ChartPanel.tsx` 的 MAVOL 指标模板；成交量基准口径与 `apps/api/src/signals/strategies.ts` 的 `volMa5 / volMa10`、趋势复盘报告 `docs/BTC趋势市判断标准实证评估-2025-2026.md` 的量比定义一致。
 - 文中数值为可手算复现的合成数据，不代表任何真实标的；图中走势为合成示例。
 - 未覆盖：不同交易所 / 合约成交量口径差异、缩量的量化分档、量价背离的精确阈值、放量在低流动性时段的失真程度。

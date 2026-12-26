@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="500" viewBox="0 0 880 500" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="880" height="500" rx="14" fill="#0f172a"/>
+  <text x="70" y="34" fill="#e2e8f0" font-size="18" font-weight="700">M4 系列：综合评分 vs 净盈亏</text>
+  <text x="70" y="54" fill="#94a3b8" font-size="12">口径：2025-01-01 → 2026-12-26 · 全仓 10x · 每轮保证金预算 20,000 USDT · 含手续费与资金费 · 样本内回测</text>
+  <rect x="70" y="64" width="770" height="366" fill="#111c33" stroke="#1e293b"/>
+  <line x1="70" y1="64" x2="70" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="70" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">0</text>
+  <line x1="198.33333333333331" y1="64" x2="198.33333333333331" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="198.33333333333331" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">50k</text>
+  <line x1="326.66666666666663" y1="64" x2="326.66666666666663" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="326.66666666666663" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">100k</text>
+  <line x1="455" y1="64" x2="455" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="455" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">150k</text>
+  <line x1="583.3333333333333" y1="64" x2="583.3333333333333" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="583.3333333333333" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">200k</text>
+  <line x1="711.6666666666667" y1="64" x2="711.6666666666667" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="711.6666666666667" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">250k</text>
+  <line x1="840" y1="64" x2="840" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="840" y="452" fill="#94a3b8" font-size="11" text-anchor="middle">300k</text>
+  <line x1="70" y1="430" x2="840" y2="430" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="434" fill="#94a3b8" font-size="11" text-anchor="end">90</text>
+  <line x1="70" y1="393.4" x2="840" y2="393.4" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="397.4" fill="#94a3b8" font-size="11" text-anchor="end">91</text>
+  <line x1="70" y1="356.8" x2="840" y2="356.8" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="360.8" fill="#94a3b8" font-size="11" text-anchor="end">92</text>
+  <line x1="70" y1="320.2" x2="840" y2="320.2" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="324.2" fill="#94a3b8" font-size="11" text-anchor="end">93</text>
+  <line x1="70" y1="283.6" x2="840" y2="283.6" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="287.6" fill="#94a3b8" font-size="11" text-anchor="end">94</text>
+  <line x1="70" y1="247" x2="840" y2="247" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="251" fill="#94a3b8" font-size="11" text-anchor="end">95</text>
+  <line x1="70" y1="210.4" x2="840" y2="210.4" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="214.4" fill="#94a3b8" font-size="11" text-anchor="end">96</text>
+  <line x1="70" y1="173.8" x2="840" y2="173.8" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="177.8" fill="#94a3b8" font-size="11" text-anchor="end">97</text>
+  <line x1="70" y1="137.2" x2="840" y2="137.2" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="141.2" fill="#94a3b8" font-size="11" text-anchor="end">98</text>
+  <line x1="70" y1="100.59999999999997" x2="840" y2="100.59999999999997" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="104.59999999999997" fill="#94a3b8" font-size="11" text-anchor="end">99</text>
+  <line x1="70" y1="64" x2="840" y2="64" stroke="#1e293b" stroke-width="1"/>
+  <text x="60" y="68" fill="#94a3b8" font-size="11" text-anchor="end">100</text>
+  <text x="455" y="478" fill="#cbd5e1" font-size="12" text-anchor="middle">净盈亏（USDT）</text>
+  <text x="20" y="247" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 20 247)">综合评分（100 分制）</text>
+  <line x1="70" y1="247" x2="840" y2="247" stroke="#475569" stroke-dasharray="5 5" stroke-width="1"/>
+  <line x1="519.3874000000001" y1="64" x2="519.3874000000001" y2="430" stroke="#475569" stroke-dasharray="5 5" stroke-width="1"/>
+  <text x="832" y="241" fill="#64748b" font-size="11" text-anchor="end">评分 95（M15 水平）</text>
+  <text x="525.3874000000001" y="80" fill="#64748b" font-size="11">净 +175k（M14 水平）</text>
+  <circle cx="353.1" cy="334.8" r="7" fill="#94a3b8" stroke="#0f172a" stroke-width="2"/>
+  <text x="345.1" y="356.8" fill="#cbd5e1" font-size="12" font-weight="500" text-anchor="middle">M13</text>
+  <circle cx="519.4" cy="337.0" r="7" fill="#94a3b8" stroke="#0f172a" stroke-width="2"/>
+  <text x="519.4" y="323.0" fill="#cbd5e1" font-size="12" font-weight="500" text-anchor="middle">M14</text>
+  <circle cx="386.0" cy="229.5" r="7" fill="#94a3b8" stroke="#0f172a" stroke-width="2"/>
+  <text x="374.0" y="215.5" fill="#cbd5e1" font-size="12" font-weight="500" text-anchor="middle">M15</text>
+  <circle cx="483.6" cy="100.6" r="9" fill="#0ea5e9" stroke="#0f172a" stroke-width="2"/>
+  <text x="469.6" y="86.6" fill="#f8fafc" font-size="13" font-weight="700" text-anchor="end">S161 新方案1</text>
+  <text x="469.6" y="101.6" fill="#94a3b8" font-size="11" text-anchor="end">评分 99.0 · 净 +161.1k</text>
+  <circle cx="594.3" cy="144.7" r="9" fill="#16a34a" stroke="#0f172a" stroke-width="2"/>
+  <text x="608.3" y="149.7" fill="#f8fafc" font-size="13" font-weight="700" text-anchor="start">S204 新方案2</text>
+  <text x="608.3" y="164.7" fill="#94a3b8" font-size="11" text-anchor="start">评分 97.8 · 净 +204.3k</text>
+  <circle cx="767.0" cy="244.0" r="9" fill="#f97316" stroke="#0f172a" stroke-width="2"/>
+  <text x="757.0" y="228.0" fill="#f8fafc" font-size="13" font-weight="700" text-anchor="end">S272 新方案3</text>
+  <text x="757.0" y="243.0" fill="#94a3b8" font-size="11" text-anchor="end">评分 95.1 · 净 +271.6k</text>
+  <circle cx="89" cy="82" r="5" fill="#94a3b8"/>
+  <text x="100" y="86" fill="#cbd5e1" font-size="11">基准 M13 / M14 / M15</text>
+  <circle cx="89" cy="102" r="5" fill="#0ea5e9"/>
+  <text x="100" y="106" fill="#cbd5e1" font-size="11">新方案 1 · S161（评分 99）</text>
+  <circle cx="89" cy="122" r="5" fill="#16a34a"/>
+  <text x="100" y="126" fill="#cbd5e1" font-size="11">新方案 2 · S204（评分 98）</text>
+  <circle cx="89" cy="142" r="5" fill="#f97316"/>
+  <text x="100" y="146" fill="#cbd5e1" font-size="11">新方案 3 · S272（评分 95）</text>
+</svg>

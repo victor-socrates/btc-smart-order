@@ -203,6 +203,6 @@ VWAP = 40,720 ÷ 400 = 101.80
 
 ## 九、依据与未覆盖
 
-- VWAP 为行情软件与机构执行的通行口径；"24h 滚动 VWAP（96 根 15m，典型价按成交量加权）"是常见滚动变体。项目实现见 `apps/api/src/custom/martingale-trend.ts`（滚动计算与偏离阈值）与 `docs/trend-regime-review-2026-12-23.md`（单条件与组合统计口径）；策略阈值见 `apps/api/src/custom/martingale.service.ts`。
+- VWAP 为行情软件与机构执行的通行口径；"24h 滚动 VWAP（96 根 15m，典型价按成交量加权）"是常见滚动变体。项目实现见 `apps/api/src/custom/martingale-trend.ts`（滚动计算与偏离阈值）与 `docs/BTC趋势市判断标准实证评估-2025-2026.md`（单条件与组合统计口径）；策略阈值见 `apps/api/src/custom/martingale.service.ts`。
 - 文中数值为可手算复现的合成数据，图中走势为合成示例，不代表任何真实标的。
 - 未覆盖：逐笔成交 VWAP（成交额 ÷ 成交量）、锚定 VWAP（Anchored VWAP）、时间衰减加权 VWAP 与等权滚动 VWAP 的响应速度对比、不同窗口（48 / 96 / 192 根）与阈值（0.7% / 1.0% / 1.5% / 3.5%）的样本外验证。

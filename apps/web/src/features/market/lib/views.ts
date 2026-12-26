@@ -341,7 +341,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M13',
-    label: 'M13 · 趋势确认精选：标准 6 确认 VWAP 3.5% + 交叉反手需持仓≥8 根且带宽≥30% + BOLL≥60% 切 1.9x/2x · 7 层 · 止盈 1% / 硬止损',
+    label: 'M13 · 评分极值防守：标准 6 确认 VWAP 4.5% + 趋势市反手 1.0% + BOLL≥40% 切 1.8x/1.9x 且止盈 ×1.2 · 8 层 · 0.7% 间距 · 止盈 0.6% / 硬止损 5%',
     icon: ShieldAlert,
     tech: [
       { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
@@ -353,7 +353,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M14',
-    label: 'M14 · 高收益均衡：标准 6 确认 VWAP 3.0% + 0.8% 间距 + 交叉反手需持仓≥8 根且带宽≥30% + BOLL≥70% 切 1.9x/2x · 7 层 · 止盈 1% / 硬止损',
+    label: 'M14 · 均衡旗舰：标准 6 确认 VWAP 4.5% + 趋势市反手 1.5% + BOLL≥80% 切 1.7x/1.9x 且止盈 ×1.2 · 8 层 · 0.6% 间距 · 止盈 0.6% / 硬止损 5%',
     icon: ShieldAlert,
     tech: [
       { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
@@ -365,7 +365,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M15',
-    label: 'M15 · 超高胜率：标准 6 确认 VWAP 3.5% + 交叉反手需持仓≥32 根且带宽≥40% + BOLL≥60% 切 1.9x/2x · 7 层 · 止盈 0.6% / 硬止损',
+    label: 'M15 · 高收益：标准 6 确认 VWAP 3.5% + 趋势市反手 1.5% + BOLL≥80% 切 1.7x/1.9x · 8 层 · 0.6% 间距 · 止盈 0.6% / 硬止损 5%',
     icon: ShieldAlert,
     tech: [
       { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },

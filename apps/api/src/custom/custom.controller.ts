@@ -55,7 +55,7 @@ export class CustomController {
     return this.fearGreedStrategy.run();
   }
 
-  /** 八、合约马丁格尔（2025-01-01 起全部，16 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 / M11 / M12 硬止损档位，budget=10000|20000 控制每轮保证金预算；M13 / M14 / M15 为 M4 系列精选混合方案，固定 7 层与止盈 / 止损） */
+  /** 八、合约马丁格尔（2025-01-01 起全部，16 套方案逐套回测 + 风险建模；margin=isolated|cross，layers=5|8|10，tp=0.8|1|2|3，rule=early|accurate|two_stage|steady 控制 M8 趋势市口径，atr=2|3|4|6|8|10 控制 M3 / M3L 动态间距倍数，stop=3|5|8 覆盖 M5 / M6 / M7 / M9 / M10 / M11 / M12 硬止损档位，budget=10000|20000 控制每轮保证金预算；M13 / M14 / M15 为 M4 系列精选混合方案，固定 8 层与止盈 / 止损） */
   @Get('martingale-scan')
   martingaleScan(
     @Query('scheme') scheme?: string,
