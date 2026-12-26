@@ -152,7 +152,7 @@ export interface KdjResonanceResult {
 
 export type EmaTrendLeverage = 1 | 3 | 5 | 8 | 10;
 export type EmaTrendMarginMode = 'isolated' | 'cross';
-/** 均线口径：ema = EMA20/60，ma = MA20/60 */
+/** 均线口径：ema = 15m EMA50 × 4H EMA80，ma = 15m MA50 × 4H MA80 */
 export type TrendMethod = 'ema' | 'ma';
 
 export interface EmaTrendResult {
@@ -527,6 +527,10 @@ export interface MartingaleResponse {
     atrMultiple: number;
     emaFast: number;
     emaSlow: number;
+    m4EmaFast: number;
+    m4EmaSlow: number;
+    m4EmaFastTimeframe: '15m';
+    m4EmaSlowTimeframe: '4h';
     warmupBars: number;
     fundingInterval: string;
     m8Rule: MartingaleTrendRule;
@@ -688,4 +692,101 @@ export interface RegimeMartingaleResponse {
     maxCombinedMarginUsed: number;
   };
   result: MartingaleResult;
+}
+
+export type TrendResonanceSchemeId = 'TM1' | 'TM2' | 'TM3' | 'TM4' | 'TM5' | 'TM6';
+export type TrendResonanceLeverage = 3 | 5 | 8 | 10;
+export type TrendResonanceMarginBudget = 10_000 | 20_000;
+export type TrendResonanceLayerOption = 5 | 8 | 10;
+export type TrendResonanceTakeProfitTier = 1 | 1.2 | 1.5 | 2 | 3;
+/** 硬止损档位（%）：0 = 不设，由全仓强平兜底 */
+export type TrendResonanceStopLossTier = 0 | 5 | 8 | 10 | 12 | 15;
+
+export interface TrendResonanceScheme {
+  id: TrendResonanceSchemeId;
+  label: string;
+  shortLabel: string;
+  category: string;
+  summary: string;
+  rules: string[];
+  params: {
+    directionFilter: string;
+    directionLabel: string;
+    adxRangeMax: number;
+    entryTimeframe: '15m' | '1h';
+    atr1hMultiple: number;
+    multiplier: number;
+    fibSequence: boolean;
+    maxLayers: number;
+    layerWeights: number[];
+    layerNotionals: number[];
+    totalNotional: number;
+    midBandExit: boolean;
+    takeProfitPct: number;
+    stopLossPct: number | null;
+    leverage: number;
+    marginMode: MartingaleMarginMode;
+    marginBudget: number;
+    rsiBuyMax: number;
+    rsiSellMin: number;
+  };
+  signals: {
+    ts: number;
+    side: 'long' | 'short';
+    label: string;
+    note: string;
+  }[];
+  result: MartingaleResult;
+  yearly: { year: number; pnl: number; trades: number }[];
+  exitSummary: {
+    tp: number;
+    midBand: number;
+    stop: number;
+    liquidation: number;
+  };
+  fees: number;
+  orders: number;
+  flatRatioPct: number;
+}
+
+export interface TrendResonanceResponse {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  label: string;
+  summary: string;
+  params: {
+    principal: number;
+    leverage: number;
+    marginMode: MartingaleMarginMode;
+    marginBudget: number;
+    maxLayers: number;
+    takeProfitPct: number;
+    stopLossPct: number | null;
+    feeRate: number;
+    maintenanceMarginRate: number;
+    atrPeriod: number;
+    adxRangeMax: number;
+    rsiBuyMax: number;
+    rsiSellMin: number;
+  };
+  leverageOptions: readonly number[];
+  marginBudgetOptions: readonly number[];
+  layerOptions: readonly number[];
+  takeProfitOptions: readonly number[];
+  stopLossOptions: readonly number[];
+  funding: {
+    points: number;
+    from: number | null;
+    to: number | null;
+    note: string;
+  };
+  schemes: TrendResonanceScheme[];
+  riskNotes: string[];
+  overfitNote: string;
 }

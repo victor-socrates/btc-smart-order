@@ -19,13 +19,13 @@ const TIMEFRAME = '15m';
 const POLL_MS = 10_000;
 /** 启动时回放多少根历史 K 线来预热纸面账户（≥500 才能覆盖策略 F 的 480 根筹码窗口） */
 const REPLAY_BARS = 500;
-/** 需要至少 60 根历史才能把 EMA60 / ADX 算稳 */
-const MIN_BARS = 60;
+/** 4H EMA80 需要约 1280 根 15m 预热 */
+const MIN_BARS = 1300;
 /**
- * 实时评估用的指标预热窗口，与图表默认根数（1000）无关：
- * 策略 F 的筹码分布要 480 根，这里取 500 刚好够用，再大只会拖慢每 10 秒一次的轮询。
+ * 实时评估用的指标预热窗口：
+ * 策略 B 的 4H EMA80 需要约 1280 根 15m，再叠加策略 F 的 480 根筹码窗口，取 1800 以保证慢线有效。
  */
-const WARMUP_BARS = 500;
+const WARMUP_BARS = 1800;
 const KEEP_SIGNALS = 40;
 
 @Injectable()
@@ -91,18 +91,18 @@ export class SignalsService implements OnModuleInit, OnModuleDestroy {
       const candles = await this.loadClosed();
       if (candles.length < MIN_BARS) return;
 
-      const replay = candles.slice(-REPLAY_BARS);
-      for (let i = MIN_BARS; i < replay.length; i += 1) {
-        const slice = replay.slice(0, i + 1);
-        const bar = replay[i];
+      const replayStart = Math.max(0, candles.length - REPLAY_BARS);
+      for (let i = replayStart; i < candles.length; i += 1) {
+        const slice = candles.slice(0, i + 1);
+        const bar = candles[i];
         this.runStrategies(slice, bar, true);
       }
 
-      this.replayBars = replay.length;
-      this.barTs = replay[replay.length - 1].timestamp;
+      this.replayBars = candles.length - replayStart;
+      this.barTs = candles[candles.length - 1].timestamp;
       this.lastBarTs = this.barTs;
       this.logger.log(
-        `信号引擎已预热：回放 ${replay.length} 根 15m K 线，` +
+        `信号引擎已预热：回放 ${this.replayBars} 根 15m K 线（指标预热 ${candles.length} 根），` +
           `A ${this.paperService.getState('A').trades.length} 笔 / ` +
           `B ${this.paperService.getState('B').trades.length} 笔 / ` +
           `C ${this.paperService.getState('C').trades.length} 笔 / ` +

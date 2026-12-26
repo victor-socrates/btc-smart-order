@@ -25,6 +25,11 @@ import type {
   MartingaleAtrMultiple,
   MartingaleMarginBudget,
   MartingaleMarginMode,
+  TrendResonanceLayerOption,
+  TrendResonanceLeverage,
+  TrendResonanceMarginBudget,
+  TrendResonanceStopLossTier,
+  TrendResonanceTakeProfitTier,
 } from '@/types/custom';
 import type { Timeframe } from '@/types/market';
 
@@ -95,6 +100,150 @@ const DEFAULT_MARTINGALE_STOP_LOSS: MartingaleStopLossTier = 0;
 const DEFAULT_MARTINGALE_ATR: MartingaleAtrMultiple = 2;
 const DEFAULT_MARTINGALE_MARGIN_BUDGET: MartingaleMarginBudget = 10_000;
 const DEFAULT_MARTINGALE_M8_RULE: MartingaleTrendRule = 'early';
+/** 十、多周期趋势共振马丁参数记忆：策略页与汇总页共用 */
+const TREND_RESONANCE_MARGIN_KEY = 'btc-smart-order:trend-resonance-margin';
+const TREND_RESONANCE_LEVERAGE_KEY = 'btc-smart-order:trend-resonance-leverage';
+const TREND_RESONANCE_LAYERS_KEY = 'btc-smart-order:trend-resonance-layers';
+const TREND_RESONANCE_TP_KEY = 'btc-smart-order:trend-resonance-tp';
+const TREND_RESONANCE_SL_KEY = 'btc-smart-order:trend-resonance-stop-loss';
+const TREND_RESONANCE_BUDGET_KEY = 'btc-smart-order:trend-resonance-budget';
+const TREND_RESONANCE_LEVERAGE_OPTIONS: TrendResonanceLeverage[] = [3, 5, 8, 10];
+const TREND_RESONANCE_LAYER_OPTIONS: TrendResonanceLayerOption[] = [5, 8, 10];
+const TREND_RESONANCE_TP_OPTIONS: TrendResonanceTakeProfitTier[] = [
+  1, 1.2, 1.5, 2, 3,
+];
+const TREND_RESONANCE_SL_OPTIONS: TrendResonanceStopLossTier[] = [
+  0, 5, 8, 10, 12, 15,
+];
+const TREND_RESONANCE_BUDGET_OPTIONS: TrendResonanceMarginBudget[] = [
+  10_000, 20_000,
+];
+const DEFAULT_TREND_RESONANCE_MARGIN: MartingaleMarginMode = 'cross';
+const DEFAULT_TREND_RESONANCE_LEVERAGE: TrendResonanceLeverage = 10;
+const DEFAULT_TREND_RESONANCE_LAYERS: TrendResonanceLayerOption = 5;
+const DEFAULT_TREND_RESONANCE_TP: TrendResonanceTakeProfitTier = 1.2;
+const DEFAULT_TREND_RESONANCE_SL: TrendResonanceStopLossTier = 0;
+const DEFAULT_TREND_RESONANCE_BUDGET: TrendResonanceMarginBudget = 10_000;
+
+function loadTrendResonanceMargin(): MartingaleMarginMode {
+  try {
+    const saved = window.localStorage.getItem(TREND_RESONANCE_MARGIN_KEY);
+    if (saved === 'isolated' || saved === 'cross') return saved;
+  } catch {
+    // 隐私模式退回默认全仓
+  }
+  return DEFAULT_TREND_RESONANCE_MARGIN;
+}
+
+function saveTrendResonanceMargin(mode: MartingaleMarginMode): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_MARGIN_KEY, mode);
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+function loadTrendResonanceLeverage(): TrendResonanceLeverage {
+  try {
+    const saved = Number(window.localStorage.getItem(TREND_RESONANCE_LEVERAGE_KEY));
+    if (TREND_RESONANCE_LEVERAGE_OPTIONS.includes(saved as TrendResonanceLeverage)) {
+      return saved as TrendResonanceLeverage;
+    }
+  } catch {
+    // 隐私模式退回默认杠杆
+  }
+  return DEFAULT_TREND_RESONANCE_LEVERAGE;
+}
+
+function saveTrendResonanceLeverage(leverage: TrendResonanceLeverage): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_LEVERAGE_KEY, String(leverage));
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+function loadTrendResonanceLayers(): TrendResonanceLayerOption {
+  try {
+    const saved = Number(window.localStorage.getItem(TREND_RESONANCE_LAYERS_KEY));
+    if (TREND_RESONANCE_LAYER_OPTIONS.includes(saved as TrendResonanceLayerOption)) {
+      return saved as TrendResonanceLayerOption;
+    }
+  } catch {
+    // 隐私模式退回默认层数
+  }
+  return DEFAULT_TREND_RESONANCE_LAYERS;
+}
+
+function saveTrendResonanceLayers(layers: TrendResonanceLayerOption): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_LAYERS_KEY, String(layers));
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+function loadTrendResonanceTakeProfit(): TrendResonanceTakeProfitTier {
+  try {
+    const saved = Number(window.localStorage.getItem(TREND_RESONANCE_TP_KEY));
+    if (TREND_RESONANCE_TP_OPTIONS.includes(saved as TrendResonanceTakeProfitTier)) {
+      return saved as TrendResonanceTakeProfitTier;
+    }
+  } catch {
+    // 隐私模式退回默认止盈档位
+  }
+  return DEFAULT_TREND_RESONANCE_TP;
+}
+
+function saveTrendResonanceTakeProfit(tier: TrendResonanceTakeProfitTier): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_TP_KEY, String(tier));
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+function loadTrendResonanceStopLoss(): TrendResonanceStopLossTier {
+  try {
+    const saved = Number(window.localStorage.getItem(TREND_RESONANCE_SL_KEY));
+    if (TREND_RESONANCE_SL_OPTIONS.includes(saved as TrendResonanceStopLossTier)) {
+      return saved as TrendResonanceStopLossTier;
+    }
+  } catch {
+    // 隐私模式退回默认不设硬止损
+  }
+  return DEFAULT_TREND_RESONANCE_SL;
+}
+
+function saveTrendResonanceStopLoss(tier: TrendResonanceStopLossTier): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_SL_KEY, String(tier));
+  } catch {
+    // 忽略写入失败
+  }
+}
+
+function loadTrendResonanceBudget(): TrendResonanceMarginBudget {
+  try {
+    const saved = Number(window.localStorage.getItem(TREND_RESONANCE_BUDGET_KEY));
+    if (
+      TREND_RESONANCE_BUDGET_OPTIONS.includes(saved as TrendResonanceMarginBudget)
+    ) {
+      return saved as TrendResonanceMarginBudget;
+    }
+  } catch {
+    // 隐私模式退回默认保证金预算
+  }
+  return DEFAULT_TREND_RESONANCE_BUDGET;
+}
+
+function saveTrendResonanceBudget(budget: TrendResonanceMarginBudget): void {
+  try {
+    window.localStorage.setItem(TREND_RESONANCE_BUDGET_KEY, String(budget));
+  } catch {
+    // 忽略写入失败
+  }
+}
 /** 已下线的周期 → 仍然存在的近似周期；旧记忆按这张表回落，别让请求被服务端拒绝 */
 const LEGACY_TIMEFRAMES: Record<string, Timeframe> = {
   '1s': '1m',
@@ -496,6 +645,13 @@ interface PreferencesState {
   /** 所有马丁合约统一的每轮保证金预算：1 万 U（默认）/ 2 万 U */
   martingaleMarginBudget: MartingaleMarginBudget;
   martingaleM8Rule: MartingaleTrendRule;
+  /** 十、多周期趋势共振马丁：默认全仓 10x、每轮最大保证金 1 万 U（可选 2 万）、止盈 1.2%、硬止损不设 */
+  trendResonanceMarginMode: MartingaleMarginMode;
+  trendResonanceLeverage: TrendResonanceLeverage;
+  trendResonanceLayers: TrendResonanceLayerOption;
+  trendResonanceTakeProfit: TrendResonanceTakeProfitTier;
+  trendResonanceStopLossTier: TrendResonanceStopLossTier;
+  trendResonanceMarginBudget: TrendResonanceMarginBudget;
   setTheme: (theme: Theme) => void;
   setColorMode: (colorMode: ColorMode) => void;
   setIndicators: (indicators: IndicatorConfig) => void;
@@ -514,6 +670,12 @@ interface PreferencesState {
   setMartingaleAtrMultiple: (multiple: MartingaleAtrMultiple) => void;
   setMartingaleMarginBudget: (budget: MartingaleMarginBudget) => void;
   setMartingaleM8Rule: (rule: MartingaleTrendRule) => void;
+  setTrendResonanceMarginMode: (mode: MartingaleMarginMode) => void;
+  setTrendResonanceLeverage: (leverage: TrendResonanceLeverage) => void;
+  setTrendResonanceLayers: (layers: TrendResonanceLayerOption) => void;
+  setTrendResonanceTakeProfit: (tier: TrendResonanceTakeProfitTier) => void;
+  setTrendResonanceStopLossTier: (tier: TrendResonanceStopLossTier) => void;
+  setTrendResonanceMarginBudget: (budget: TrendResonanceMarginBudget) => void;
 }
 
 export const usePreferences = create<PreferencesState>((set) => ({
@@ -535,6 +697,12 @@ export const usePreferences = create<PreferencesState>((set) => ({
   martingaleAtrMultiple: loadMartingaleAtrMultiple(),
   martingaleMarginBudget: loadMartingaleMarginBudget(),
   martingaleM8Rule: loadMartingaleM8Rule(),
+  trendResonanceMarginMode: loadTrendResonanceMargin(),
+  trendResonanceLeverage: loadTrendResonanceLeverage(),
+  trendResonanceLayers: loadTrendResonanceLayers(),
+  trendResonanceTakeProfit: loadTrendResonanceTakeProfit(),
+  trendResonanceStopLossTier: loadTrendResonanceStopLoss(),
+  trendResonanceMarginBudget: loadTrendResonanceBudget(),
   setTheme: (theme) => set({ theme }),
   setColorMode: (colorMode) => set({ colorMode }),
   setIndicators: (indicators) => {
@@ -600,5 +768,29 @@ export const usePreferences = create<PreferencesState>((set) => ({
   setMartingaleM8Rule: (rule) => {
     saveMartingaleM8Rule(rule);
     set({ martingaleM8Rule: rule });
+  },
+  setTrendResonanceMarginMode: (mode) => {
+    saveTrendResonanceMargin(mode);
+    set({ trendResonanceMarginMode: mode });
+  },
+  setTrendResonanceLeverage: (leverage) => {
+    saveTrendResonanceLeverage(leverage);
+    set({ trendResonanceLeverage: leverage });
+  },
+  setTrendResonanceLayers: (layers) => {
+    saveTrendResonanceLayers(layers);
+    set({ trendResonanceLayers: layers });
+  },
+  setTrendResonanceTakeProfit: (tier) => {
+    saveTrendResonanceTakeProfit(tier);
+    set({ trendResonanceTakeProfit: tier });
+  },
+  setTrendResonanceStopLossTier: (tier) => {
+    saveTrendResonanceStopLoss(tier);
+    set({ trendResonanceStopLossTier: tier });
+  },
+  setTrendResonanceMarginBudget: (budget) => {
+    saveTrendResonanceBudget(budget);
+    set({ trendResonanceMarginBudget: budget });
   },
 }));

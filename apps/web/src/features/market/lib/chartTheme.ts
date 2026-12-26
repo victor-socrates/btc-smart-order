@@ -34,6 +34,8 @@ export interface Palette {
   /** RSI 中性区分档色带 */
   guideBand: string;
   ema: string[];
+  /** 跨周期 EMA 线颜色（在主图以虚线叠加） */
+  htfEma: string;
   ma: string[];
   boll: string[];
   dc: string[];
@@ -59,7 +61,20 @@ export interface Palette {
 }
 
 const INDICATOR_COLORS = {
-  ema: ['#30d2b3', '#ffb400', '#28afe3', '#b2df8a', '#ed4a54'],
+  ema: [
+    '#30d2b3',
+    '#ffb400',
+    '#28afe3',
+    '#b2df8a',
+    '#ed4a54',
+    '#e848b9',
+    '#b07cf5',
+    '#ff9f43',
+    '#7dd3fc',
+    '#f472b6',
+    '#a3e635',
+    '#facc15',
+  ],
   rsi: ['#30d2b3', '#ffb400', '#e848b9'],
   kdj: ['#30d2b3', '#ffb400', '#e848b9'],
   macd: ['#30d2b3', '#ffb400'],
@@ -92,6 +107,7 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
     guide: light ? 'rgba(18, 24, 34, 0.22)' : 'rgba(255, 255, 255, 0.30)',
     guideBand: light ? 'rgba(139, 0, 139, 0.10)' : 'rgba(139, 0, 139, 0.27)',
     ema: INDICATOR_COLORS.ema,
+    htfEma: light ? '#111111' : '#ffffff',
     ma: light
       ? ['#555b66', '#c9a227', '#28afe3', '#2abb93']
       : ['#dddddd', '#ded645', '#b2df8a', '#28afe3'],

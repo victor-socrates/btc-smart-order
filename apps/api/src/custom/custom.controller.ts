@@ -7,6 +7,7 @@ import {
   MartingaleService,
 } from './martingale.service';
 import { RegimeMartingaleService } from './regime-martingale.service';
+import { TrendResonanceMartingaleService } from './trend-resonance-martingale.service';
 
 @Controller('custom')
 export class CustomController {
@@ -16,6 +17,7 @@ export class CustomController {
     private readonly fearGreedStrategy: FearGreedStrategyService,
     private readonly martingale: MartingaleService,
     private readonly regimeMartingale: RegimeMartingaleService,
+    private readonly trendResonance: TrendResonanceMartingaleService,
   ) {}
 
   /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 反手 + 风控方案；leverage=1|3|5|8|10；margin=isolated|cross；risk=baseline|atr20|atr25|pct5|trend|trend_atr25） */
@@ -28,7 +30,7 @@ export class CustomController {
     return this.kdjResonance.run(leverage, margin, risk);
   }
 
-  /** 九、双均线趋势反手（2025-01-01 起，始终在场 + 反手模式；method=ema|ma 控制 EMA20/60 或 MA20/60；leverage=1|3|5|8|10；margin=isolated|cross） */
+  /** 九、双均线趋势反手（2025-01-01 起，始终在场 + 反手模式；method=ema|ma 控制 15m EMA50 × 4H EMA80 或 15m MA50 × 4H MA80；leverage=1|3|5|8|10；margin=isolated|cross） */
   @Get('ema-trend')
   emaTrendBacktest(
     @Query('leverage') leverage?: string,
@@ -81,6 +83,34 @@ export class CustomController {
   @Get('regime-martingale')
   regimeMartingaleBacktest() {
     return this.regimeMartingale.run();
+  }
+
+  /** 十、多周期趋势共振马丁（4H EMA50/200 + ADX 定方向 · 15m/1H 布林+RSI 极值确认 · 1H ATR 间距；margin=cross|isolated，leverage=3|5|8|10，layers=5|8|10，tp=1|1.2|1.5|2|3，stop=5|8|10|12|15 或不传，budget=10000|20000） */
+  @Get('trend-resonance-martingale')
+  trendResonanceBacktest(
+    @Query('margin') margin?: string,
+    @Query('leverage') leverage?: string,
+    @Query('layers') layers?: string,
+    @Query('tp') tp?: string,
+    @Query('stop') stop?: string,
+    @Query('budget') budget?: string,
+  ) {
+    const parsedTp = Number(tp);
+    const takeProfitPct = [1, 1.2, 1.5, 2, 3].includes(parsedTp)
+      ? parsedTp / 100
+      : 0.012;
+    const parsedStop = Number(stop);
+    const stopLossPct = [5, 8, 10, 12, 15].includes(parsedStop)
+      ? parsedStop / 100
+      : undefined;
+    return this.trendResonance.run({
+      marginMode: margin === 'isolated' ? 'isolated' : 'cross',
+      leverage: Number(leverage) || 10,
+      layers: Number(layers) || 5,
+      takeProfitPct,
+      stopLossPct,
+      marginBudget: Number(budget) || 10_000,
+    });
   }
 
   @Get('martingale')

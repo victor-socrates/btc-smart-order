@@ -22,6 +22,7 @@ import {
   type IndicatorFigure,
 } from 'klinecharts';
 import type { Candle, Timeframe } from '@/types/market';
+import { fetchCandles, fetchCandlesBefore } from '@/api/market';
 import type { RegimeEvidence } from '@/types/backtest';
 import {
   createChartStyles,
@@ -33,6 +34,7 @@ import {
 import { fixed, fixedSigned } from '@/features/market/lib/format';
 import type { TradeFocusRequest } from '@/features/market/hooks/useTradeFocus';
 import type { IndicatorConfig } from '@/features/market/lib/indicators';
+import { buildHtfEmaLookup } from '@/features/market/lib/htfEma';
 import { tdSequential } from '@/features/market/lib/td';
 import { adxSeries } from '@/features/market/lib/adx';
 import { cciSeries } from '@/features/market/lib/cci';
@@ -45,7 +47,7 @@ import {
 } from '@/features/market/lib/channels';
 import { alligatorSeries, ichimokuSeries } from '@/features/market/lib/shape';
 import { volumeProfileSeries } from '@/features/market/lib/vpvr';
-import { timeframeMs } from '@/features/market/lib/timeframes';
+import { getTimeframeSpec, timeframeMs } from '@/features/market/lib/timeframes';
 
 /** 开仓订单阶梯的一档：初始订单 / 加仓单 #k */
 export interface ChartOrderLevel {
@@ -249,7 +251,7 @@ const SUB_PANE_GAPS: Partial<Record<(typeof SUB_PANES)[number], { top: number; b
   pane_kdj: { top: 0.05, bottom: 0.05 },
 };
 
-/** 首屏默认展示的 K 线根数：数据仍保留 1000 根，左侧可拖出更早的部分 */
+/** 首屏默认展示的 K 线根数：数据仍保留 1600 根，左侧可拖出更早的部分 */
 const DEFAULT_VISIBLE_BARS = 300;
 
 /** 盈亏净值副图：固定贴在所有副图最下方，与 K 线共用时间轴 */
@@ -314,6 +316,23 @@ registerIndicator({
   calc: (dataList: { timestamp: number }[]) =>
     dataList.map((item) => ({
       equity: equityLookup?.get(item.timestamp) ?? null,
+    })),
+} as Parameters<typeof registerIndicator>[0]);
+
+/**
+ * 跨周期 EMA：按当前周期 K 线时间戳读取另一张大周期上算好的 EMA 值
+ * （对齐逻辑见 lib/htfEma.ts，非重绘：只用大周期已收盘 K 线的值）。
+ */
+let htfEmaLookup: Map<number, number> | null = null;
+
+registerIndicator({
+  name: 'HTF_EMA',
+  shortName: '跨周期EMA',
+  precision: 1,
+  figures: [{ key: 'htfEma', title: '跨周期EMA: ', type: 'line' }],
+  calc: (dataList: { timestamp: number }[]) =>
+    dataList.map((item) => ({
+      htfEma: htfEmaLookup?.get(item.timestamp) ?? null,
     })),
 } as Parameters<typeof registerIndicator>[0]);
 
@@ -697,6 +716,15 @@ const lineStyle = (color: string) => ({
   dashedValue: [2, 2],
 });
 
+/** 跨周期 EMA 线样式：1.5px 虚线，和当前周期 EMA 的实线区分开 */
+const htfEmaLineStyle = (color: string) => ({
+  color,
+  size: 1.5,
+  style: LineType.Dashed,
+  smooth: false,
+  dashedValue: [4, 3],
+});
+
 /** 指标柱样式 */
 const barStyle = (upColor: string, downColor: string, noChangeColor: string) => ({
   upColor,
@@ -1061,7 +1089,7 @@ function readIndicator(
 /**
  * MACD 柱：值由 klinecharts 内置 MACD 计算（(DIF-DEA)×2，国内习惯）。
  * 默认 bar 宽度只有单根槽位的 25% 且相邻柱留大缝，这里改为占槽位约 70% 的实心柱：
- * 默认 1000 根（槽位约 1.2px）时柱宽 1px，缩放后按比例变宽，始终贴近相邻柱。
+ * 默认 1600 根时柱宽按槽位自适应，缩放后按比例变宽，始终贴近相邻柱。
  * 高度至少 1px，数值接近 0 也照常绘制，不会出现断档。
  */
 function macdBarFigure(palette: Palette): IndicatorFigure<Record<string, number>> {
@@ -1097,7 +1125,7 @@ function macdBarFigure(palette: Palette): IndicatorFigure<Record<string, number>
 }
 
 function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette) {
-  ['MA', 'EMA', 'BOLL', 'DC', 'KC', 'ENE', 'SAR', 'ICHIMOKU', 'ALLIGATOR', 'VPVR'].forEach(
+  ['MA', 'EMA', 'HTF_EMA', 'BOLL', 'DC', 'KC', 'ENE', 'SAR', 'ICHIMOKU', 'ALLIGATOR', 'VPVR'].forEach(
     (name) => chart.removeIndicator('candle_pane', name),
   );
 
@@ -1130,6 +1158,17 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
             lineStyle(palette.ema[i % palette.ema.length]),
           ),
         },
+      },
+      true,
+      { id: 'candle_pane' },
+    );
+  }
+  if (config.ema.htf?.enabled) {
+    chart.createIndicator(
+      {
+        name: 'HTF_EMA',
+        precision: 1,
+        styles: { lines: [htfEmaLineStyle(palette.htfEma)] },
       },
       true,
       { id: 'candle_pane' },
@@ -1717,12 +1756,83 @@ export function ChartPanel({
     ? `${equity.length}:${equity[0].ts}:${equity[equity.length - 1].ts}`
     : '';
 
+  // 跨周期 EMA：在选定的大周期上单独取一段 K 线，按「大周期已收盘」对齐到当前图表
+  const emaHtf = config.ema.htf;
+  const htfActive = Boolean(
+    emaHtf?.enabled && timeframeMs(emaHtf.timeframe) > timeframeMs(timeframe),
+  );
+  const htfTimeframe = emaHtf?.timeframe ?? '4h';
+  const htfPeriod = emaHtf?.period ?? 80;
+  const firstLocalTs = candles[0]?.timestamp ?? null;
+  const lastLocalTs = candles[candles.length - 1]?.timestamp ?? null;
+  const [htfCandles, setHtfCandles] = useState<Candle[]>([]);
+
+  useEffect(() => {
+    if (!htfActive) {
+      setHtfCandles([]);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const htfMs = timeframeMs(htfTimeframe);
+        // 需要覆盖当前图表最早一根 K 线，并在其之前再留出 EMA 预热所需的根数
+        const earliestLocal = candlesRef.current[0]?.timestamp ?? Date.now();
+        const needFrom = earliestLocal - (htfPeriod + 2) * htfMs;
+        const first = await fetchCandles(htfTimeframe, 1000);
+        if (cancelled) return;
+        let all = [...first.candles].sort((a, b) => a.timestamp - b.timestamp);
+        let pages = 1;
+        while (all.length && all[0].timestamp > needFrom && pages < 6) {
+          const before = all[0].timestamp;
+          const older = await fetchCandlesBefore(htfTimeframe, 1000, before);
+          if (cancelled) return;
+          const rows = older.candles
+            .filter(
+              (item) =>
+                Number.isFinite(item.timestamp) && item.timestamp < before,
+            )
+            .sort((a, b) => a.timestamp - b.timestamp);
+          if (!rows.length) break;
+          all = [...rows, ...all];
+          pages += 1;
+        }
+        if (!cancelled) setHtfCandles(all);
+      } catch {
+        // 大周期 K 线拉取失败时保留已有数据，等待下次刷新重试
+      }
+    };
+    void load();
+    // 跨周期 EMA 只在大周期 K 线收盘后变化，低频刷新即可
+    const timer = window.setInterval(() => void load(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [htfActive, htfTimeframe, htfPeriod, timeframe, dataVersion, firstLocalTs]);
+
+  const htfEmaMap = useMemo(
+    () =>
+      htfActive
+        ? buildHtfEmaLookup(
+            htfCandles,
+            timeframeMs(htfTimeframe),
+            htfPeriod,
+            candlesRef.current,
+          )
+        : null,
+    // 只在首尾 K 线时间戳变化时重建：盘中 tick 只改最后一根收盘价，不影响对齐结果
+    [htfActive, htfTimeframe, htfPeriod, htfCandles, firstLocalTs, lastLocalTs],
+  );
+  // 模块级缓存供 HTF_EMA 指标的 calc 读取（与净值副图同一做法）；渲染期同步，保证图表 effect 拿到最新值
+  htfEmaLookup = htfEmaMap;
+
   const fitBars = useCallback((count: number) => {
     const chart = chartRef.current;
     if (!chart || !count) return;
     const width = chart.getSize()?.width ?? containerRef.current?.clientWidth ?? 0;
     if (!width) return;
-    // 数据保留完整 1000 根（指标需要预热窗口），首屏只展示最近 300 根；
+    // 数据保留完整 1600 根（指标需要预热窗口，含 EMA1280），首屏只展示最近 300 根；
     // 通过槽位宽度控制可视根数，向左拖拽即可看到更早的数据。
     const visible = Math.min(count, DEFAULT_VISIBLE_BARS);
     chart.setBarSpace(Math.max(1.2, (width - 60) / visible));
@@ -2692,6 +2802,16 @@ export function ChartPanel({
     setRevision((value) => value + 1);
   }, [paletteKey]);
 
+  // 跨周期 EMA 对齐值变化（大周期 K 线到达 / 新 K 线 / 大周期收盘）：重建指标让线立刻刷新
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    applyIndicators(chart, configRef.current, paletteRef.current);
+    applyPaneHeights();
+    syncOverlay();
+    setRevision((value) => value + 1);
+  }, [htfEmaMap]);
+
   // 全量数据（切周期 / 刷新 / 左侧分页前插）
   useEffect(() => {
     if (!candles.length) return;
@@ -2817,6 +2937,25 @@ export function ChartPanel({
 
     if (config.ma.enabled) pushOverlay('MA', palette.ma, config.ma.periods, 1);
     if (config.ema.enabled) pushOverlay('EMA', palette.ema, config.ema.periods, 1);
+    if (config.ema.htf?.enabled) {
+      const data = readIndicator(chart, 'candle_pane', 'HTF_EMA', activeIndex);
+      if (data) {
+        const { timeframe: htfTimeframeId, period: htfPeriodValue } =
+          config.ema.htf;
+        const label = `${getTimeframeSpec(htfTimeframeId).label} EMA${htfPeriodValue}`;
+        const figureKey = data.figures[0]?.key ?? 'htfEma';
+        blocks[0].lines.push({
+          title: `${label}（大周期已收盘）`,
+          items: [
+            {
+              label,
+              value: fixed(data.row[figureKey], 1),
+              color: palette.htfEma,
+            },
+          ],
+        });
+      }
+    }
     if (config.boll.enabled) {
       const data = readIndicator(chart, 'candle_pane', 'BOLL', activeIndex);
       if (data) {

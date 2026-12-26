@@ -94,10 +94,10 @@ const FALLBACK: Record<
   },
   B: {
     label: '策略 B · 趋势回调（多空双向）',
-    desc: '顺着趋势等回调：EMA20/60 定方向，回踩均线不破 + MACD 零轴上二次金叉 + 量能放大时进场；空头排列做空镜像条件。',
+    desc: '顺着趋势等回调：15m EMA50 × 4H EMA80 定方向，回踩 15m EMA50 不破 + MACD 零轴上二次金叉 + 量能放大时进场；空头排列做空镜像条件。',
     rules: [
-      '做多前提：EMA20 > EMA60 且 ADX(14) ≥ 20',
-      '做空前提：EMA20 < EMA60 且 ADX(14) ≥ 20',
+      '做多前提：15m EMA50 > 4H EMA80 且 ADX(14) ≥ 20',
+      '做空前提：15m EMA50 < 4H EMA80 且 ADX(14) ≥ 20',
       '做多/做空各四项投票，≥3 项才开仓',
       '市况闸门：仅按布林带宽近 96 根分位判断——≥60% 为趋势市、<60% 为震荡市，只在趋势市开仓',
     ],
@@ -646,7 +646,11 @@ export function StrategyPanel({
             focusRequest={tradeFocus.focusRequest}
           />
         </div>
-        <IndicatorBar config={config} onChange={onConfigChange} />
+        <IndicatorBar
+          config={config}
+          onChange={onConfigChange}
+          timeframe={timeframe}
+        />
       </section>
 
       {active ? (

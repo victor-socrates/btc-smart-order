@@ -10,6 +10,7 @@ import {
 } from '../backtest/engine';
 import { MARKET_REGIME_RULE, type RegimeApplicability } from '../backtest/regime';
 import { channels, parabolicSar } from './channels';
+import { buildHtfEmaSeries } from '../custom/martingale-trend';
 import { adx, atr, boll, cci, ema, kdj, macd, rsi, sma } from './indicators';
 import { buildRangeZones, RANGE_ZONE_PARAMS, type RangeZoneBar } from './rangeZone';
 import { alligator, ichimoku } from './shape';
@@ -75,12 +76,12 @@ export const STRATEGY_META: StrategyMeta[] = [
     label: '策略 B · 趋势回调（多空双向）',
     timeframe: '15m',
     description:
-      '顺着趋势等回调：EMA20/60 定方向，回踩均线不破 + MACD 零轴上二次金叉 + 量能放大时顺势进场；空头排列时做空镜像条件。',
+      '顺着趋势等回调：15m EMA50 × 4H EMA80 定方向，回踩 15m EMA50 不破 + MACD 零轴上二次金叉 + 量能放大时顺势进场；空头排列时做空镜像条件。',
     rules: [
-      '做多前提：EMA20 > EMA60 且 ADX(14) ≥ 20',
-      '做空前提：EMA20 < EMA60 且 ADX(14) ≥ 20',
-      '做多投票：回踩 EMA20 不破 / MACD 零轴上金叉 / KDJ 低位金叉 / 量能放大 1.2×，≥3 项才开多',
-      '做空投票：反抽 EMA20 受阻 / MACD 零轴下死叉 / KDJ 高位死叉 / 量能放大 1.2×，≥3 项才开空',
+      '做多前提：15m EMA50 > 4H EMA80 且 ADX(14) ≥ 20',
+      '做空前提：15m EMA50 < 4H EMA80 且 ADX(14) ≥ 20',
+      '做多投票：回踩 15m EMA50 不破 / MACD 零轴上金叉 / KDJ 低位金叉 / 量能放大 1.2×，≥3 项才开多',
+      '做空投票：反抽 15m EMA50 受阻 / MACD 零轴下死叉 / KDJ 高位死叉 / 量能放大 1.2×，≥3 项才开空',
       '只用已收盘的 15m K 线计算',
     ],
     exits: [
@@ -221,8 +222,8 @@ export interface IndicatorSeries {
   volMa5: number[];
   volMa10: number[];
   volMa20: number[];
-  ema20: number[];
-  ema60: number[];
+  emaFast: number[];
+  emaSlow: number[];
   ma5: number[];
   ma20: number[];
   ema12: number[];
@@ -301,8 +302,9 @@ export function buildSeries(candles: Candle[]): IndicatorSeries {
     volMa5: sma(volumes, 5),
     volMa10: sma(volumes, 10),
     volMa20: sma(volumes, 20),
-    ema20: ema(closes, 20),
-    ema60: ema(closes, 60),
+    /** 策略 B 统一趋势口径：15m EMA50 快线 + 4H EMA80 慢线（4H 由完整 4H 柱计算） */
+    emaFast: ema(closes, 50),
+    emaSlow: buildHtfEmaSeries(candles, 240, 80),
     ma5: sma(closes, 5),
     ma20: sma(closes, 20),
     ema12: ema(closes, 12),
@@ -441,8 +443,8 @@ function evaluateB(
   if (
     !finite(
       atrValue,
-      series.ema20[i],
-      series.ema60[i],
+      series.emaFast[i],
+      series.emaSlow[i],
       series.dif[i],
       series.hist[i],
       series.hist[i - 1],
@@ -457,8 +459,8 @@ function evaluateB(
     return null;
   }
 
-  const uptrend = series.ema20[i] > series.ema60[i];
-  const downtrend = series.ema20[i] < series.ema60[i];
+  const uptrend = series.emaFast[i] > series.emaSlow[i];
+  const downtrend = series.emaFast[i] < series.emaSlow[i];
   if (!uptrend && !downtrend) return null;
   if (series.adx[i] < 20) return null;
 
@@ -466,10 +468,10 @@ function evaluateB(
 
   if (uptrend) {
     const hits: Hit[] = [
-      { key: 'trend', label: 'EMA20 > EMA60 多头排列', family: '趋势' },
+      { key: 'trend', label: '15m EMA50 > 4H EMA80 多头排列', family: '趋势' },
     ];
-    if (bar.low <= series.ema20[i] + atrValue * 0.2 && bar.close > series.ema20[i]) {
-      hits.push({ key: 'pullback', label: '回踩 EMA20 不破', family: '趋势' });
+    if (bar.low <= series.emaFast[i] + atrValue * 0.2 && bar.close > series.emaFast[i]) {
+      hits.push({ key: 'pullback', label: '回踩 15m EMA50 不破', family: '趋势' });
     }
     if (series.dif[i] > 0 && series.hist[i] > 0 && series.hist[i - 1] <= 0) {
       hits.push({ key: 'macd', label: 'MACD 零轴上金叉', family: '趋势' });
@@ -495,10 +497,10 @@ function evaluateB(
 
   if (downtrend) {
     const hits: Hit[] = [
-      { key: 'trend', label: 'EMA20 < EMA60 空头排列', family: '趋势' },
+      { key: 'trend', label: '15m EMA50 < 4H EMA80 空头排列', family: '趋势' },
     ];
-    if (bar.high >= series.ema20[i] - atrValue * 0.2 && bar.close < series.ema20[i]) {
-      hits.push({ key: 'pullback', label: '反抽 EMA20 受阻', family: '趋势' });
+    if (bar.high >= series.emaFast[i] - atrValue * 0.2 && bar.close < series.emaFast[i]) {
+      hits.push({ key: 'pullback', label: '反抽 15m EMA50 受阻', family: '趋势' });
     }
     if (series.dif[i] < 0 && series.hist[i] < 0 && series.hist[i - 1] >= 0) {
       hits.push({ key: 'macd', label: 'MACD 零轴下死叉', family: '趋势' });

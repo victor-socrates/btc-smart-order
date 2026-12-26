@@ -11,6 +11,8 @@ import { EmaTrendView } from '@/features/custom/EmaTrendView';
 import { FearGreedView } from '@/features/custom/FearGreedView';
 import { MartingaleView } from '@/features/custom/MartingaleView';
 import { RegimeMartingaleView } from '@/features/custom/RegimeMartingaleView';
+import { TrendResonanceView } from '@/features/custom/TrendResonanceView';
+import type { TrendResonanceSchemeId } from '@/types/custom';
 import {
   StrategyDescriptionDialog,
   type StrategyDescriptionSection,
@@ -158,12 +160,6 @@ export function MarketView() {
   const familyTabButtons = (activeMartingaleFamily?.views ?? []).map((id) =>
     makeTabButton(id),
   );
-  const activeFamilyLabel =
-    activeMartingaleFamily?.id === 'M3-family'
-      ? 'M3 子策略'
-      : activeMartingaleFamily?.id === 'M4-family'
-        ? 'M4 子策略'
-        : '';
   const martingaleGroupButtons = MARTINGALE_NAV_GROUPS.map((group) => {
     const active = !summaryOpen && group.views.includes(view);
     return (
@@ -275,13 +271,12 @@ export function MarketView() {
             {activeMartingaleFamily && !summaryOpen ? (
               <nav
                 className="view-subtabs martingale-subtabs martingale-m4-subtabs"
-                aria-label={`${activeFamilyLabel}系列子策略`}
+                aria-label={`${activeMartingaleFamily.label}方案切换`}
               >
-                <span className="martingale-subtabs-label">{activeFamilyLabel}</span>
                 <div
                   className="segmented-control"
                   role="tablist"
-                  aria-label={`${activeFamilyLabel}系列子策略`}
+                  aria-label={`${activeMartingaleFamily.label}方案切换`}
                 >
                   {familyTabButtons}
                 </div>
@@ -353,7 +348,11 @@ export function MarketView() {
                 ) : null}
               </div>
 
-              <IndicatorBar config={displayConfig} onChange={handleConfigChange} />
+              <IndicatorBar
+                config={displayConfig}
+                onChange={handleConfigChange}
+                timeframe={market.timeframe}
+              />
             </>
           </ErrorBoundary>
         ) : view === 'sentiment' ? (
@@ -399,7 +398,7 @@ export function MarketView() {
             resetKey={view}
             title={`${
               view === 'T3'
-                ? '均线滞回带 / 长周期对照'
+                ? '均线滞回带 / 周期对照'
                 : view === 'T2'
                   ? 'MA'
                   : 'EMA'
@@ -415,6 +414,25 @@ export function MarketView() {
               colorMode={colorMode}
               method={view === 'T2' ? 'ma' : 'ema'}
               viewId={view}
+            />
+          </ErrorBoundary>
+        ) : view === 'TM1' ||
+          view === 'TM2' ||
+          view === 'TM3' ||
+          view === 'TM4' ||
+          view === 'TM5' ||
+          view === 'TM6' ? (
+          <ErrorBoundary resetKey={view} title="多周期趋势共振马丁视图渲染失败">
+            <TrendResonanceView
+              candles={market.candles}
+              dataVersion={market.dataVersion}
+              timeframe={market.timeframe}
+              config={displayConfig}
+              onConfigChange={handleConfigChange}
+              theme={theme}
+              colorMode={colorMode}
+              schemeId={view as TrendResonanceSchemeId}
+              onSchemeChange={setView}
             />
           </ErrorBoundary>
         ) : view === 'RM' ? (

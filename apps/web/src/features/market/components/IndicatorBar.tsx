@@ -11,7 +11,18 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
-import type { IndicatorConfig } from '@/features/market/lib/indicators';
+import {
+  EMA_PERIOD_PRESETS,
+  clampInt,
+  getEmaHtf,
+  type IndicatorConfig,
+} from '@/features/market/lib/indicators';
+import {
+  TIMEFRAME_SPECS,
+  getTimeframeSpec,
+  timeframeMs,
+} from '@/features/market/lib/timeframes';
+import type { Timeframe } from '@/types/market';
 import {
   getDocKeyForTechId,
   type IndicatorDocKey,
@@ -22,6 +33,8 @@ import { IndicatorDocDialog } from './IndicatorDocDialog';
 interface Props {
   config: IndicatorConfig;
   onChange: (config: IndicatorConfig) => void;
+  /** 当前图表周期：跨周期 EMA 只能选比它更大的周期 */
+  timeframe: Timeframe;
 }
 
 type ItemKey = keyof IndicatorConfig;
@@ -133,12 +146,17 @@ const DOC_ID: Partial<Record<ItemKey, TechId>> = {
  * 副图（MACD / ADX / ATR / KDJ / RSI / CCI / TD / VOLUME / MAVOL）各占一块独立副图，
  * 每个指标标签下方附带时间属性（偏领先 / 居中 / 滞后 / 最滞后 / 实时）。
  */
-export function IndicatorBar({ config, onChange }: Props) {
+export function IndicatorBar({ config, onChange, timeframe }: Props) {
   const [docKey, setDocKey] = useState<IndicatorDocKey | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePos, setMorePos] = useState<MoreMenuPosition | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const [emaOpen, setEmaOpen] = useState(false);
+  const [emaPos, setEmaPos] = useState<MoreMenuPosition | null>(null);
+  const emaButtonRef = useRef<HTMLButtonElement>(null);
+  const emaMenuRef = useRef<HTMLDivElement>(null);
+  const emaCloseTimerRef = useRef<number | null>(null);
 
   const toggle = (key: keyof IndicatorConfig) => {
     onChange({
@@ -146,6 +164,72 @@ export function IndicatorBar({ config, onChange }: Props) {
       [key]: { ...config[key], enabled: !config[key].enabled },
     });
   };
+
+  /** EMA 常用周期多选：再次点击取消，至少保留一个周期，点选时自动开启 EMA */
+  const toggleEmaPeriod = (period: number) => {
+    const selected = config.ema.periods.includes(period);
+    const periods = selected
+      ? config.ema.periods.filter((item) => item !== period)
+      : [...config.ema.periods, period].sort((a, b) => a - b);
+    if (!periods.length) return;
+    onChange({ ...config, ema: { ...config.ema, periods, enabled: true } });
+  };
+
+  const cancelEmaClose = () => {
+    if (emaCloseTimerRef.current !== null) {
+      window.clearTimeout(emaCloseTimerRef.current);
+      emaCloseTimerRef.current = null;
+    }
+  };
+
+  const openEmaMenu = () => {
+    cancelEmaClose();
+    const button = emaButtonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const menuWidth = 220;
+    const left = Math.min(
+      Math.max(12, rect.left),
+      Math.max(12, window.innerWidth - menuWidth - 12),
+    );
+    // 工具栏贴在底部，优先向上弹出；上方空间不足时改为向下
+    const showAbove = rect.top > 220;
+    setEmaPos(
+      showAbove
+        ? { left, bottom: window.innerHeight - rect.top + 8 }
+        : { left, top: rect.bottom + 8 },
+    );
+    setEmaOpen(true);
+  };
+
+  const closeEmaMenuSoon = () => {
+    cancelEmaClose();
+    emaCloseTimerRef.current = window.setTimeout(() => {
+      emaCloseTimerRef.current = null;
+      setEmaOpen(false);
+    }, 180);
+  };
+
+  /** 跨周期 EMA：在比当前图表更大的周期上计算，虚线叠加到当前图（如 15m 图看 4H EMA80） */
+  const emaHtf = getEmaHtf(config.ema);
+  const updateEmaHtf = (patch: Partial<typeof emaHtf>) => {
+    onChange({
+      ...config,
+      ema: { ...config.ema, htf: { ...emaHtf, ...patch } },
+    });
+  };
+  const higherTimeframes = TIMEFRAME_SPECS.filter(
+    (spec) => timeframeMs(spec.id) > timeframeMs(timeframe),
+  );
+  const htfBlocked = timeframeMs(emaHtf.timeframe) <= timeframeMs(timeframe);
+  const htfSelectOptions = higherTimeframes.some(
+    (spec) => spec.id === emaHtf.timeframe,
+  )
+    ? higherTimeframes
+    : [
+        ...TIMEFRAME_SPECS.filter((spec) => spec.id === emaHtf.timeframe),
+        ...higherTimeframes,
+      ];
 
   /** 工具栏「指标文档」入口：默认从第一篇（MA / EMA）开始浏览全部图文文档 */
   const openDocLibrary = () => setDocKey('ma-ema');
@@ -197,6 +281,32 @@ export function IndicatorBar({ config, onChange }: Props) {
     };
   }, [moreOpen]);
 
+  useEffect(() => {
+    if (!emaOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (emaButtonRef.current?.contains(target)) return;
+      if (emaMenuRef.current?.contains(target)) return;
+      setEmaOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEmaOpen(false);
+    };
+    const onViewportChange = () => setEmaOpen(false);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
+    };
+  }, [emaOpen]);
+
+  useEffect(() => cancelEmaClose, []);
+
   const anyMoreActive = MORE_ITEMS.some((item) => config[item.key].enabled);
 
   return (
@@ -236,6 +346,30 @@ export function IndicatorBar({ config, onChange }: Props) {
             const kindLabel = item.kind === 'main' ? '主图叠加' : '副图';
             const key = item.key;
             const active = config[key].enabled;
+            if (key === 'ema') {
+              const emaTiming = TECH_TIMINGS.ema;
+              return (
+                <button
+                  key={item.key}
+                  ref={emaButtonRef}
+                  type="button"
+                  className={`indicator-chip ${active ? 'active' : ''}${
+                    emaOpen ? ' open' : ''
+                  }`}
+                  aria-pressed={active}
+                  aria-haspopup="menu"
+                  aria-expanded={emaOpen}
+                  onMouseEnter={openEmaMenu}
+                  onMouseLeave={closeEmaMenuSoon}
+                  onClick={openEmaMenu}
+                >
+                  <span className="indicator-chip-label">{item.label}</span>
+                  <span className={`indicator-timing timing-${emaTiming.tone}`}>
+                    {emaTiming.label}
+                  </span>
+                </button>
+              );
+            }
             const docId = DOC_ID[item.key];
             const doc = docId ? TECH_DOCS[docId] : null;
             const timing = docId ? TECH_TIMINGS[docId] : undefined;
@@ -374,6 +508,154 @@ export function IndicatorBar({ config, onChange }: Props) {
                   </div>
                 );
               })}
+            </div>,
+            document.body,
+          )
+        : null}
+      {emaOpen && emaPos
+        ? createPortal(
+            <div
+              ref={emaMenuRef}
+              className="indicator-more-menu ema-period-menu"
+              role="menu"
+              aria-label="EMA 周期多选"
+              style={{
+                left: emaPos.left,
+                top: emaPos.top,
+                bottom: emaPos.bottom,
+              }}
+              onMouseEnter={cancelEmaClose}
+              onMouseLeave={closeEmaMenuSoon}
+            >
+              <div className="indicator-more-title">EMA · 常用周期（多选）</div>
+              <div
+                className={`indicator-more-row${
+                  config.ema.enabled ? ' active' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={config.ema.enabled}
+                  className="indicator-more-item"
+                  onClick={() => toggle('ema')}
+                >
+                  <span className="indicator-more-check">
+                    {config.ema.enabled ? (
+                      <Check className="ui-icon" size={12} />
+                    ) : null}
+                  </span>
+                  <span className="indicator-more-label">在主图显示 EMA</span>
+                </button>
+              </div>
+              <div className="ema-period-grid" role="group" aria-label="EMA 周期">
+                {EMA_PERIOD_PRESETS.map((period) => {
+                  const checked = config.ema.periods.includes(period);
+                  return (
+                    <div
+                      key={period}
+                      className={`indicator-more-row${checked ? ' active' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={checked}
+                        className="indicator-more-item"
+                        onClick={() => toggleEmaPeriod(period)}
+                      >
+                        <span className="indicator-more-check">
+                          {checked ? (
+                            <Check className="ui-icon" size={12} />
+                          ) : null}
+                        </span>
+                        <span className="indicator-more-label">
+                          EMA{period}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="indicator-more-title">
+                跨周期 EMA（大周期计算，虚线叠加）
+              </div>
+              <div
+                className={`indicator-more-row${emaHtf.enabled ? ' active' : ''}`}
+              >
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={emaHtf.enabled}
+                  className="indicator-more-item"
+                  onClick={() => updateEmaHtf({ enabled: !emaHtf.enabled })}
+                >
+                  <span className="indicator-more-check">
+                    {emaHtf.enabled ? <Check className="ui-icon" size={12} /> : null}
+                  </span>
+                  <span className="indicator-more-label">
+                    {emaHtf.enabled
+                      ? `${getTimeframeSpec(emaHtf.timeframe).label} EMA${emaHtf.period}`
+                      : '叠加跨周期 EMA'}
+                  </span>
+                </button>
+              </div>
+              <div className="ema-htf-controls">
+                <select
+                  className="ema-htf-select"
+                  aria-label="跨周期 EMA 计算周期"
+                  value={emaHtf.timeframe}
+                  onChange={(event) =>
+                    updateEmaHtf({ timeframe: event.target.value as Timeframe })
+                  }
+                >
+                  {htfSelectOptions.map((spec) => (
+                    <option key={spec.id} value={spec.id}>
+                      {spec.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="hint">EMA</span>
+                <input
+                  className="num ema-htf-period"
+                  type="number"
+                  min={2}
+                  max={2000}
+                  aria-label="跨周期 EMA 周期"
+                  value={emaHtf.period}
+                  onChange={(event) =>
+                    updateEmaHtf({
+                      period: clampInt(
+                        event.target.value,
+                        2,
+                        2000,
+                        emaHtf.period,
+                      ),
+                    })
+                  }
+                />
+              </div>
+              {emaHtf.enabled && htfBlocked ? (
+                <div className="ema-htf-tip">
+                  所选周期需大于当前图表周期（
+                  {getTimeframeSpec(timeframe).label}）才会显示，可改用上方普通
+                  EMA。
+                </div>
+              ) : null}
+              <div className="indicator-more-row">
+                <button
+                  type="button"
+                  className="indicator-more-item"
+                  onClick={() => {
+                    setEmaOpen(false);
+                    setDocKey('ma-ema');
+                  }}
+                >
+                  <span className="indicator-more-check">
+                    <BookOpen className="ui-icon" size={12} />
+                  </span>
+                  <span className="indicator-more-label">图文文档</span>
+                </button>
+              </div>
             </div>,
             document.body,
           )

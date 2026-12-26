@@ -16,14 +16,16 @@ import {
 import { buildRegimes, MARKET_REGIME_RULE } from '../backtest/regime';
 import { STRATEGY_START_TS, windowDays } from '../backtest/window';
 import { OkxMetricsService } from '../sentiment/okx-metrics.service';
+import { buildHtfEmaSeries, buildHtfSmaSeries } from './martingale-trend';
 
 const CACHE_TTL = 30 * 60_000;
-/** EMA60 预热 + 至少几百根才有统计意义 */
-const MIN_BARS = 400;
+/** 4H EMA80 / MA80 需要约 1280 根 15m 预热，再留缓冲 */
+const MIN_BARS = 1600;
 
-const EMA_FAST = 20;
-const EMA_SLOW = 60;
-/** 滞回带默认 0：与原始 EMA20/60 / MA20/60 反手完全一致 */
+/** 全站统一趋势口径：15m 快线 50 × 4H 慢线 80 */
+const EMA_FAST = 50;
+const EMA_SLOW = 80;
+/** 滞回带默认 0：与 15m EMA50 × 4H EMA80 / 15m MA50 × 4H MA80 反手完全一致 */
 const DEFAULT_BAND_PCT = 0;
 
 interface TrendConfig {
@@ -42,40 +44,40 @@ const COMPARE_PRESETS: {
   config: TrendConfig;
 }[] = [
   {
-    id: 'ema-20-60-band0',
-    label: 'EMA20/60 · 无滞回（基线）',
-    note: '与 T1 完全一致：快线 ≥ 慢线即做多，< 即做空',
-    config: { method: 'ema', fast: 20, slow: 60, bandPct: 0 },
+    id: 'ema-15m50-4h80-band0',
+    label: '15m EMA50 × 4H EMA80 · 无滞回（基线）',
+    note: '与 T1 完全一致：15m EMA50 ≥ 4H EMA80 即做多，< 即做空',
+    config: { method: 'ema', fast: 50, slow: 80, bandPct: 0 },
   },
   {
-    id: 'ema-20-60-band025',
-    label: 'EMA20/60 · 滞回 0.25%',
-    note: '快线超过慢线 0.25% 才反多、低于慢线 0.25% 才反空，带内维持原方向',
-    config: { method: 'ema', fast: 20, slow: 60, bandPct: 0.0025 },
+    id: 'ema-15m50-4h80-band025',
+    label: '15m EMA50 × 4H EMA80 · 滞回 0.25%',
+    note: '15m EMA50 超过 4H EMA80 0.25% 才反多、低于 4H EMA80 0.25% 才反空，带内维持原方向',
+    config: { method: 'ema', fast: 50, slow: 80, bandPct: 0.0025 },
   },
   {
-    id: 'ema-20-60-band050',
-    label: 'EMA20/60 · 滞回 0.5%',
-    note: '快线超过慢线 0.5% 才反多、低于慢线 0.5% 才反空，带内维持原方向',
-    config: { method: 'ema', fast: 20, slow: 60, bandPct: 0.005 },
+    id: 'ema-15m50-4h80-band050',
+    label: '15m EMA50 × 4H EMA80 · 滞回 0.5%',
+    note: '15m EMA50 超过 4H EMA80 0.5% 才反多、低于 4H EMA80 0.5% 才反空，带内维持原方向',
+    config: { method: 'ema', fast: 50, slow: 80, bandPct: 0.005 },
   },
   {
-    id: 'ema-20-60-band080',
-    label: 'EMA20/60 · 滞回 0.8%',
-    note: '快线超过慢线 0.8% 才反多、低于慢线 0.8% 才反空，带内维持原方向',
-    config: { method: 'ema', fast: 20, slow: 60, bandPct: 0.008 },
+    id: 'ema-15m50-4h80-band080',
+    label: '15m EMA50 × 4H EMA80 · 滞回 0.8%',
+    note: '15m EMA50 超过 4H EMA80 0.8% 才反多、低于 4H EMA80 0.8% 才反空，带内维持原方向',
+    config: { method: 'ema', fast: 50, slow: 80, bandPct: 0.008 },
   },
   {
-    id: 'ema-30-120-band075',
-    label: 'EMA30/120 · 滞回 0.75%',
-    note: '拉长均线周期到 30/120，叠加 0.75% 滞回带',
-    config: { method: 'ema', fast: 30, slow: 120, bandPct: 0.0075 },
+    id: 'ema-15m50-4h100-band075',
+    label: '15m EMA50 × 4H EMA100 · 滞回 0.75%',
+    note: '慢线拉长到 4H EMA100，叠加 0.75% 滞回带',
+    config: { method: 'ema', fast: 50, slow: 100, bandPct: 0.0075 },
   },
   {
-    id: 'ema-50-200-band0',
-    label: 'EMA50/200 · 长周期无滞回',
-    note: '只拉长周期到 50/200，不加滞回带',
-    config: { method: 'ema', fast: 50, slow: 200, bandPct: 0 },
+    id: 'ema-15m25-4h100-band0',
+    label: '15m EMA25 × 4H EMA100 · 快线加速对照',
+    note: '快线缩短到 15m EMA25、慢线 4H EMA100，不加滞回带',
+    config: { method: 'ema', fast: 25, slow: 100, bandPct: 0 },
   },
 ];
 
@@ -126,7 +128,7 @@ export interface EmaTrendRiskSummary {
 
 export interface EmaTrendResult {
   days: number;
-  /** 均线口径：ema = EMA20/60，ma = MA20/60 */
+  /** 均线口径：ema = 15m EMA50 × 4H EMA80，ma = 15m MA50 × 4H MA80 */
   method: TrendMethod;
   timeframe: '15m';
   source: string;
@@ -499,7 +501,7 @@ export class EmaTrendService {
     const marginLabel = marginMode === 'cross' ? '全仓' : '逐仓';
     const label = METHOD_LABEL[method];
     this.logger.log(
-      `${label}${config.fast}/${config.slow}${
+      `${label}${config.fast} × 4H ${label}${config.slow}${
         config.bandPct > 0 ? ` 滞回 ${(config.bandPct * 100).toFixed(2)}%` : ''
       } 趋势反手回测（全周期单段 · ${marginLabel} · ${leverage}x 反手）完成：${result.days} 天 / 15m ${
         candles.length
@@ -531,7 +533,13 @@ export class EmaTrendService {
         ? (values: number[], period: number) => sma(values, period)
         : (values: number[], period: number) => ema(values, period);
     const fastSeries = average(closes, fast);
-    const slowSeries = average(closes, slow);
+    /** 慢线固定取 4H 周期：由完整 4H 柱计算并映射回 15m，盘中保持不变 */
+    const slowSeries =
+      method === 'ma'
+        ? buildHtfSmaSeries(candles, 240, slow)
+        : buildHtfEmaSeries(candles, 240, slow);
+    const fastLabel = `15m ${label}${fast}`;
+    const slowLabel = `4H ${label}${slow}`;
     const atrSeries = atr(candles, 14);
     const regimes = buildRegimes(candles, adx(candles, 14), atrSeries);
 
@@ -654,9 +662,9 @@ export class EmaTrendService {
       rules: [
         '全周期单段回测：不做训练/验证切分，每笔开仓只用当时及之前已收盘的 15m K 线，不使用未来数据',
         bandPct > 0
-          ? `方向判定（滞回带 ${(bandPct * 100).toFixed(2)}%）：每根已收盘 15m 用收盘价计算 ${label}${fast} 与 ${label}${slow}；快线 > 慢线 × (1 + ${(bandPct * 100).toFixed(2)}%) 目标方向为做多，快线 < 慢线 × (1 − ${(bandPct * 100).toFixed(2)}%) 目标方向为做空，带内维持上一根的目标方向不变`
-          : `方向判定：每根已收盘 15m 用收盘价计算 ${label}${fast} 与 ${label}${slow}；${label}${fast} ≥ ${label}${slow} 目标方向为做多，${label}${fast} < ${label}${slow} 目标方向为做空`,
-        `始终在场：${label}${slow} 预热完成的第一根已收盘 15m 按收盘价开仓；此后每根 15m 按目标方向对齐仓位——同向继续持有，方向翻转时立刻反手，不留空仓`,
+          ? `方向判定（滞回带 ${(bandPct * 100).toFixed(2)}%）：每根已收盘 15m 用收盘价计算 ${fastLabel}，慢线取最近一根已收盘 4H K 线计算的 ${slowLabel}（盘中保持不变）；快线 > 慢线 × (1 + ${(bandPct * 100).toFixed(2)}%) 目标方向为做多，快线 < 慢线 × (1 − ${(bandPct * 100).toFixed(2)}%) 目标方向为做空，带内维持上一根的目标方向不变`
+          : `方向判定：每根已收盘 15m 用收盘价计算 ${fastLabel}，慢线取最近一根已收盘 4H K 线计算的 ${slowLabel}（盘中保持不变）；${fastLabel} ≥ ${slowLabel} 目标方向为做多，${fastLabel} < ${slowLabel} 目标方向为做空`,
+        `始终在场：${slowLabel} 预热完成（约 80 根 4H K 线 ≈ 13.3 天）后的第一根已收盘 15m 按收盘价开仓；此后每根 15m 按目标方向对齐仓位——同向继续持有，方向翻转时立刻反手，不留空仓`,
         '反手模式：方向由多转空时当根 15m 收盘价平多并立刻开空，由空转多时当根 15m 收盘价平空并立刻开多；不设止损、不设止盈、不设超时',
         `杠杆与保证金：可选 ${LEVERAGE_OPTIONS.join('x / ')}x（当前 ${leverage}x，默认 ${DEFAULT_LEVERAGE}x）；保证金模式可选逐仓 / 全仓（当前${marginLabel}，默认逐仓）；每笔开仓保证金口径固定 ${fmtMoney(
           marginPerTrade,
@@ -703,8 +711,8 @@ export class EmaTrendService {
       exitsReverse: [
         `没有止损、没有止盈、没有超时，任何情况下都不主动离场（${marginLabel}强平除外）`,
         bandPct > 0
-          ? `持多期间 ${label}${fast} 跌破 ${label}${slow} × (1 − ${(bandPct * 100).toFixed(2)}%)（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`
-          : `持多期间 ${label}${fast} 下穿 ${label}${slow}（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`,
+          ? `持多期间 ${fastLabel} 跌破 ${slowLabel} × (1 − ${(bandPct * 100).toFixed(2)}%)（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`
+          : `持多期间 ${fastLabel} 下穿 ${slowLabel}（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`,
         '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
         isCross
           ? `全仓强平：维持保证金率 ${(
@@ -853,9 +861,9 @@ export class EmaTrendService {
       signals[i] = {
         side,
         notes: [
-          `15m ${timeLabel(bar.timestamp)}：${label}${fastPeriod} ${fast.toFixed(
+          `15m ${timeLabel(bar.timestamp)}：15m ${label}${fastPeriod} ${fast.toFixed(
             1,
-          )} ${fast >= slow ? '≥' : '<'} ${label}${slowPeriod} ${slow.toFixed(
+          )} ${fast >= slow ? '≥' : '<'} 4H ${label}${slowPeriod} ${slow.toFixed(
             1,
           )}${
             bandPct > 0

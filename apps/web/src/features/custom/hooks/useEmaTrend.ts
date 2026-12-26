@@ -9,7 +9,7 @@ import {
 const KEY = ['custom', 'ema-trend'] as const;
 
 /**
- * EMA20/60 趋势反手回测：服务端按「杠杆 + 保证金模式 + 最新已收盘 15m K 线」缓存，
+ * 15m EMA50 × 4H EMA80 / 15m MA50 × 4H MA80 趋势反手回测：服务端按「杠杆 + 保证金模式 + 最新已收盘 15m K 线」缓存，
  * 前端在切换杠杆 / 逐仓全仓或最新收盘 K 线推进时立即失效并重新拉取。
  */
 export function useEmaTrend(

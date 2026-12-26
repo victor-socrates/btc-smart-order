@@ -3,7 +3,7 @@ import { fetchCandlesAround, fetchCandlesBefore } from '@/api/market';
 import { timeframeMs } from '@/features/market/lib/timeframes';
 import type { Candle, Timeframe } from '@/types/market';
 
-/** 每次向左翻页加载的根数，与首页默认 1000 根一致 */
+/** 每次向左翻页加载的根数 */
 const PAGE_SIZE = 1000;
 /** 前端最多保留的 K 线根数，避免无限翻页把内存和指标计算拖垮 */
 const MAX_BARS = 40_000;

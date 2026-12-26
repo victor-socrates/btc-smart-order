@@ -1,6 +1,17 @@
+import type { Timeframe } from '@/types/market';
+
+/** 跨周期 EMA：在更大的时间周期上计算 EMA，再叠加到当前图表（例如 15m 图上显示 4H EMA80） */
+export interface EmaHigherTimeframe {
+  enabled: boolean;
+  /** 计算所用的大周期 */
+  timeframe: Timeframe;
+  /** 大周期上的 EMA 周期 */
+  period: number;
+}
+
 export interface IndicatorConfig {
   ma: { enabled: boolean; periods: number[] };
-  ema: { enabled: boolean; periods: number[] };
+  ema: { enabled: boolean; periods: number[]; htf?: EmaHigherTimeframe };
   boll: { enabled: boolean; period: number; mult: number };
   dc: { enabled: boolean; period: number };
   kc: { enabled: boolean; period: number; atrPeriod: number; mult: number };
@@ -20,6 +31,23 @@ export interface IndicatorConfig {
   mavol: { enabled: boolean; periods: number[] };
 }
 
+/** EMA 常用周期候选：设置面板里全部罗列、点击多选，也可以在输入框里自定义其他周期 */
+export const EMA_PERIOD_PRESETS = [
+  5, 10, 12, 20, 26, 30, 50, 60, 80, 120, 200, 1280,
+];
+
+/** 跨周期 EMA 默认值：关闭，默认 4H EMA80 */
+export const DEFAULT_EMA_HTF: EmaHigherTimeframe = {
+  enabled: false,
+  timeframe: '4h',
+  period: 80,
+};
+
+/** 读取 EMA 的跨周期配置，兼容未存该字段的旧配置与策略预设 */
+export function getEmaHtf(ema: IndicatorConfig['ema']): EmaHigherTimeframe {
+  return ema.htf ?? DEFAULT_EMA_HTF;
+}
+
 /**
  * 默认组合（首次访问，没有本地记录时）：
  * 主图 EMA(5,10,30,60,120)；副图 RSI(6,12,24) + MACD(12,26,9) + KDJ(9,3,3) + 成交量(MA5,MA10)。
@@ -27,7 +55,7 @@ export interface IndicatorConfig {
  */
 export const DEFAULT_INDICATORS: IndicatorConfig = {
   ma: { enabled: false, periods: [5, 10, 30] },
-  ema: { enabled: true, periods: [5, 10, 30, 60, 120] },
+  ema: { enabled: true, periods: [5, 10, 30, 60, 120], htf: { ...DEFAULT_EMA_HTF } },
   boll: { enabled: false, period: 20, mult: 2 },
   dc: { enabled: false, period: 20 },
   kc: { enabled: false, period: 20, atrPeriod: 14, mult: 2 },
@@ -87,13 +115,19 @@ export function normalizeIndicators(input: unknown): IndicatorConfig {
   };
 }
 
-/** 把 "5,10,30" 这类输入解析成周期数组，非法值丢弃 */
+/** 把 "5,10,30" 这类输入解析成周期数组（去重、升序，最多 16 条），非法值丢弃 */
 export function parsePeriods(text: string, fallback: number[]): number[] {
-  const parsed = text
-    .split(/[,，\s]+/)
-    .map((item) => Number(item))
-    .filter((item) => Number.isFinite(item) && item >= 1 && item <= 500);
-  return parsed.length ? parsed.slice(0, 6) : fallback;
+  const parsed = Array.from(
+    new Set(
+      text
+        .split(/[,，\s]+/)
+        .map((item) => Number(item))
+        .filter(
+          (item) => Number.isInteger(item) && item >= 1 && item <= 2000,
+        ),
+    ),
+  ).sort((a, b) => a - b);
+  return parsed.length ? parsed.slice(0, 16) : fallback;
 }
 
 /** 数字输入框，非法或越界时回退到原值 */

@@ -80,7 +80,11 @@ export function TimeframeBar({
           </button>
         </div>
 
-        <IndicatorSettings config={config} onChange={onConfigChange} />
+        <IndicatorSettings
+          config={config}
+          onChange={onConfigChange}
+          timeframe={timeframe}
+        />
       </div>
     </div>
   );

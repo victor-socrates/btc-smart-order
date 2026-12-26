@@ -10,7 +10,11 @@ import { timeframeMs } from '@/features/market/lib/timeframes';
 import { usePreferences } from '@/stores/preferences';
 import type { Candle, ConnState, Timeframe, Ticker } from '@/types/market';
 
-export const BAR_COUNT = 1000;
+/**
+ * 默认载入的 K 线根数：1600 根可覆盖 EMA1280 等长周期均线的预热窗口
+ * （EMA1280 需要 1280 根才算出第一个值），并让首屏默认展示的最近 300 根都有值。
+ */
+export const BAR_COUNT = 1600;
 /**
  * 首屏先只请求一页（交易所单页上限 300 根），数据一到就先渲染；
  * 剩余根数由后台按时间锚点向前分页补齐，再拼接进图表。

@@ -877,7 +877,11 @@ export function SentimentView({
             <p className="chart-hint">
               虚线 = 智能撑压线（绿=支撑 / 红=压力），线越粗越强，右端标注强度分。
             </p>
-            <IndicatorBar config={config} onChange={onConfigChange} />
+            <IndicatorBar
+              config={config}
+              onChange={onConfigChange}
+              timeframe={timeframe}
+            />
           </section>
 
           <section className="panel-block">

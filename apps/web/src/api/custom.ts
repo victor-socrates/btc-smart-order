@@ -16,6 +16,12 @@ import type {
   MartingaleSchemeId,
   MartingaleTrendRule,
   RegimeMartingaleResponse,
+  TrendResonanceLayerOption,
+  TrendResonanceLeverage,
+  TrendResonanceMarginBudget,
+  TrendResonanceResponse,
+  TrendResonanceStopLossTier,
+  TrendResonanceTakeProfitTier,
 } from '@/types/custom';
 
 /** 首次要翻页取两年 15m + 1h 历史，给足超时时间 */
@@ -154,6 +160,56 @@ export async function fetchRegimeMartingale(): Promise<RegimeMartingaleResponse>
   const { data } = await api.get<RegimeMartingaleResponse>(
     '/custom/regime-martingale',
     { timeout: 420_000 },
+  );
+  return data;
+}
+
+export const TREND_RESONANCE_LEVERAGE_OPTIONS: TrendResonanceLeverage[] = [
+  3, 5, 8, 10,
+];
+export const TREND_RESONANCE_BUDGET_OPTIONS: TrendResonanceMarginBudget[] = [
+  10_000, 20_000,
+];
+export const TREND_RESONANCE_LAYER_OPTIONS: TrendResonanceLayerOption[] = [
+  5, 8, 10,
+];
+export const TREND_RESONANCE_TP_OPTIONS: TrendResonanceTakeProfitTier[] = [
+  1, 1.2, 1.5, 2, 3,
+];
+export const TREND_RESONANCE_SL_OPTIONS: {
+  value: TrendResonanceStopLossTier;
+  label: string;
+}[] = [
+  { value: 0, label: '不设' },
+  { value: 5, label: '5%' },
+  { value: 8, label: '8%' },
+  { value: 10, label: '10%' },
+  { value: 12, label: '12%' },
+  { value: 15, label: '15%' },
+];
+
+/** 十、多周期趋势共振马丁：取 15m + 1H + 4H 预热并回放 6 套子策略，给足超时时间 */
+export async function fetchTrendResonance(
+  marginMode: MartingaleMarginMode = 'cross',
+  leverage: TrendResonanceLeverage = 10,
+  layers: TrendResonanceLayerOption = 5,
+  takeProfitTier: TrendResonanceTakeProfitTier = 1.2,
+  stopLossTier: TrendResonanceStopLossTier = 0,
+  marginBudget: TrendResonanceMarginBudget = 10_000,
+): Promise<TrendResonanceResponse> {
+  const { data } = await api.get<TrendResonanceResponse>(
+    '/custom/trend-resonance-martingale',
+    {
+      params: {
+        margin: marginMode,
+        leverage,
+        layers,
+        tp: takeProfitTier,
+        budget: marginBudget,
+        ...(stopLossTier ? { stop: stopLossTier } : {}),
+      },
+      timeout: 420_000,
+    },
   );
   return data;
 }

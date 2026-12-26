@@ -1,4 +1,84 @@
 import type { MartingaleCandle } from './martingale-engine';
+import { ema, sma } from '../signals/indicators';
+
+/**
+ * 全站均线趋势统一口径（M3 / M4 系列 / T1 / T2 / T3 / 策略 B）：
+ * - 快线：15m EMA50（T2 / MA 口径为 15m MA50），每根 15m 收盘更新；
+ * - 慢线：4H EMA80（T2 为 4H MA80），由 16 根 15m 合成完整 4H 柱，只用已收盘 4H 柱计算，盘中保持不变；
+ * - 方向：快线 ≥ 慢线做多，快线 < 慢线做空；交叉当根 15m 收盘反手。
+ */
+export const M4_TREND_FAST_PERIOD = 50;
+export const M4_TREND_SLOW_PERIOD = 80;
+export const M4_TREND_FAST_LABEL = '15m EMA50';
+export const M4_TREND_SLOW_LABEL = '4H EMA80';
+
+const MARTINGALE_BAR_MS = 15 * 60_000;
+
+/**
+ * 把 15m K 线合成完整高周期柱并计算 EMA 或 MA，再逐根映射回 15m：
+ * - 高周期每根柱必须包含完整 barsPer 根 15m（例如 4H = 16 根），不完整桶丢弃；
+ * - completionTs = 该高周期最后一根 15m 的收盘时刻（timestamp + 15m）；
+ * - 在第 i 根 15m 收盘时，只使用 completionTs ≤ 该根收盘时刻的最后一根高周期均线，无未来函数。
+ */
+export function buildHtfSeries(
+  candles: MartingaleCandle[],
+  htfMinutes: number,
+  period: number,
+  kind: 'ema' | 'ma' = 'ema',
+): number[] {
+  const span = htfMinutes * 60_000;
+  const barsPer = Math.round(span / MARTINGALE_BAR_MS);
+  const length = candles.length;
+  const out = new Array<number>(length).fill(Number.NaN);
+  if (!candles.length || !(barsPer > 0) || !(period > 0)) return out;
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < length; i += 1) {
+    const key = Math.floor(candles[i].timestamp / span) * span;
+    const list = groups.get(key);
+    if (list) list.push(i);
+    else groups.set(key, [i]);
+  }
+  const htfBars: { completionTs: number; close: number }[] = [];
+  for (const [, indices] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
+    if (indices.length !== barsPer) continue;
+    const last = indices[indices.length - 1];
+    htfBars.push({
+      completionTs: candles[last].timestamp + MARTINGALE_BAR_MS,
+      close: candles[last].close,
+    });
+  }
+  if (!htfBars.length) return out;
+  const htfCloses = htfBars.map((bar) => bar.close);
+  const htfAverage = kind === 'ma' ? sma(htfCloses, period) : ema(htfCloses, period);
+  let pointer = -1;
+  for (let i = 0; i < length; i += 1) {
+    const knownAt = candles[i].timestamp + MARTINGALE_BAR_MS;
+    while (
+      pointer + 1 < htfBars.length &&
+      htfBars[pointer + 1].completionTs <= knownAt
+    ) {
+      pointer += 1;
+    }
+    if (pointer >= 0) out[i] = htfAverage[pointer];
+  }
+  return out;
+}
+
+export function buildHtfEmaSeries(
+  candles: MartingaleCandle[],
+  htfMinutes: number,
+  period: number,
+): number[] {
+  return buildHtfSeries(candles, htfMinutes, period, 'ema');
+}
+
+export function buildHtfSmaSeries(
+  candles: MartingaleCandle[],
+  htfMinutes: number,
+  period: number,
+): number[] {
+  return buildHtfSeries(candles, htfMinutes, period, 'ma');
+}
 
 /**
  * M8 趋势市信号（三档可选），全部只用当根及之前已收盘 15m 数据：

@@ -631,6 +631,48 @@ button {
   text-align: left;
 }
 
+/* EMA 常用周期多选：标签行 + 下方周期胶囊 */
+.ind-row-block {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.ind-row-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.period-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.period-chip {
+  min-width: 36px;
+  padding: 3px 7px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  color: var(--text);
+}
+
+.period-chip.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
 .num::-webkit-outer-spin-button,
 .num::-webkit-inner-spin-button {
   -webkit-appearance: none;
@@ -1012,17 +1054,8 @@ button {
 /* 三级导航：M4 系列子策略（归拢 M4 / M5 / M6 / M7 / M8 / M9） */
 .martingale-m4-subtabs {
   align-items: center;
-  padding: 8px 14px 8px 28px;
+  padding: 8px 14px;
   background: color-mix(in srgb, var(--panel) 42%, var(--bg));
-}
-
-.martingale-subtabs-label {
-  flex: none;
-  margin-right: 8px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--muted);
-  white-space: nowrap;
 }
 
 .martingale-m4-subtabs .segmented-control {
@@ -1634,6 +1667,244 @@ button {
   font-size: 10.5px;
   color: var(--muted);
   opacity: 0.8;
+}
+
+/* 合约马丁格尔：亏损相关统计集中归拢的独立分组 */
+.loss-stats-panel {
+  border-left: 2px solid color-mix(in srgb, var(--down) 55%, var(--border));
+}
+
+.loss-stats-summary {
+  color: var(--down);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.loss-stats-panel .chart-hint {
+  margin-top: 8px;
+  line-height: 1.6;
+}
+
+/* 亏损统计卡片可点击：打开对应成交明细弹窗 */
+.stat-card-clickable {
+  cursor: pointer;
+}
+
+.stat-card-clickable:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel-alt));
+}
+
+.stat-card-clickable:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 卡片右上角说明图标：阻止点击冒泡到整张卡 */
+.stat-card-tip-wrap {
+  display: inline-flex;
+  line-height: 0;
+}
+
+/* 亏损统计下钻弹窗：复用成交明细表，尽量铺满视口并强制完整展示全部列 */
+.guide-panel.loss-trades-dialog {
+  width: min(1680px, calc(100vw - 12px));
+}
+
+.loss-trades-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.loss-trades-summary {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-alt);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.loss-trades-summary b {
+  color: var(--text);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.loss-trades-summary b.up {
+  color: var(--up);
+}
+
+.loss-trades-summary b.down {
+  color: var(--down);
+}
+
+.loss-trades-table-wrap {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.loss-trades-table-wrap .trades-scroll {
+  max-height: min(62vh, 560px);
+}
+
+/* 弹窗内不横向滚动：取消 1180px 最小宽度，让 17 列在同一屏内全部露出 */
+.loss-trades-dialog .loss-trades-table-wrap .martingale-scroll {
+  overflow-x: hidden;
+}
+
+.loss-trades-dialog .loss-trades-table-wrap .martingale-trade-table {
+  min-width: 0;
+}
+
+/* 小屏下弹窗宽度不足 1180px 时收紧字号与内边距，仍保证 17 列全部可见 */
+@media (max-width: 1300px) {
+  .loss-trades-dialog .loss-trades-table-wrap .martingale-trade-table {
+    font-size: 10px;
+  }
+
+  .loss-trades-dialog .loss-trades-table-wrap .trades-table th,
+  .loss-trades-dialog .loss-trades-table-wrap .trades-table td {
+    padding: 3px 3px;
+    font-size: 10px;
+  }
+}
+
+.loss-trades-dialog .guide-foot {
+  flex: none;
+}
+
+/* 总连亏弹窗：左侧按发生顺序归拢每一次连亏，右侧展示该次连亏的成交明细 */
+.loss-streak-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
+}
+
+.loss-streak-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  max-height: min(62vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.loss-streak-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-alt);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.loss-streak-item:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.loss-streak-item.active {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-alt));
+}
+
+.loss-streak-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.loss-streak-item-head b {
+  font-weight: 600;
+}
+
+.loss-streak-item-head em {
+  font-style: normal;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.loss-streak-item-time,
+.loss-streak-item-pnl {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.loss-streak-item-pnl {
+  color: var(--down);
+}
+
+.loss-streak-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.loss-streak-detail-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-alt);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.loss-streak-detail-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.loss-streak-detail-head .down {
+  color: var(--down);
+}
+
+.loss-streak-detail .loss-trades-table-wrap {
+  min-height: 0;
+}
+
+.loss-streak-detail .trades-scroll {
+  max-height: min(56vh, 500px);
 }
 
 /* ---------- 当前状态面板（三处策略页共用） ---------- */
@@ -2947,7 +3218,8 @@ button {
   opacity: 0.9;
 }
 
-.indicator-chip:hover {
+.indicator-chip:hover,
+.indicator-chip.open {
   color: var(--text);
   border-color: var(--border);
 }
@@ -3161,6 +3433,61 @@ button {
 .indicator-more-doc:hover {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* EMA 周期多选浮窗：两列胶囊勾选，高度不够时内部滚动 */
+.ema-period-menu {
+  width: 220px;
+  max-height: min(440px, calc(100vh - 110px));
+  overflow-y: auto;
+}
+
+.ema-period-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ema-period-grid .indicator-more-item {
+  padding: 6px 4px 6px 8px;
+}
+
+/* 跨周期 EMA：大周期选择 + 周期输入（EMA 浮窗与指标设置共用） */
+.ema-htf-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 6px;
+}
+
+.ema-htf-select {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 3px 4px;
+  font-size: 12px;
+}
+
+.ema-htf-select:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.num.ema-htf-period {
+  width: 58px;
+}
+
+.ema-htf-tip {
+  padding: 0 8px 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 /* 策略页的技术项：点一下把对应指标开到图上 */
@@ -4773,6 +5100,35 @@ button {
   font-size: 10px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+/* 十、多周期趋势共振马丁：当前方案综合评分明细（复用马丁 100 分制评分口径） */
+.trend-resonance-score-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+}
+
+.trend-resonance-score-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.trend-resonance-score-head .chart-hint {
+  margin: 0;
+}
+
+.trend-resonance-score-block .score-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px 18px;
 }
 
 .martingale-risk-flag {

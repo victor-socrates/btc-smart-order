@@ -113,8 +113,8 @@ function fallbackRules(
   leverage: EmaTrendLeverage,
   risk: KdjRiskSummary,
   label: string,
-  fast = 20,
-  slow = 60,
+  fast = 50,
+  slow = 80,
   bandPct = 0,
 ): string[] {
   const isCross = risk.marginMode === 'cross';
@@ -122,9 +122,9 @@ function fallbackRules(
   return [
     '全周期单段回测：不做训练/验证切分，每笔开仓只用当时及之前已收盘的 15m K 线',
     bandPct > 0
-      ? `方向判定（滞回带 ${(bandPct * 100).toFixed(2)}%）：每根已收盘 15m 用收盘价计算 ${label}${fast} 与 ${label}${slow}；快线 > 慢线 × (1 + ${(bandPct * 100).toFixed(2)}%) 做多，快线 < 慢线 × (1 − ${(bandPct * 100).toFixed(2)}%) 做空，带内维持原方向`
-      : `方向判定：每根已收盘 15m 用收盘价计算 ${label}${fast} 与 ${label}${slow}；${label}${fast} ≥ ${label}${slow} 目标方向为做多，${label}${fast} < ${label}${slow} 目标方向为做空`,
-    `始终在场：${label}${slow} 预热完成的第一根已收盘 15m 按收盘价开仓；此后每根 15m 按目标方向对齐仓位——同向继续持有，方向翻转时立刻反手，不留空仓`,
+      ? `方向判定（滞回带 ${(bandPct * 100).toFixed(2)}%）：每根已收盘 15m 用收盘价计算 15m ${label}${fast}，慢线取最近已收盘 4H K 线计算的 4H ${label}${slow}（盘中不变）；快线 > 慢线 × (1 + ${(bandPct * 100).toFixed(2)}%) 做多，快线 < 慢线 × (1 − ${(bandPct * 100).toFixed(2)}%) 做空，带内维持原方向`
+      : `方向判定：每根已收盘 15m 用收盘价计算 15m ${label}${fast}，慢线取最近已收盘 4H K 线计算的 4H ${label}${slow}（盘中不变）；15m ${label}${fast} ≥ 4H ${label}${slow} 目标方向为做多，< 目标方向为做空`,
+    `始终在场：4H ${label}${slow} 预热完成（约 80 根 4H K 线 ≈ 13.3 天）后的第一根已收盘 15m 按收盘价开仓；此后每根 15m 按目标方向对齐仓位——同向继续持有，方向翻转时立刻反手，不留空仓`,
     '反手模式：方向由多转空时当根 15m 收盘价平多并立刻开空，由空转多时当根 15m 收盘价平空并立刻开多；不设止损、不设止盈、不设超时',
     `杠杆与保证金：${LEVERAGE_OPTIONS.join('x / ')}x 可选（当前 ${leverage}x）；保证金模式可选逐仓 / 全仓（当前${marginLabel}）；每笔保证金口径固定 ${fmtMoney(
       risk.marginPerTrade,
@@ -156,8 +156,8 @@ function fallbackReverseExits(
   leverage: EmaTrendLeverage,
   risk: KdjRiskSummary,
   label: string,
-  fast = 20,
-  slow = 60,
+  fast = 50,
+  slow = 80,
   bandPct = 0,
 ): string[] {
   const isCross = risk.marginMode === 'cross';
@@ -165,8 +165,8 @@ function fallbackReverseExits(
   return [
     `没有止损、没有止盈、没有超时，任何情况下都不主动离场（${marginLabel}强平除外）`,
     bandPct > 0
-      ? `持多期间 ${label}${fast} 跌破 ${label}${slow} × (1 − ${(bandPct * 100).toFixed(2)}%)（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`
-      : `持多期间 ${label}${fast} 下穿 ${label}${slow}（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`,
+      ? `持多期间 15m ${label}${fast} 跌破 4H ${label}${slow} × (1 − ${(bandPct * 100).toFixed(2)}%)（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`
+      : `持多期间 15m ${label}${fast} 下穿 4H ${label}${slow}（目标方向变为做空）→ 当根 15m 收盘价平多并立刻开空，反之同理（反手）`,
     '平仓与反向开仓在同一时点完成，手续费按「平 + 开」两笔各收一次',
     isCross
       ? `全仓强平：按账户整体权益动态重算多头强平价 = (数量 × 开仓价 − 当前净值 + 已计资金费) ÷ [数量 × (1 − 维持保证金率)]、空头强平价 = (当前净值 + 数量 × 开仓价 − 已计资金费) ÷ [数量 × (1 + 维持保证金率)]；15m 最低/最高价触及时按强平价强平（开盘跳空越过按开盘价），亏损由整个账户权益承担`
@@ -301,7 +301,7 @@ export function EmaTrendView({
         <div className="strategy-title">
           <h2>
             <TrendingUp className="ui-icon" size={16} />
-            {isCompare ? '均线滞回带 / 长周期对照' : `${label} 双均线趋势反手`}
+            {isCompare ? '均线滞回带 / 周期对照' : `${label} 双均线趋势反手`}
           </h2>
           <div className="strategy-actions">
             <span className="strategy-tag muted margin-mode-tag">
@@ -394,8 +394,8 @@ export function EmaTrendView({
           <>
             <p className="strategy-desc">
               {isCompare
-                ? `对 T1/T2 的收益问题做两组尝试：① 滞回带（快线要超过慢线 ±0.25% / 0.5% / 0.8% 才反手，带内维持原方向，减少均线黏合时的来回反手）；② 拉长周期（EMA30/120 叠加 0.75% 滞回、EMA50/200 无滞回）。同一段历史横向对比笔数、扣费前毛利、手续费、资金费、净盈亏与最大回撤；当前 ${leverage}x ${marginLabel}下每笔保证金口径 ${fmtMoney(risk.marginPerTrade)} USDT、开仓名义 ${fmtMoney(risk.notionalPerTrade)} USDT，仍按反手模式逐根检查${marginLabel}强平。`
-                : `每根已收盘 15m 用收盘价计算 ${label}20 与 ${label}60：${label}20 ≥ ${label}60 目标方向做多，${label}20 < ${label}60 目标方向做空，始终在场。方向翻转时当根收盘价平旧仓并立刻反向开新仓，不设止损、止盈与超时。不设市况过滤，震荡市与趋势市都照常开仓 / 反手。`}
+                ? `对 T1/T2 的收益问题做两组尝试：① 滞回带（快线要超过慢线 ±0.25% / 0.5% / 0.8% 才反手，带内维持原方向，减少均线黏合时的来回反手）；② 改变周期（15m EMA50 × 4H EMA100 叠加 0.75% 滞回、15m EMA25 × 4H EMA100 无滞回）。同一段历史横向对比笔数、扣费前毛利、手续费、资金费、净盈亏与最大回撤；当前 ${leverage}x ${marginLabel}下每笔保证金口径 ${fmtMoney(risk.marginPerTrade)} USDT、开仓名义 ${fmtMoney(risk.notionalPerTrade)} USDT，仍按反手模式逐根检查${marginLabel}强平。`
+                : `每根已收盘 15m 用收盘价计算 15m ${label}50，慢线取最近已收盘 4H K 线计算的 4H ${label}80（盘中不变）：15m ${label}50 ≥ 4H ${label}80 目标方向做多，< 目标方向做空，始终在场。方向翻转时当根收盘价平旧仓并立刻反向开新仓，不设止损、止盈与超时。不设市况过滤，震荡市与趋势市都照常开仓 / 反手。`}
               {!isCompare ? (
                 <>
                   当前 {leverage}x {marginLabel}下每笔保证金口径占用{' '}
@@ -582,7 +582,7 @@ export function EmaTrendView({
                     >
                       <td>{variant.label}</td>
                       <td>
-                        EMA{variant.config.fast}/{variant.config.slow} ·{' '}
+                        15m EMA{variant.config.fast} × 4H EMA{variant.config.slow} ·{' '}
                         {variant.config.bandPct > 0
                           ? `±${(variant.config.bandPct * 100).toFixed(2)}%`
                           : '无滞回'}
@@ -1022,7 +1022,11 @@ export function EmaTrendView({
                 focusRequest={tradeFocus.focusRequest}
               />
             </div>
-            <IndicatorBar config={config} onChange={onConfigChange} />
+            <IndicatorBar
+              config={config}
+              onChange={onConfigChange}
+              timeframe={timeframe}
+            />
           </section>
 
           <section className="panel-block">

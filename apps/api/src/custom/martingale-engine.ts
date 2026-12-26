@@ -95,9 +95,13 @@ export interface MartingaleConfig {
   stopLossPct?: number;
   /** 盈利方向加仓开关（当前方案均不使用） */
   pyramiding?: boolean;
-  /** 趋势过滤：EMA20 ≥ EMA60 做多、否则做空；不设则固定做多 */
+  /** 趋势过滤：快线 ≥ 慢线做多、否则做空；不设则固定做多（全站统一 15m EMA50 × 4H EMA80） */
   trendFilter?: boolean;
-  /** 趋势反转反手：持仓期间 EMA20/60 出现金叉 / 死叉时，当根收盘立即平仓并反向开新一轮 */
+  /** 趋势快线名称（用于成交备注与日志展示，默认 15m EMA50） */
+  trendFastLabel?: string;
+  /** 趋势慢线名称（用于成交备注与日志展示，默认 4H EMA80） */
+  trendSlowLabel?: string;
+  /** 趋势反转反手：持仓期间快慢线出现金叉 / 死叉时，当根收盘立即平仓并反向开新一轮 */
   reversalOnTrend?: boolean;
   /** 仅当 BOLL 带宽分位 ≥ 该阈值时才允许 EMA 交叉反手（不设则每次交叉都反手） */
   reversalMinBandPct?: number;
@@ -109,13 +113,13 @@ export interface MartingaleConfig {
   entryConfirmTrend?: boolean;
   /** 止盈滚动续单不重复做趋势确认（仅普通开首单 / 反手后开仓确认，M9） */
   skipConfirmOnRollover?: boolean;
-  /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不受影响 */
+  /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向；持同向仓不受影响 */
   breakoutReversal?: boolean;
   /** 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追 */
   trendRegimeReversal?: boolean;
   /** 止盈滚动续单（M4 及其变体）：触发止盈后不等下一根 15m，多层只平掉超出首单名义的部分、留底仓无缝开新一轮；单层全平并同价重开 */
   rolloverOnTakeProfit?: boolean;
-  /** 止盈滚动续单时按当时 EMA20/60 重新判定新一轮方向（M4 基础策略）；同向沿用滚动续单，反向则整轮全平后同价按新方向开首单 */
+  /** 止盈滚动续单时按当时 15m EMA50 × 4H EMA80 重新判定新一轮方向（M4 基础策略）；同向沿用滚动续单，反向则整轮全平后同价按新方向开首单 */
   recheckTrendOnRollover?: boolean;
   /** 维持保证金率（强平价推导用） */
   maintenanceMarginRate: number;
@@ -452,6 +456,8 @@ export function runMartingale(input: {
     stopLossPct,
     pyramiding = false,
     trendFilter = false,
+    trendFastLabel = '15m EMA50',
+    trendSlowLabel = '4H EMA80',
     reversalOnTrend = false,
     reversalMinBandPct,
     reversalRequireConfirm = false,
@@ -824,10 +830,9 @@ export function runMartingale(input: {
       const fast = ema20[index];
       const slow = ema60[index];
       if (!Number.isFinite(fast) || !Number.isFinite(slow)) return null;
-      return `EMA20 ${fmt(fast, 2)} ${fast >= slow ? '≥' : '<'} EMA60 ${fmt(
-        slow,
-        2,
-      )}`;
+      return `${trendFastLabel} ${fmt(fast, 2)} ${
+        fast >= slow ? '≥' : '<'
+      } ${trendSlowLabel} ${fmt(slow, 2)}`;
     })();
     const baseNotes: string[] = [
       `初始订单：${timeLabel(entryTs)} ${
@@ -1017,9 +1022,9 @@ export function runMartingale(input: {
     const reversalNote =
       reason === 'reverse'
         ? (triggerNote ??
-          `触发反手：EMA20 ${
+          `触发反手：${trendFastLabel} ${
             open.side === 'long' ? '下穿' : '上穿'
-          } EMA60（${
+          } ${trendSlowLabel}（${
             open.side === 'long' ? '死叉' : '金叉'
           }），${timeLabel(ts)} 15m 收盘立即平掉本轮并反向开新一轮`)
         : null;
@@ -1114,7 +1119,7 @@ export function runMartingale(input: {
    * - 多层持仓：只平掉超出下一轮首单名义 baseNotional 的部分（按当前止盈价折算），
    *   保留等值首单的底仓并立即以同一止盈价无缝开新一轮，底仓不另收开仓费；
    * - 单层持仓：全平并在同一止盈价立即重开新一轮首单，平仓与开仓各收一次手续费。
-   * M4 基础策略（recheckTrendOnRollover）在每次续单时按当时 EMA20/60 重新判定新一轮方向：
+   * M4 基础策略（recheckTrendOnRollover）在每次续单时按当时 15m EMA50 × 4H EMA80 重新判定新一轮方向：
    * 同向沿用上述滚动续单；反向则整轮全平（收平仓费）并在同一止盈价按新方向开首单（收开仓费）。
    * 其余变体新一轮方向延续上一轮，后续加仓 / 止盈仍按对应规则执行。
    */
@@ -1139,7 +1144,9 @@ export function runMartingale(input: {
     const sideText = (value: MartingaleSide) =>
       value === 'long' ? '做多' : '做空';
     const emaText = recheck
-      ? `EMA20 ${fmt(fast, 2)} ${fast >= slow ? '≥' : '<'} EMA60 ${fmt(slow, 2)}`
+      ? `${trendFastLabel} ${fmt(fast, 2)} ${
+          fast >= slow ? '≥' : '<'
+        } ${trendSlowLabel} ${fmt(slow, 2)}`
       : '';
 
     if (nextSide !== open.side) {
@@ -1157,7 +1164,7 @@ export function runMartingale(input: {
       openCycle(index, bar, switchNote, nextSide, {
         price,
         ts,
-        sideNote: `止盈滚动续单并按当前 EMA20/60 重新判定方向为${sideText(nextSide)}`,
+        sideNote: `止盈滚动续单并按当前 ${trendFastLabel} × ${trendSlowLabel} 重新判定方向为${sideText(nextSide)}`,
       });
       return;
     }
@@ -1189,7 +1196,7 @@ export function runMartingale(input: {
                 : `震荡市 → 二叉马丁 ${nextSizing.multiplier}x`
             }`
           : ''
-      }（倍率只按 BOLL 带宽分位选择，方向仍按 EMA20/60）`;
+      }（倍率只按 BOLL 带宽分位选择，方向仍按 ${trendFastLabel} × ${trendSlowLabel}）`;
       closeCycle(open, price, ts, 'tp', index, undefined, {
         closeFeeQty: closedQty,
         extraNotes: [rolloverNote],
@@ -1200,7 +1207,7 @@ export function runMartingale(input: {
         entryFee: 0,
         ts,
         sideNote: recheck
-          ? `止盈滚动续单，按当前 EMA20/60 重新判定方向仍为${sideText(side)}；底仓由上一轮止盈保留，不另收开仓费`
+          ? `止盈滚动续单，按当前 ${trendFastLabel} × ${trendSlowLabel} 重新判定方向仍为${sideText(side)}；底仓由上一轮止盈保留，不另收开仓费`
           : '止盈滚动续单，延续上一轮方向；底仓由上一轮止盈保留，不另收开仓费',
       });
       return;
@@ -1222,7 +1229,7 @@ export function runMartingale(input: {
         price,
         ts,
         sideNote: recheck
-          ? `止盈无缝续单，按当前 EMA20/60 重新判定方向为${sideText(side)}`
+          ? `止盈无缝续单，按当前 ${trendFastLabel} × ${trendSlowLabel} 重新判定方向为${sideText(side)}`
           : '止盈无缝续单，延续上一轮方向',
       },
     );
@@ -1393,7 +1400,7 @@ export function runMartingale(input: {
       }
     }
 
-    // 趋势反转反手：EMA20/60 在当根收盘出现金叉 / 死叉时，立即以收盘价平掉当前轮并反向开新一轮
+    // 趋势反转反手：15m EMA50 × 4H EMA80 在当根收盘出现金叉 / 死叉时，立即以收盘价平掉当前轮并反向开新一轮
     const beforeReverse = cycle as OpenCycle | null;
     if (!rolledThisBar && beforeReverse && reversalOnTrend && i > 0) {
       const fast = ema20[i];
@@ -1437,8 +1444,8 @@ export function runMartingale(input: {
           nextSide !== beforeReverse.side
         ) {
           const crossLabel = goldenCross
-            ? 'EMA20 上穿 EMA60（金叉）'
-            : 'EMA20 下穿 EMA60（死叉）';
+            ? `${trendFastLabel} 上穿 ${trendSlowLabel}（金叉）`
+            : `${trendFastLabel} 下穿 ${trendSlowLabel}（死叉）`;
           closeCycle(
             beforeReverse,
             bar.close,
@@ -1460,7 +1467,7 @@ export function runMartingale(input: {
 
     // 突破止损：放量向上 / 向下突破信号在当根收盘确认时，持反向仓（空遇向上 / 多遇向下）按收盘价平仓止损；
     // 持同向仓（多遇向上 / 空遇向下）按原马丁策略继续执行，不做额外操作。
-    // 平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。
+    // 平仓后不强制同价开仓，下一根 15m 收盘仍严格按 M4 的 15m EMA50 × 4H EMA80 趋势过滤重新判断开仓方向与时机。
     const beforeBreakout = cycle as OpenCycle | null;
     if (!rolledThisBar && beforeBreakout && breakoutReversal && breakouts) {
       const signalDir = breakouts.up[i]
@@ -1479,7 +1486,7 @@ export function runMartingale(input: {
         const sideText = beforeBreakout.side === 'long' ? '多头' : '空头';
         const note = `触发突破止损：放量${dirText}突破信号当根 15m 收盘确认，${timeLabel(
           bar.timestamp,
-        )} 收盘立即平掉当前${sideText}轮；本轮结束后不强制反手开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向`;
+        )} 收盘立即平掉当前${sideText}轮；本轮结束后不强制反手开仓，下一根 15m 收盘严格按 M4 的 ${trendFastLabel} × ${trendSlowLabel} 趋势过滤重新判断开仓方向`;
         closeCycle(beforeBreakout, bar.close, bar.timestamp, 'reverse', i, note, {
           reverseKind: 'breakout',
         });

@@ -8,6 +8,7 @@ import { EmaTrendService } from './ema-trend.service';
 import { FearGreedStrategyService } from './fear-greed-strategy.service';
 import { MartingaleService } from './martingale.service';
 import { RegimeMartingaleService } from './regime-martingale.service';
+import { TrendResonanceMartingaleService } from './trend-resonance-martingale.service';
 
 @Module({
   imports: [MarketModule, SentimentModule, PulseModule],
@@ -18,6 +19,7 @@ import { RegimeMartingaleService } from './regime-martingale.service';
     FearGreedStrategyService,
     MartingaleService,
     RegimeMartingaleService,
+    TrendResonanceMartingaleService,
   ],
 })
 export class CustomModule {}

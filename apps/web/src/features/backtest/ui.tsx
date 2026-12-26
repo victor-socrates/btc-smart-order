@@ -835,6 +835,7 @@ export function StatsCards({
   from,
   to,
   hideReversals = false,
+  omitLossCards = false,
   countLabel = '成交笔数',
   stopLossCount,
   stopLossPct,
@@ -846,6 +847,8 @@ export function StatsCards({
   to: number | null;
   /** 合约马丁格尔等没有反手口径的页面：只保留资金费卡，不显示反手次数 */
   hideReversals?: boolean;
+  /** 合约马丁格尔页把盈亏比 / 最大回撤 / 硬止损 / 最大连亏等亏损相关卡集中到独立「亏损统计」分组，主统计卡不再重复展示 */
+  omitLossCards?: boolean;
   countLabel?: string;
   /** 设置了硬止损时传入触发次数与止损比例，用于在统计卡中展示硬止损次数 */
   stopLossCount?: number;
@@ -949,24 +952,34 @@ export function StatsCards({
       hint: `${stats.wins} 胜 / ${stats.losses} 负`,
       tip: WIN_RATE_TIP,
     },
-    {
-      label: '盈亏比',
-      value: fixed(stats.profitFactor, 2),
-      hint: '总盈利 / 总亏损',
-      tip: PAYOFF_RATIO_TIP,
-    },
+    ...(omitLossCards
+      ? []
+      : [
+          {
+            label: '盈亏比',
+            value: fixed(stats.profitFactor, 2),
+            hint: '总盈利 / 总亏损',
+            tip: PAYOFF_RATIO_TIP,
+          },
+        ]),
     {
       label: '每笔期望',
       value: fixed(stats.expectancy, 2),
       hint: 'USDT / 笔',
     },
-    {
-      label: '最大回撤',
-      value: `${fixed(stats.maxDrawdown, 2)}%`,
-      hint: '按已实现净值峰谷',
-      tip: MAX_DRAWDOWN_TIP,
-    },
-    ...(typeof stopLossCount === 'number' && stopLossPct != null
+    ...(omitLossCards
+      ? []
+      : [
+          {
+            label: '最大回撤',
+            value: `${fixed(stats.maxDrawdown, 2)}%`,
+            hint: '按已实现净值峰谷',
+            tip: MAX_DRAWDOWN_TIP,
+          },
+        ]),
+    ...(typeof stopLossCount === 'number' &&
+    stopLossPct != null &&
+    !omitLossCards
       ? [
           {
             label: '硬止损次数',
@@ -978,6 +991,11 @@ export function StatsCards({
             tip: stopLossTip,
             tone: (stopLossCount > 0 ? 'down' : undefined) as 'down' | undefined,
           },
+        ]
+      : []),
+    ...(omitLossCards ||
+    (typeof stopLossCount === 'number' && stopLossPct != null)
+      ? [
           {
             label: '平均盈利（每轮）',
             value: avgWin === null ? '—' : fixedSigned(avgWin, 2),
@@ -990,6 +1008,12 @@ export function StatsCards({
               | 'up'
               | undefined,
           },
+        ]
+      : []),
+    ...(typeof stopLossCount === 'number' &&
+    stopLossPct != null &&
+    !omitLossCards
+      ? [
           {
             label: '硬止损平均亏损',
             value: avgStopPnl === null ? '—' : fixedSigned(avgStopPnl, 2),
@@ -1012,11 +1036,15 @@ export function StatsCards({
           },
         ]
       : []),
-    {
-      label: '最大连亏',
-      value: `${stats.maxConsecutiveLosses}`,
-      hint: '笔',
-    },
+    ...(omitLossCards
+      ? []
+      : [
+          {
+            label: '最大连亏',
+            value: `${stats.maxConsecutiveLosses}`,
+            hint: '笔',
+          },
+        ]),
     {
       label: countLabel,
       value: `${stats.count}`,

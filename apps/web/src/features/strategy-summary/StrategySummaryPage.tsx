@@ -22,6 +22,7 @@ import { useTrendCompare } from '@/features/custom/hooks/useTrendCompare';
 import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrategy';
 import { useMartingale } from '@/features/custom/hooks/useMartingale';
 import { useRegimeMartingale } from '@/features/custom/hooks/useRegimeMartingale';
+import { useTrendResonance } from '@/features/custom/hooks/useTrendResonance';
 import { MartingaleScoreBadge } from '@/features/custom/MartingaleScoreBadge';
 import {
   MARTINGALE_SCORE_TIP,
@@ -44,6 +45,7 @@ import {
   buildKdjSteps,
   buildMartingaleSteps,
   buildRegimeMartingaleSteps,
+  buildTrendResonanceSteps,
   buildSteps,
   type FlowStage,
   type FlowStep,
@@ -75,8 +77,19 @@ const MARTINGALE_IDS = [
   'M15',
 ] as const;
 
+const TREND_RESONANCE_IDS = [
+  'TM1',
+  'TM2',
+  'TM3',
+  'TM4',
+  'TM5',
+  'TM6',
+] as const;
+
 const isMartingaleKey = (key: string) =>
-  key === 'RM' || (MARTINGALE_IDS as readonly string[]).includes(key);
+  key === 'RM' ||
+  (MARTINGALE_IDS as readonly string[]).includes(key) ||
+  (TREND_RESONANCE_IDS as readonly string[]).includes(key);
 
 /** 从回测结果中取出合约马丁格尔结果（含 risk 字段）用于综合评分 */
 const asMartingaleResult = (
@@ -178,13 +191,7 @@ interface SummaryGroupData {
   cards: GroupedCard[];
 }
 
-function SummaryCardView({
-  card,
-  martingaleMarginBudget,
-}: {
-  card: GroupedCard;
-  martingaleMarginBudget: number;
-}) {
+function SummaryCardView({ card }: { card: GroupedCard }) {
   return (
     <article className="summary-card">
       <header className="summary-card-head">
@@ -232,7 +239,7 @@ function SummaryCardView({
                 yearlyPnl,
                 result: martingaleResult,
                 principal: 100_000,
-                marginBudget: martingaleMarginBudget,
+                marginBudget: martingaleResult.risk.marginBudget,
               })
             : null;
           return (
@@ -506,10 +513,17 @@ export function StrategySummaryPage() {
   const setMartingaleMarginMode = usePreferences(
     (state) => state.setMartingaleMarginMode,
   );
+  const trendResonanceMarginMode = usePreferences(
+    (state) => state.trendResonanceMarginMode,
+  );
+  const setTrendResonanceMarginMode = usePreferences(
+    (state) => state.setTrendResonanceMarginMode,
+  );
   /** 汇总页统一保证金模式：三处偏好一致时取该值，不一致时按逐仓展示并在切换时统一同步 */
   const summaryMarginMode: 'isolated' | 'cross' =
     kdjMarginMode === emaTrendMarginMode &&
-    emaTrendMarginMode === martingaleMarginMode
+    emaTrendMarginMode === martingaleMarginMode &&
+    martingaleMarginMode === trendResonanceMarginMode
       ? martingaleMarginMode
       : 'isolated';
   const summaryMarginLabel = summaryMarginMode === 'cross' ? '全仓' : '逐仓';
@@ -517,6 +531,7 @@ export function StrategySummaryPage() {
     setKdjMarginMode(next);
     setEmaTrendMarginMode(next);
     setMartingaleMarginMode(next);
+    setTrendResonanceMarginMode(next);
   };
   const martingaleLayers = usePreferences((state) => state.martingaleLayers);
   const martingaleTakeProfit = usePreferences(
@@ -531,6 +546,21 @@ export function StrategySummaryPage() {
   );
   const martingaleMarginBudget = usePreferences(
     (state) => state.martingaleMarginBudget,
+  );
+  const trendResonanceLeverage = usePreferences(
+    (state) => state.trendResonanceLeverage,
+  );
+  const trendResonanceLayers = usePreferences(
+    (state) => state.trendResonanceLayers,
+  );
+  const trendResonanceTakeProfit = usePreferences(
+    (state) => state.trendResonanceTakeProfit,
+  );
+  const trendResonanceStopLossTier = usePreferences(
+    (state) => state.trendResonanceStopLossTier,
+  );
+  const trendResonanceMarginBudget = usePreferences(
+    (state) => state.trendResonanceMarginBudget,
   );
 
   const overview = useSignals();
@@ -554,6 +584,14 @@ export function StrategySummaryPage() {
     martingaleMarginBudget,
   );
   const regimeBacktest = useRegimeMartingale();
+  const trendResonanceBacktest = useTrendResonance(
+    trendResonanceMarginMode,
+    trendResonanceLeverage,
+    trendResonanceLayers,
+    trendResonanceTakeProfit,
+    trendResonanceStopLossTier,
+    trendResonanceMarginBudget,
+  );
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
   const handleTableBodyScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -913,6 +951,67 @@ export function StrategySummaryPage() {
       loading: regimeBacktest.isLoading,
     };
 
+    const trendResonance = trendResonanceBacktest.data;
+    TREND_RESONANCE_IDS.forEach((id) => {
+      const base = STRATEGY_BASES[id];
+      const scheme =
+        trendResonance?.schemes.find((item) => item.id === id) ?? null;
+      const result = scheme?.result ?? null;
+      const risk = result?.risk;
+      cardMap[id] = {
+        key: id,
+        label: scheme?.label ?? base.label,
+        regime: 'both',
+        description: scheme?.summary ?? base.description,
+        steps: buildTrendResonanceSteps({
+          scheme,
+          data: trendResonance ?? null,
+          loading: trendResonanceBacktest.isLoading,
+        }),
+        stats: [
+          {
+            key: id,
+            label: '',
+            result,
+            note:
+              result && risk && scheme
+                ? `${scheme.params.directionLabel} · ${
+                    scheme.params.entryTimeframe === '1h' ? '1H' : '15m'
+                  } 确认 · ${scheme.params.atr1hMultiple}×ATR_1h · ${
+                    scheme.params.fibSequence
+                      ? `斐波那契 ${scheme.params.layerWeights.join('-')}`
+                      : `${scheme.params.multiplier}x`
+                  } · ${scheme.params.maxLayers} 层 · 止盈 ${Number(
+                    (scheme.params.takeProfitPct * 100).toFixed(2),
+                  )}%${
+                    scheme.params.midBandExit ? ' + 中轨回归' : ''
+                  } · ${
+                    scheme.params.stopLossPct
+                      ? `硬止损 ${Number(
+                          (scheme.params.stopLossPct * 100).toFixed(2),
+                        )}%`
+                      : '不设硬止损'
+                  } · 含浮亏 ${fixedSigned(
+                    result.stats.netPnl + (result.floating?.pnl ?? 0),
+                    2,
+                  )} USDT · 爆仓 ${risk.liquidations} 次 · 硬止损 ${
+                    scheme.exitSummary.stop
+                  } 次 · 最大浮亏 ${fixed(
+                    risk.maxFloatingLoss,
+                    2,
+                  )} USDT · 含浮亏最大回撤 ${fixed(
+                    risk.maxMtMDrawdownPct,
+                    2,
+                  )}%`
+                : undefined,
+            from: trendResonance?.from ?? null,
+            to: trendResonance?.to ?? null,
+          },
+        ],
+        loading: trendResonanceBacktest.isLoading,
+      };
+    });
+
     return SUMMARY_GROUPS.map((group) => ({
       id: group.id,
       label: group.label,
@@ -958,6 +1057,13 @@ export function StrategySummaryPage() {
     martingaleBacktest.isLoading,
     regimeBacktest.data,
     regimeBacktest.isLoading,
+    trendResonanceBacktest.data,
+    trendResonanceBacktest.isLoading,
+    trendResonanceLeverage,
+    trendResonanceLayers,
+    trendResonanceTakeProfit,
+    trendResonanceStopLossTier,
+    trendResonanceMarginBudget,
   ]);
 
   const overviewRowCount = grouped.reduce(
@@ -987,7 +1093,7 @@ export function StrategySummaryPage() {
       ? `MA 双均线趋势反手回测加载失败：${(maTrendBacktest.error as Error).message}`
       : null,
     trendCompareBacktest.error
-      ? `均线滞回带 / 长周期对照回测加载失败：${(trendCompareBacktest.error as Error).message}`
+      ? `均线滞回带 / 周期对照回测加载失败：${(trendCompareBacktest.error as Error).message}`
       : null,
     fearGreedBacktest.error
       ? `恐惧指数极值确认回测加载失败：${(fearGreedBacktest.error as Error).message}`
@@ -997,6 +1103,9 @@ export function StrategySummaryPage() {
       : null,
     regimeBacktest.error
       ? `状态机马丁格尔回测加载失败：${(regimeBacktest.error as Error).message}`
+      : null,
+    trendResonanceBacktest.error
+      ? `多周期趋势共振马丁回测加载失败：${(trendResonanceBacktest.error as Error).message}`
       : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
@@ -1010,6 +1119,7 @@ export function StrategySummaryPage() {
     fearGreedBacktest.data?.from ??
     martingaleBacktest.data?.from ??
     regimeBacktest.data?.from ??
+    trendResonanceBacktest.data?.from ??
     null;
   const windowTo =
     signalsBacktest.data?.to ??
@@ -1021,6 +1131,7 @@ export function StrategySummaryPage() {
     fearGreedBacktest.data?.to ??
     martingaleBacktest.data?.to ??
     regimeBacktest.data?.to ??
+    trendResonanceBacktest.data?.to ??
     null;
   const anyLoading =
     overview.isLoading ||
@@ -1032,7 +1143,8 @@ export function StrategySummaryPage() {
     trendCompareBacktest.isLoading ||
     fearGreedBacktest.isLoading ||
     martingaleBacktest.isLoading ||
-    regimeBacktest.isLoading;
+    regimeBacktest.isLoading ||
+    trendResonanceBacktest.isLoading;
 
   return (
     <div className="strategy-page summary-page">
@@ -1165,9 +1277,7 @@ export function StrategySummaryPage() {
                             result: martingaleResult,
                             principal:
                               martingaleBacktest.data?.params.principal ?? 100_000,
-                            marginBudget:
-                              martingaleBacktest.data?.params.marginBudget ??
-                              martingaleMarginBudget,
+                            marginBudget: martingaleResult.risk.marginBudget,
                           })
                         : null;
                       return (
@@ -1285,14 +1395,7 @@ export function StrategySummaryPage() {
               <h3 className="summary-section-title">{group.label}</h3>
               <div className="summary-group">
                 {group.cards.map((card) => (
-                  <SummaryCardView
-                    key={card.key}
-                    card={card}
-                    martingaleMarginBudget={
-                      martingaleBacktest.data?.params.marginBudget ??
-                      martingaleMarginBudget
-                    }
-                  />
+                  <SummaryCardView key={card.key} card={card} />
                 ))}
               </div>
             </section>

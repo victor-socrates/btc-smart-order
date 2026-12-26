@@ -2,14 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { Info, Layers, PanelBottom, Settings2 } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import {
+  EMA_PERIOD_PRESETS,
   clampInt,
+  getEmaHtf,
   parsePeriods,
   type IndicatorConfig,
 } from '@/features/market/lib/indicators';
+import {
+  TIMEFRAME_SPECS,
+  getTimeframeSpec,
+  timeframeMs,
+} from '@/features/market/lib/timeframes';
+import type { Timeframe } from '@/types/market';
 
 interface Props {
   config: IndicatorConfig;
   onChange: (config: IndicatorConfig) => void;
+  /** 当前图表周期：跨周期 EMA 只能选比它更大的周期 */
+  timeframe: Timeframe;
 }
 
 interface PeriodsInputProps {
@@ -77,7 +87,7 @@ function NumberField({ value, min, max, onChange }: NumberFieldProps) {
   );
 }
 
-export function IndicatorSettings({ config, onChange }: Props) {
+export function IndicatorSettings({ config, onChange, timeframe }: Props) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -94,6 +104,33 @@ export function IndicatorSettings({ config, onChange }: Props) {
 
   const update = (patch: Partial<IndicatorConfig>) =>
     onChange({ ...config, ...patch });
+
+  /** EMA 常用周期点选：再次点击取消，至少保留一个周期 */
+  const toggleEmaPeriod = (period: number) => {
+    const selected = config.ema.periods.includes(period);
+    const periods = selected
+      ? config.ema.periods.filter((item) => item !== period)
+      : [...config.ema.periods, period].sort((a, b) => a - b);
+    if (!periods.length) return;
+    update({ ema: { ...config.ema, periods } });
+  };
+
+  const emaHtf = getEmaHtf(config.ema);
+  const updateEmaHtf = (patch: Partial<typeof emaHtf>) => {
+    update({ ema: { ...config.ema, htf: { ...emaHtf, ...patch } } });
+  };
+  const higherTimeframes = TIMEFRAME_SPECS.filter(
+    (spec) => timeframeMs(spec.id) > timeframeMs(timeframe),
+  );
+  const htfOptions = higherTimeframes.some(
+    (spec) => spec.id === emaHtf.timeframe,
+  )
+    ? higherTimeframes
+    : [
+        ...TIMEFRAME_SPECS.filter((spec) => spec.id === emaHtf.timeframe),
+        ...higherTimeframes,
+      ];
+  const htfBlocked = timeframeMs(emaHtf.timeframe) <= timeframeMs(timeframe);
 
   return (
     <div className="settings-wrap" ref={wrapRef}>
@@ -131,22 +168,79 @@ export function IndicatorSettings({ config, onChange }: Props) {
               />
             </div>
 
-            <div className="ind-row">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={config.ema.enabled}
-                  onChange={(event) =>
-                    update({ ema: { ...config.ema, enabled: event.target.checked } })
-                  }
+            <div className="ind-row ind-row-block">
+              <div className="ind-row-main">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={config.ema.enabled}
+                    onChange={(event) =>
+                      update({ ema: { ...config.ema, enabled: event.target.checked } })
+                    }
+                  />
+                  <span>EMA</span>
+                </label>
+                <span className="hint">周期可多选</span>
+                <PeriodsInput
+                  value={config.ema.periods}
+                  onCommit={(periods) => update({ ema: { ...config.ema, periods } })}
                 />
-                <span>EMA</span>
-              </label>
-              <span className="hint">周期</span>
-              <PeriodsInput
-                value={config.ema.periods}
-                onCommit={(periods) => update({ ema: { ...config.ema, periods } })}
-              />
+              </div>
+              <div className="period-presets" role="group" aria-label="EMA 常用周期">
+                {EMA_PERIOD_PRESETS.map((period) => {
+                  const active = config.ema.periods.includes(period);
+                  return (
+                    <button
+                      key={period}
+                      type="button"
+                      className={`period-chip ${active ? 'active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => toggleEmaPeriod(period)}
+                    >
+                      {period}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="ind-row-main">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={emaHtf.enabled}
+                    onChange={(event) =>
+                      updateEmaHtf({ enabled: event.target.checked })
+                    }
+                  />
+                  <span>跨周期</span>
+                </label>
+                <select
+                  className="ema-htf-select"
+                  aria-label="跨周期 EMA 计算周期"
+                  value={emaHtf.timeframe}
+                  onChange={(event) =>
+                    updateEmaHtf({ timeframe: event.target.value as Timeframe })
+                  }
+                >
+                  {htfOptions.map((spec) => (
+                    <option key={spec.id} value={spec.id}>
+                      {spec.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="hint">EMA</span>
+                <NumberField
+                  value={emaHtf.period}
+                  min={2}
+                  max={2000}
+                  onChange={(period) => updateEmaHtf({ period })}
+                />
+              </div>
+              {emaHtf.enabled && htfBlocked ? (
+                <span className="ema-htf-tip">
+                  所选周期需大于当前图表周期（
+                  {getTimeframeSpec(timeframe).label}）才会显示
+                </span>
+              ) : null}
             </div>
 
             <div className="ind-row">

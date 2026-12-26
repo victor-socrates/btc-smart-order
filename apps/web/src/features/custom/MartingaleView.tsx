@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUpDown,
   BarChart3,
@@ -12,6 +13,7 @@ import {
   LogIn,
   ShieldAlert,
   TriangleAlert,
+  X,
 } from 'lucide-react';
 import { StickyTable } from '@/components/StickyTable';
 import { Tooltip } from '@/components/Tooltip';
@@ -34,6 +36,7 @@ import { VIEW_GROUPS, VIEW_TABS, type TechItem } from '@/features/market/lib/vie
 import { TECH_DOCS, techTimingSection, techUsage } from '@/features/signals/techInfo';
 import { TechChipContent } from '@/features/signals/TechChipContent';
 import {
+  MAX_DRAWDOWN_TIP,
   PAYOFF_RATIO_TIP,
   PNL_YEARS,
   SIDE_LABEL,
@@ -44,6 +47,7 @@ import {
   computeAverageYearAnnualized,
   computeYearlyPnl,
   dayOf,
+  formatDateTime,
   formatYearAnnualized,
   formatYearPnl,
   yearAnnualizedMethodTipProps,
@@ -60,6 +64,7 @@ import type {
   MartingaleResult,
   MartingaleScheme,
   MartingaleSchemeId,
+  MartingaleTrade,
   MartingaleTrendRule,
 } from '@/types/custom';
 import type {
@@ -82,6 +87,8 @@ import {
 } from './StrategyDescriptionDialog';
 
 const TP_OPTIONS: MartingaleTakeProfitTier[] = [0.8, 1, 2, 3];
+/** 总连亏统计阈值：只统计连续亏损达到该轮数及以上的连亏区间 */
+const LOSS_STREAK_THRESHOLD = 5;
 const STOP_LOSS_OPTIONS: {
   value: MartingaleStopLossTier;
   label: string;
@@ -152,7 +159,223 @@ const EMPTY_DIFF_SECTION: StrategyDescriptionSection = {
   items: [],
 };
 
-/** 当前策略说明中专门列出与 M1 经典基础策略的差异，差异项用主题色强调 */
+/** M6 及以上策略统一归为 M5 的变体：重点差异改为与 M5 对比 */
+const M5_VARIANT_IDS: MartingaleSchemeId[] = [
+  'M6',
+  'M7',
+  'M8',
+  'M9',
+  'M10',
+  'M11',
+  'M12',
+  'M13',
+  'M14',
+  'M15',
+];
+
+/** M6 及以上：以 M5 为基准重新整理重点差异（M1 → M4 → M5 为基础骨架，M6 起只列相对 M5 的变化） */
+function buildM5DiffSection(
+  scheme: MartingaleScheme,
+): StrategyDescriptionSection {
+  const p = scheme.params;
+  const pct = (value: number) => `${fixed(value * 100, 2)}%`;
+  const stopPct = p.stopLossPct;
+  const stopSame =
+    stopPct !== null && Math.abs(stopPct - 0.05) <= 1e-9;
+  const manualStopText =
+    stopPct === null
+      ? '本策略取消硬止损（由反手 / 逐仓强平兜底）'
+      : `M5 默认 5% → 本策略 ${pct(stopPct)}`;
+  const sameCore = `15m EMA50 × 4H EMA80 趋势过滤（15m EMA50 ≥ 4H EMA80 做多、15m EMA50 < 4H EMA80 做空）、固定 1% 间距、固定止盈 ${pct(p.takeProfitPct)}、最多 ${p.maxLayers} 层（按页面选择）${
+    stopSame ? `、反向 ${pct(stopPct)} 硬止损` : ''
+  }`;
+
+  if (scheme.id === 'M6' || scheme.id === 'M7') {
+    const mode = scheme.id === 'M6' ? 'C2' : 'C6';
+    const signalDesc =
+      mode === 'C2'
+        ? '向上突破（收阳 + 突破前 20/50 根高点 + 量比 ≥4× + KDJ K<80 + ATR% 扩张）只平持空反向仓，向下突破（收阴 + 跌破前 20/50 根低点 + 量比 ≥4× + KDJ K>20 + ATR% 扩张）只平持多反向仓，持同向仓不操作'
+        : '向上突破（收阳 + 突破前 20/50 根高点 + 量比 ≥6× + KDJ K<80，无 ATR% 条件）只平持空反向仓，向下突破（收阴 + 跌破前 20/50 根低点 + 量比 ≥6× + KDJ K>20，无 ATR% 条件）只平持多反向仓，持同向仓不操作';
+    const diffs = [
+      `**离场规则：M5 的 15m EMA50 × 4H EMA80 金叉 / 死叉反手 → 本策略改为 ${mode} ${mode === 'C2' ? '主组合' : '强档'}双向放量突破止损——${signalDesc}。**`,
+      '**突破止损后：M5 在交叉当根收盘同价反手开新一轮 → 本策略不在同一收盘价强制开仓，下一根 15m 收盘按 15m EMA50 × 4H EMA80 重新判断方向与开仓时机。**',
+    ];
+    if (!stopSame) {
+      diffs.push(`**硬止损：${manualStopText}。**`);
+    }
+    return {
+      title: '当前策略与 M5 的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M5 的变体（M5 → 突破止损改造）：保留 M5 的 15m EMA50 × 4H EMA80 方向过滤、固定 1% 间距、2x 加仓、最多 ${p.maxLayers} 层、固定止盈 ${pct(p.takeProfitPct)} 与止盈滚动续单，把 M5 的 15m EMA50 × 4H EMA80 交叉反手替换为双向放量突破止损；以下只列与 M5 不同的规则。**`,
+        },
+        ...diffs.map((text) => ({ text })),
+        {
+          text: `与 M5 相同：${sameCore}、2x 加仓、止盈滚动续单延续方向。`,
+        },
+      ],
+    };
+  }
+
+  if (scheme.id === 'M8') {
+    return {
+      title: '当前策略与 M5 的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M5 的变体（M5 → 趋势市反手改造）：保留 M5 的 15m EMA50 × 4H EMA80 方向过滤、固定 1% 间距、2x 加仓、最多 ${p.maxLayers} 层、固定止盈 ${pct(p.takeProfitPct)} 与止盈滚动续单，把 M5 的 15m EMA50 × 4H EMA80 交叉反手替换为所选趋势市口径的趋势市止损反手，并取消硬止损；以下只列与 M5 不同的规则。**`,
+        },
+        {
+          text: `**离场规则：M5 的 15m EMA50 × 4H EMA80 金叉 / 死叉反手 → 本策略改为趋势市止损反手：持仓期间按当前趋势口径「${M8_RULE_DOC_LABELS[p.trendRule ?? 'early']}」判断方向，同向不操作，方向相反时当根 15m 收盘平旧轮并立刻以同一收盘价按趋势方向反手开新一轮；空仓不追趋势信号。**`,
+        },
+        {
+          text: '**硬止损：M5 默认 5% → 本策略取消硬止损（由趋势市反手与逐仓强平兜底）。**',
+        },
+        {
+          text: `与 M5 相同：${sameCore}、2x 加仓、止盈滚动续单延续方向。`,
+        },
+      ],
+    };
+  }
+
+  if (scheme.id === 'M9') {
+    return {
+      title: '当前策略与 M5 的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M5 的趋势加速增强版（M5 → M9）：保留 M5 的 15m EMA50 × 4H EMA80 交叉反手、1% 固定间距、2x 加仓、最多 ${p.maxLayers} 层、固定止盈 ${pct(p.takeProfitPct)} 与 5% 硬止损，新增标准 6 趋势确认与止盈续单方向重判；以下只列与 M5 不同的规则。**`,
+        },
+        {
+          text: '**新增开仓确认：普通空仓开首单与反手后重新开仓要求标准 6 趋势信号与方向一致——做多需 24h VWAP 偏离 ≥1.0% + OBV 创 20 根新高 + ATR% 扩张 + 非 V 反插针，做空镜像；未确认保持空仓、下一根 15m 再判（M5 无开仓确认）。**',
+        },
+        {
+          text: '**反手后开仓：M5 交叉当根直接同价按新方向开新一轮 → 本策略反手后新方向须通过标准 6 确认，未通过先空仓等待。**',
+        },
+        {
+          text: '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），且续单免重复标准 6 确认。**',
+        },
+        {
+          text: `与 M5 相同：${sameCore}、2x 加仓、15m EMA50 × 4H EMA80 金叉 / 死叉当根收盘平旧轮并尝试同价反手。`,
+        },
+      ],
+    };
+  }
+
+  if (scheme.id === 'M10') {
+    const threshold = p.regimeThresholdPct ?? 60;
+    const trend = p.regimeMultiplier?.trend ?? 1.5;
+    const range = p.regimeMultiplier?.range ?? 2;
+    return {
+      title: '当前策略与 M5 的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M5 的变体（M5 → M10）：主策略与 M5 完全一致（15m EMA50 × 4H EMA80 方向过滤、15m EMA50 × 4H EMA80 金叉 / 死叉当根收盘同价反手、1% 固定间距、最多 ${p.maxLayers} 层、固定止盈、5% 硬止损、止盈滚动续单延续方向）；唯一变化是新增 BOLL 带宽分位倍率切换；以下只列与 M5 不同的规则。**`,
+        },
+        {
+          text: `**加仓倍率：M5 固定 2x → 本策略每轮开首单（含止盈续单与反手后重新开仓）按 BOLL(20,2) 带宽近 96 根分位选择本轮倍率：分位 ≥${threshold}% 趋势市用 ${trend}x 软马丁，<${threshold}% 震荡市沿用 ${range}x 二叉马丁；一轮内固定；BOLL 只选倍率，不参与方向判断、不过滤开仓。**`,
+        },
+        {
+          text: `与 M5 相同：${sameCore}、15m EMA50 × 4H EMA80 金叉 / 死叉当根收盘同价反手、止盈滚动续单延续方向。`,
+        },
+      ],
+    };
+  }
+
+  if (scheme.id === 'M11' || scheme.id === 'M12') {
+    const isM12 = scheme.id === 'M12';
+    const vwap = isM12 ? '0.7%' : '1.0%';
+    const threshold = p.regimeThresholdPct ?? (isM12 ? 50 : 60);
+    const trend = p.regimeMultiplier?.trend ?? (isM12 ? 1.9 : 1.5);
+    const range = p.regimeMultiplier?.range ?? 2;
+    return {
+      title: '当前策略与 M5 的差异（重点）',
+      items: [
+        {
+          text: `**本策略（${scheme.label}）是 M5 的二级变体（M5 → M9 → ${scheme.id}）：在 M9 的标准 6 趋势确认（VWAP 偏离 ≥${vwap}）、止盈续单免确认与方向重判之上，叠加 BOLL 带宽分位倍率切换；以下只列相对 M5 的累计变化。**`,
+        },
+        {
+          text: `**新增开仓确认（${isM12 ? 'M12 放宽版' : 'M9 放宽版'}）：普通空仓开首单与反手后重新开仓要求标准 6 趋势信号与方向一致——24h VWAP 偏离 ≥${vwap} + OBV 创 20 根新高 / 新低 + ATR% 扩张 + 非 V 反插针；未确认保持空仓；止盈续单免重复确认（M5 无开仓确认）。**`,
+        },
+        {
+          text: '**反手后开仓：M5 交叉当根直接同价按新方向开新一轮 → 本策略反手后新方向须通过标准 6 确认，未通过先空仓等待。**',
+        },
+        {
+          text: '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），且续单免重复标准 6 确认。**',
+        },
+        {
+          text: `**加仓倍率：M5 固定 2x → 本策略每轮开首单按 BOLL(20,2) 带宽近 96 根分位选择本轮倍率：分位 ≥${threshold}% 用 ${trend}x 软马丁，<${threshold}% 沿用 ${range}x 二叉马丁；一轮内固定；BOLL 只选倍率，不参与方向判断、不过滤开仓。**`,
+        },
+        {
+          text: `与 M5 相同：${sameCore}、15m EMA50 × 4H EMA80 金叉 / 死叉当根收盘平旧轮并尝试同价反手。`,
+        },
+      ],
+    };
+  }
+
+  // M13 / M14 / M15：M5 → M9 → 精选混合（同时叠加 M8 趋势市反手）
+  const hybridInfo = {
+    M13: {
+      confirm: '3.5%',
+      spacing: '1%',
+      stop: '8%',
+      tp: '1%',
+      hold: '8',
+      band: '30%',
+      threshold: '60%',
+      recheck: '续单按 15m EMA50 × 4H EMA80 重判方向',
+      recheckText:
+        '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），续单免重复标准 6 确认。**',
+    },
+    M14: {
+      confirm: '3.0%',
+      spacing: '0.8%',
+      stop: '8%',
+      tp: '1%',
+      hold: '8',
+      band: '30%',
+      threshold: '70%',
+      recheck: '续单按 15m EMA50 × 4H EMA80 重判方向',
+      recheckText:
+        '**止盈续单：M5 续单方向延续上一轮 → 本策略每次续单按当时 15m EMA50 × 4H EMA80 重判新一轮方向（同向保留底仓滚动，反向整轮全平后同价按新方向开首单），续单免重复标准 6 确认。**',
+    },
+    M15: {
+      confirm: '3.5%',
+      spacing: '1%',
+      stop: '6%',
+      tp: '0.6%',
+      hold: '32',
+      band: '40%',
+      threshold: '60%',
+      recheck: '续单延续上一轮方向',
+      recheckText:
+        '**止盈续单：与 M5 相同，续单方向延续上一轮；续单免重复标准 6 确认。**',
+    },
+  }[scheme.id as 'M13' | 'M14' | 'M15'];
+  return {
+    title: '当前策略与 M5 的差异（重点）',
+    items: [
+      {
+        text: `**本策略（${scheme.label}）是 M5 的混合变体（M5 → M9 → 精选混合）：保留 M5 的 15m EMA50 × 4H EMA80 方向与金叉 / 死叉反手骨架，叠加 M9 的标准 6 开仓确认、M8 的标准 6（VWAP 1.5%）趋势市反向反手与 BOLL 带宽分位倍率切换，并收紧确认与反手过滤；以下只列与 M5 不同的规则。**`,
+      },
+      {
+        text: `**方向与开仓确认：**15m EMA50 × 4H EMA80 定方向；普通空仓开首单与反手后开仓要求标准 6 趋势确认（VWAP 偏离 ≥${hybridInfo.confirm} + OBV 20 根新高 / 新低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；止盈续单免确认（${hybridInfo.recheck}）。相对 M5 新增开仓确认与续单方向重判。`,
+      },
+      {
+        text: hybridInfo.recheckText,
+      },
+      {
+        text: `**反手条件：**M5 的 15m EMA50 × 4H EMA80 交叉反手保留并追加过滤——需持仓满 ${hybridInfo.hold} 根 15m 且当根 15m BOLL 带宽分位 ≥${hybridInfo.band}；另叠加标准 6（VWAP 1.5%）趋势市反向反手（M8 同款：方向相反时当根收盘平旧轮并同价反手开新一轮，同向不操作、空仓不追）。`,
+      },
+      {
+        text: `**参数与倍率：**固定止盈 ${hybridInfo.tp}（M5 0.8%）、硬止损 ${hybridInfo.stop}（M5 5%）、固定 ${hybridInfo.spacing} 间距（M5 1%）、2x 加仓、最多 7 层（M5 5 层）；每轮开首单时按 15m BOLL 带宽近 96 根分位 ≥${hybridInfo.threshold} 用 1.9x 软马丁、否则 2x 二叉马丁（M5 固定 2x），一轮内固定。`,
+      },
+      {
+        text: '与 M5 相同：15m EMA50 × 4H EMA80 趋势过滤开首单、以 2x 为基准的加仓框架（倍率在 1.9x / 2x 间按 BOLL 分位切换）、止盈与硬止损按规则整轮平仓。',
+      },
+    ],
+  };
+}
+
+/** 当前策略说明中专门列出与基础策略的差异：M1–M5 对比 M1，M6 及以上统一对比 M5 */
 function buildM1DiffSection(
   scheme: MartingaleScheme,
 ): StrategyDescriptionSection {
@@ -163,7 +386,7 @@ function buildM1DiffSection(
       title: '当前策略与 M1 经典的差异（重点）',
       items: [
         {
-          text: '**M1 · 经典等距马丁 2x 就是基础策略本身**，与自身没有差异；其余所有大策略（M2 / M3 / M4）、M3 的固定做多子策略（M3L）与 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15）全部是基于 M1 的变体。',
+          text: '**M1 · 经典等距马丁 2x 就是基础策略本身**，与自身没有差异；其余所有大策略（M2 / M3 / M4）与 M3 的固定做多子策略（M3L）都是基于 M1 的变体，M5 在 M4 之上加入 15m EMA50 × 4H EMA80 交叉反手，M6 及以上策略全部以 M5 为基准继续变化。',
         },
         {
           text: `**M1 基础规则：**固定做多（无趋势过滤）、固定 1% 间距、2x 加仓、最多 ${p.maxLayers} 层、固定止盈 ${pct(p.takeProfitPct)}、相对持仓均价反向 ${p.stopLossPct != null ? pct(p.stopLossPct) : '—'} 硬止损、无止盈滚动续单。`,
@@ -172,76 +395,22 @@ function buildM1DiffSection(
     };
   }
 
-  if (scheme.id === 'M13' || scheme.id === 'M14' || scheme.id === 'M15') {
-    const hybridInfo = {
-      M13: {
-        title: 'M13 趋势确认精选马丁 2x',
-        confirm: '3.5%',
-        spacing: '1%',
-        stop: '8%',
-        tp: '1%',
-        hold: '8',
-        band: '30%',
-        threshold: '60%',
-        recheck: '续单按 EMA20/60 重判方向',
-      },
-      M14: {
-        title: 'M14 高收益均衡趋势马丁 2x',
-        confirm: '3.0%',
-        spacing: '0.8%',
-        stop: '8%',
-        tp: '1%',
-        hold: '8',
-        band: '30%',
-        threshold: '70%',
-        recheck: '续单按 EMA20/60 重判方向',
-      },
-      M15: {
-        title: 'M15 超高胜率趋势确认马丁 2x',
-        confirm: '3.5%',
-        spacing: '1%',
-        stop: '6%',
-        tp: '0.6%',
-        hold: '32',
-        band: '40%',
-        threshold: '60%',
-        recheck: '续单延续上一轮方向',
-      },
-    }[scheme.id];
-    return {
-      title: '当前策略与 M1 经典的差异（重点）',
-      items: [
-        {
-          text: `**本策略（${scheme.label}）是 M1 经典的变体（M4 → M9 → 精选混合）：吸收 M9 的 EMA 交叉反手 + 标准 6 确认 + 滚动续单、M8 的标准 6 趋势市反向反手与 M12 的 BOLL 分位倍率切换，并收紧开仓确认与反手条件。**`,
-        },
-        {
-          text: `**方向与开仓：**EMA20/60 定方向；普通开首单与反手后开仓要求标准 6 趋势确认（VWAP 偏离 ≥${hybridInfo.confirm} + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反），未确认保持空仓；止盈续单免确认（${hybridInfo.recheck}）。`,
-        },
-        {
-          text: `**反手与离场：**EMA 交叉反手需持仓满 ${hybridInfo.hold} 根 15m 且 15m BOLL 带宽分位 ≥${hybridInfo.band}；另叠加标准 6（VWAP 1.5%）趋势市反向反手；固定止盈 ${hybridInfo.tp}、硬止损 ${hybridInfo.stop}、固定 ${hybridInfo.spacing} 间距、2x 加仓、最多 7 层；每轮按 15m BOLL 带宽分位 ≥${hybridInfo.threshold} 切换 1.9x / 2x 倍率。**`,
-        },
-      ],
-    };
+  if (M5_VARIANT_IDS.includes(scheme.id)) {
+    return buildM5DiffSection(scheme);
   }
 
   const items: string[] = [];
   if (scheme.id === 'M4') {
     items.push(
-      '**本策略（M4）是 M1 经典的核心变体，同时也是 M4 系列子策略（M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15）的基准；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
+      '**本策略（M4）是 M1 经典的核心变体，同时也是 M5 的基准（M5 在 M4 之上加入 15m EMA50 × 4H EMA80 交叉反手，M6 及以上策略均以 M5 为基准继续变化）；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
     );
   } else if (scheme.id === 'M3L') {
     items.push(
       '**本策略（M3L）是 M3 的固定做多子策略，也是 M1 经典的变体：方向参考 M1 固定做多、不做趋势过滤（与多空双向的 M3 不同）；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
     );
-  } else if (['M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15'].includes(scheme.id)) {
+  } else if (scheme.id === 'M5') {
     items.push(
-      `**本策略（${scheme.label}）是 M1 经典的变体（通过 ${
-        scheme.id === 'M10'
-          ? 'M4 → M5'
-          : scheme.id === 'M11' || scheme.id === 'M12'
-            ? 'M4 → M9'
-            : 'M4'
-      } 派生）；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**`,
+      '**本策略（M5）是 M4 的子策略变体（M1 经典 → M4 → M5），也是 M6 及以上策略的基准：保留 M4 的 15m EMA50 × 4H EMA80 方向过滤、1% 间距、2x、层数与固定止盈，新增 15m EMA50 × 4H EMA80 交叉反手与 5% 硬止损；以下只列与 M1 不同的规则，未列出的开仓 / 加仓 / 止盈 / 层数口径与 M1 相同。**',
     );
   } else {
     items.push(
@@ -251,7 +420,7 @@ function buildM1DiffSection(
 
   if (p.trendFilter) {
     items.push(
-      '**方向：M1 固定做多 → 本策略改为多空双向：EMA20 ≥ EMA60 做多，EMA20 < EMA60 做空。**',
+      '**方向：M1 固定做多 → 本策略改为多空双向：15m EMA50 ≥ 4H EMA80 做多，15m EMA50 < 4H EMA80 做空。**',
     );
   }
   if (Math.abs(p.multiplier - 2) > 1e-9) {
@@ -279,8 +448,8 @@ function buildM1DiffSection(
         : '不设';
     const baseDetail =
       scheme.id === 'M10'
-        ? `EMA20/60 定方向与金叉 / 死叉当根收盘反手、1% 固定间距、${p.maxLayers} 层、止盈 ${pct(p.takeProfitPct)}、硬止损 ${stopText}、止盈续单延续方向`
-        : `EMA20/60 定方向与金叉 / 死叉当根收盘反手、趋势确认（${
+        ? `15m EMA50 × 4H EMA80 定方向与金叉 / 死叉当根收盘反手、1% 固定间距、${p.maxLayers} 层、止盈 ${pct(p.takeProfitPct)}、硬止损 ${stopText}、止盈续单延续方向`
+        : `15m EMA50 × 4H EMA80 定方向与金叉 / 死叉当根收盘反手、趋势确认（${
             scheme.id === 'M12'
               ? 'M9 进一步放宽：VWAP 偏离 ≥0.7%，止盈续单免确认'
               : scheme.id === 'M11'
@@ -311,7 +480,7 @@ function buildM1DiffSection(
   if (p.rolloverOnTakeProfit) {
     items.push(
       p.recheckTrendOnRollover
-        ? '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮；每次续单按当时 EMA20/60 重新判定新一轮方向，同向沿用滚动续单（多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单），反向则整轮全平后同价按新方向开首单。**'
+        ? '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮；每次续单按当时 15m EMA50 × 4H EMA80 重新判定新一轮方向，同向沿用滚动续单（多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单），反向则整轮全平后同价按新方向开首单。**'
         : '**止盈续单：M1 止盈后等下一根 15m → 本策略新增止盈滚动续单：触发止盈后立即按止盈价续开下一轮，多层只平掉超出下一轮首单名义的部分、保留底仓，单层全平后同价重开首单。**',
     );
   }
@@ -323,22 +492,22 @@ function buildM1DiffSection(
   ) {
     items.push(
       scheme.id === 'M10'
-        ? '**新增离场：趋势反转反手（M5 同款）——EMA20 / EMA60 金叉 / 死叉时当根 15m 收盘立即平旧轮并按新趋势方向同价开新一轮（M1 无）；反手后的新一轮按当时 BOLL 带宽分位重新选择 1.5x / 2x。**'
+        ? '**新增离场：趋势反转反手（M5 同款）——15m EMA50 / 4H EMA80 金叉 / 死叉时当根 15m 收盘立即平旧轮并按新趋势方向同价开新一轮（M1 无）；反手后的新一轮按当时 BOLL 带宽分位重新选择 1.5x / 2x。**'
           : scheme.id === 'M11'
-            ? '**新增离场：趋势反转反手（M9 同款）——EMA20 / EMA60 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试按新方向同价开新一轮，新方向须通过标准 6 放宽确认（VWAP 偏离 ≥1.0%），未确认先空仓；反手后确认通过时新一轮按当时 BOLL 带宽分位重新选择 1.5x / 2x。**'
+            ? '**新增离场：趋势反转反手（M9 同款）——15m EMA50 / 4H EMA80 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试按新方向同价开新一轮，新方向须通过标准 6 放宽确认（VWAP 偏离 ≥1.0%），未确认先空仓；反手后确认通过时新一轮按当时 BOLL 带宽分位重新选择 1.5x / 2x。**'
             : scheme.id === 'M9'
-              ? '**新增离场：趋势反转反手——EMA20 / EMA60 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试反向开新一轮（M1 无）；并新增标准 6 趋势确认但放宽到 VWAP 偏离 ≥1.0%，且止盈滚动续单不再重复确认，以提升净盈亏。**'
-              : '**新增离场：趋势反转反手——EMA20 / EMA60 金叉 / 死叉时当根 15m 收盘立即平旧轮并反向开新一轮（M1 无）。**',
+              ? '**新增离场：趋势反转反手——15m EMA50 / 4H EMA80 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试反向开新一轮（M1 无）；并新增标准 6 趋势确认但放宽到 VWAP 偏离 ≥1.0%，且止盈滚动续单不再重复确认，以提升净盈亏。**'
+              : '**新增离场：趋势反转反手——15m EMA50 / 4H EMA80 金叉 / 死叉时当根 15m 收盘立即平旧轮并反向开新一轮（M1 无）。**',
     );
   }
   if (scheme.id === 'M12') {
     items.push(
-      '**新增离场：趋势反转反手（M9 同款）——EMA20 / EMA60 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试按新方向同价开新一轮，新方向须通过 M9 放宽版标准 6 确认（VWAP 0.7%），未确认先空仓；反手后确认通过时新一轮按当时 BOLL 带宽分位重新选择 1.9x / 2x。**',
+      '**新增离场：趋势反转反手（M9 同款）——15m EMA50 / 4H EMA80 金叉 / 死叉时当根 15m 收盘立即平旧轮并尝试按新方向同价开新一轮，新方向须通过 M9 放宽版标准 6 确认（VWAP 0.7%），未确认先空仓；反手后确认通过时新一轮按当时 BOLL 带宽分位重新选择 1.9x / 2x。**',
     );
   }
   if (scheme.id === 'M6' || scheme.id === 'M7') {
     items.push(
-      `**新增离场：${p.breakoutMode === 'C6' ? 'C6 强档（量比≥6×）' : 'C2 主组合（量比≥4× + ATR% 扩张）'} 双向放量突破止损——向上突破时持空反向才收盘止损（持多不操作），向下突破时持多反向才收盘止损（持空不操作）；平仓后下一轮按 M4 的 EMA20/60 重判（M1 无）。**`,
+      `**新增离场：${p.breakoutMode === 'C6' ? 'C6 强档（量比≥6×）' : 'C2 主组合（量比≥4× + ATR% 扩张）'} 双向放量突破止损——向上突破时持空反向才收盘止损（持多不操作），向下突破时持多反向才收盘止损（持空不操作）；平仓后下一轮按 M4 的 15m EMA50 × 4H EMA80 重判（M1 无）。**`,
     );
   }
   if (scheme.id === 'M8') {
@@ -374,14 +543,20 @@ function buildM1DiffSection(
 
 /** 从差异说明中提取纯文本差异项，供页面「当前方案规则」内联重点展示 */
 function buildM1DiffHighlights(scheme: MartingaleScheme): {
+  title: string;
   diffs: string[];
   note: string | null;
 } {
-  const texts = buildM1DiffSection(scheme).items.map((item) =>
-    item.text.replaceAll('**', ''),
-  );
-  if (scheme.id === 'M1') return { diffs: [texts[0]], note: null };
-  return { diffs: texts.slice(1, -1), note: texts[texts.length - 1] ?? null };
+  const section = buildM1DiffSection(scheme);
+  const texts = section.items.map((item) => item.text.replaceAll('**', ''));
+  if (scheme.id === 'M1') {
+    return { title: section.title, diffs: [texts[0]], note: null };
+  }
+  return {
+    title: section.title,
+    diffs: texts.slice(1, -1),
+    note: texts[texts.length - 1] ?? null,
+  };
 }
 
 interface Props {
@@ -560,6 +735,8 @@ function RiskCard({
   tipMeta = '口径',
   tipWidth,
   tone,
+  onClick,
+  clickHint,
 }: {
   label: string;
   value: string;
@@ -568,28 +745,380 @@ function RiskCard({
   tipMeta?: ReactNode;
   tipWidth?: number;
   tone?: 'up' | 'down';
+  /** 传入后整张卡可点击（如打开对应的成交明细弹窗），说明图标仍只负责悬停 / 聚焦展示 Tooltip */
+  onClick?: () => void;
+  clickHint?: string;
 }) {
+  const clickable = Boolean(onClick);
   return (
-    <div className="stat-card">
+    <div
+      className={`stat-card${clickable ? ' stat-card-clickable' : ''}`}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      title={clickable ? clickHint : undefined}
+      onClick={onClick}
+      onKeyDown={
+        clickable
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onClick?.();
+              }
+            }
+          : undefined
+      }
+    >
       <span className="stat-card-label">
         {label}
-        <Tooltip
-          title={label}
-          meta={tipMeta}
-          content={tip}
-          width={tipWidth}
-          focusable
+        <span
+          className="stat-card-tip-wrap"
+          onClick={(event) => {
+            if (clickable) event.stopPropagation();
+          }}
+          onKeyDown={(event) => {
+            if (clickable) event.stopPropagation();
+          }}
         >
-          <Info
-            className="ui-icon stat-card-tip"
-            size={12}
-            aria-label={`${label}说明`}
-          />
-        </Tooltip>
+          <Tooltip
+            title={label}
+            meta={tipMeta}
+            content={tip}
+            width={tipWidth}
+            focusable
+          >
+            <Info
+              className="ui-icon stat-card-tip"
+              size={12}
+              aria-label={`${label}说明`}
+            />
+          </Tooltip>
+        </span>
       </span>
       <span className={`stat-card-value ${tone ?? ''}`}>{value}</span>
       <span className="stat-card-hint">{hint}</span>
     </div>
+  );
+}
+
+type LossListKind = 'stop' | 'reverse' | 'maxStreak' | 'streaks';
+
+/** 亏损统计卡片的下钻弹窗：直接复用成交明细表，行点击定位 K 线并关闭弹窗 */
+function LossTradesModal({
+  title,
+  subtitle,
+  trades,
+  lastBarTs,
+  reversalKind,
+  breakoutMode,
+  onClose,
+  onTradeClick,
+  selectedTradeId,
+}: {
+  title: string;
+  subtitle: string;
+  trades: MartingaleTrade[];
+  lastBarTs?: number | null;
+  reversalKind: 'trend' | 'trendRegime' | 'breakout' | null;
+  breakoutMode: string | null;
+  onClose: () => void;
+  onTradeClick: (id: string, ts: number) => void;
+  selectedTradeId: string | null;
+}) {
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => {
+      if (previous && typeof previous.focus === 'function') {
+        // 关闭时把焦点还给触发卡片，但不让浏览器把页面滚回卡片，避免打断 K 线定位滚动
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const losses = trades.filter((trade) => trade.pnl <= 0);
+  const lossTotal = losses.reduce((sum, trade) => sum + trade.pnl, 0);
+  const netPnl = trades.reduce((sum, trade) => sum + trade.pnl, 0);
+  const lossShare = trades.length
+    ? (losses.length / trades.length) * 100
+    : 0;
+
+  return createPortal(
+    <div
+      className="guide-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="guide-panel loss-trades-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <header className="guide-head">
+          <div className="guide-head-text">
+            <h2 id={titleId}>
+              <Info className="ui-icon" size={16} />
+              {title}
+            </h2>
+            <p className="guide-summary">{subtitle}</p>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="guide-close"
+            onClick={onClose}
+            aria-label="关闭亏损成交明细"
+          >
+            <X className="ui-icon" size={13} />
+            关闭
+          </button>
+        </header>
+        <div className="loss-trades-dialog-body">
+          <div className="loss-trades-summary">
+            <span>
+              共 <b>{trades.length}</b> 轮
+            </span>
+            <span>
+              其中亏损 <b>{losses.length}</b> 轮（{fixed(lossShare, 1)}%）
+            </span>
+            <span>
+              亏损合计{' '}
+              <b className="down">{fixedSigned(lossTotal, 2)}</b> USDT
+            </span>
+            <span>
+              合计净盈亏{' '}
+              <b className={netPnl >= 0 ? 'up' : 'down'}>
+                {fixedSigned(netPnl, 2)}
+              </b>{' '}
+              USDT
+            </span>
+          </div>
+          <div className="loss-trades-table-wrap">
+            {trades.length ? (
+              <MartingaleTradeTable
+                trades={trades}
+                lastBarTs={lastBarTs}
+                reversalKind={reversalKind}
+                breakoutMode={breakoutMode}
+                onTradeClick={onTradeClick}
+                selectedTradeId={selectedTradeId}
+              />
+            ) : (
+              <p className="empty-hint">该分类下暂无可展示的成交。</p>
+            )}
+          </div>
+        </div>
+        <footer className="guide-foot">
+          点击任意一行 → 定位到 K 线对应位置并关闭弹窗 · Esc 或点击遮罩关闭
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** 总连亏弹窗：左侧按发生顺序归拢每一次连亏，右侧复用成交明细表展示该次连亏包含的每一笔 */
+function LossStreakModal({
+  title,
+  subtitle,
+  groups,
+  lastBarTs,
+  reversalKind,
+  breakoutMode,
+  onClose,
+  onTradeClick,
+  selectedTradeId,
+}: {
+  title: string;
+  subtitle: string;
+  groups: MartingaleTrade[][];
+  lastBarTs?: number | null;
+  reversalKind: 'trend' | 'trendRegime' | 'breakout' | null;
+  breakoutMode: string | null;
+  onClose: () => void;
+  onTradeClick: (id: string, ts: number) => void;
+  selectedTradeId: string | null;
+}) {
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => {
+      if (previous && typeof previous.focus === 'function') {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const safeIndex = Math.min(selectedIndex, Math.max(0, groups.length - 1));
+  const selected = groups[safeIndex] ?? null;
+  const totalTrades = groups.reduce((sum, group) => sum + group.length, 0);
+  const totalPnl = groups.reduce(
+    (sum, group) => sum + group.reduce((acc, trade) => acc + trade.pnl, 0),
+    0,
+  );
+  const selectedPnl = selected
+    ? selected.reduce((sum, trade) => sum + trade.pnl, 0)
+    : 0;
+  const longest = groups.reduce(
+    (max, group) => Math.max(max, group.length),
+    0,
+  );
+
+  return createPortal(
+    <div
+      className="guide-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="guide-panel loss-trades-dialog loss-streak-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <header className="guide-head">
+          <div className="guide-head-text">
+            <h2 id={titleId}>
+              <Info className="ui-icon" size={16} />
+              {title}
+            </h2>
+            <p className="guide-summary">{subtitle}</p>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="guide-close"
+            onClick={onClose}
+            aria-label="关闭总连亏明细"
+          >
+            <X className="ui-icon" size={13} />
+            关闭
+          </button>
+        </header>
+        <div className="loss-trades-dialog-body">
+          <div className="loss-trades-summary">
+            <span>
+              连亏次数 <b>{groups.length}</b> 次
+            </span>
+            <span>
+              涉及 <b>{totalTrades}</b> 轮
+            </span>
+            <span>
+              亏损合计{' '}
+              <b className="down">{fixedSigned(totalPnl, 2)}</b> USDT
+            </span>
+            <span>
+              最长 <b>{longest}</b> 轮
+            </span>
+            <span>
+              平均每次{' '}
+              <b>
+                {fixed(totalTrades / Math.max(1, groups.length), 1)}
+              </b>{' '}
+              轮
+            </span>
+          </div>
+          <div className="loss-streak-layout">
+            <aside className="loss-streak-list" aria-label="连亏次数列表">
+              {groups.map((group, index) => {
+                const groupPnl = group.reduce(
+                  (sum, trade) => sum + trade.pnl,
+                  0,
+                );
+                const active = index === safeIndex;
+                return (
+                  <button
+                    key={group[0].id}
+                    type="button"
+                    className={`loss-streak-item${active ? ' active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setSelectedIndex(index)}
+                  >
+                    <span className="loss-streak-item-head">
+                      <b>第 {index + 1} 次连亏</b>
+                      <em>{group.length} 笔</em>
+                    </span>
+                    <span className="loss-streak-item-time">
+                      {formatDateTime(group[0].entryTs)} →{' '}
+                      {formatDateTime(group[group.length - 1].exitTs)}
+                    </span>
+                    <span className="loss-streak-item-pnl">
+                      合计 {fixedSigned(groupPnl, 2)} USDT
+                    </span>
+                  </button>
+                );
+              })}
+            </aside>
+            <div className="loss-streak-detail">
+              {selected ? (
+                <>
+                  <div className="loss-streak-detail-head">
+                    <span className="loss-streak-detail-title">
+                      第 {safeIndex + 1} 次连亏 · {selected.length} 笔
+                    </span>
+                    <span>
+                      {formatDateTime(selected[0].entryTs)} →{' '}
+                      {formatDateTime(selected[selected.length - 1].exitTs)}
+                    </span>
+                    <span className="down">
+                      合计 {fixedSigned(selectedPnl, 2)} USDT
+                    </span>
+                  </div>
+                  <div className="loss-trades-table-wrap">
+                    <MartingaleTradeTable
+                      trades={selected}
+                      lastBarTs={lastBarTs}
+                      reversalKind={reversalKind}
+                      breakoutMode={breakoutMode}
+                      onTradeClick={onTradeClick}
+                      selectedTradeId={selectedTradeId}
+                    />
+                  </div>
+                </>
+              ) : (
+                <p className="empty-hint">
+                  没有连续亏损达到 {LOSS_STREAK_THRESHOLD} 轮及以上的区间。
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+        <footer className="guide-foot">
+          左侧选择「第 N 次连亏」查看该次全部成交 · 点击任意一行 → 定位到 K
+          线对应位置并关闭弹窗 · Esc 或点击遮罩关闭
+        </footer>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -641,6 +1170,7 @@ export function MartingaleView({
   const data: MartingaleResponse | null = backtest.data ?? null;
   const days = data?.days ?? null;
   const [detailsOpen, setDetailsOpen] = useState(true);
+  const [lossListKind, setLossListKind] = useState<LossListKind | null>(null);
   const [compareNotesOpen, setCompareNotesOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const isCross = marginMode === 'cross';
@@ -925,6 +1455,166 @@ export function MartingaleView({
     return { tp, stop, liquidation, reverse, reversePnl, reverseWins };
   }, [activeResult]);
 
+  // 亏损统计统一口径：亏损轮 = 净盈亏 ≤ 0 的已平仓轮（与胜率口径一致），亏损额取对应轮次净亏损
+  const lossStats = useMemo(() => {
+    const list = activeResult?.trades ?? [];
+    const lossCycles = list.filter((trade) => trade.pnl <= 0);
+    const lossTotal = lossCycles.reduce((sum, trade) => sum + trade.pnl, 0);
+    const avgLoss = lossCycles.length ? lossTotal / lossCycles.length : null;
+    const winCycles = list.filter((trade) => trade.pnl > 0);
+    const winTotal = winCycles.reduce((sum, trade) => sum + trade.pnl, 0);
+    const avgWin = winCycles.length ? winTotal / winCycles.length : null;
+    const stopTrades = list.filter((trade) => trade.reason === 'stop');
+    const stopLossCycles = stopTrades.filter((trade) => trade.pnl < 0);
+    const stopLossTotal = stopLossCycles.reduce(
+      (sum, trade) => sum + trade.pnl,
+      0,
+    );
+    const stopLossAvg = stopLossCycles.length
+      ? stopLossTotal / stopLossCycles.length
+      : null;
+    const stopPnlTotal = stopTrades.reduce((sum, trade) => sum + trade.pnl, 0);
+    const reverseTrades = list.filter((trade) => trade.reason === 'reverse');
+    const reverseLossCycles = reverseTrades.filter((trade) => trade.pnl < 0);
+    const reverseLossTotal = reverseLossCycles.reduce(
+      (sum, trade) => sum + trade.pnl,
+      0,
+    );
+    const reverseLossAvg = reverseLossCycles.length
+      ? reverseLossTotal / reverseLossCycles.length
+      : null;
+    const reversePnlTotal = reverseTrades.reduce(
+      (sum, trade) => sum + trade.pnl,
+      0,
+    );
+    // 最长连续亏损区间（与 stats.maxConsecutiveLosses 同口径：净盈亏 ≤ 0 计入连亏）
+    const streaks: MartingaleTrade[][] = [];
+    let currentStreak: MartingaleTrade[] = [];
+    for (const trade of list) {
+      if (trade.pnl <= 0) {
+        currentStreak.push(trade);
+      } else if (currentStreak.length) {
+        streaks.push(currentStreak);
+        currentStreak = [];
+      }
+    }
+    if (currentStreak.length) streaks.push(currentStreak);
+    const longestStreakLength = streaks.reduce(
+      (max, streak) => Math.max(max, streak.length),
+      0,
+    );
+    const maxLossStreak: MartingaleTrade[] =
+      longestStreakLength > 0
+        ? (streaks.find((streak) => streak.length === longestStreakLength) ?? [])
+        : [];
+    const maxLossStreakSegments =
+      longestStreakLength > 0
+        ? streaks.filter((streak) => streak.length === longestStreakLength)
+            .length
+        : 0;
+    // 总连亏：只归拢连续亏损 ≥ 阈值（5 轮）的区间，每次连亏独立成组
+    const qualifiedStreaks = streaks.filter(
+      (streak) => streak.length >= LOSS_STREAK_THRESHOLD,
+    );
+    const qualifiedStreakTrades = qualifiedStreaks.reduce(
+      (sum, streak) => sum + streak.length,
+      0,
+    );
+    const qualifiedStreakPnl = qualifiedStreaks.reduce(
+      (sum, streak) =>
+        sum + streak.reduce((acc, trade) => acc + trade.pnl, 0),
+      0,
+    );
+    return {
+      lossCycles,
+      lossTotal,
+      avgLoss,
+      winTotal,
+      avgWin,
+      stopTrades,
+      stopLossCycles,
+      stopLossTotal,
+      stopLossAvg,
+      stopPnlTotal,
+      reverseTrades,
+      reverseLossCycles,
+      reverseLossTotal,
+      reverseLossAvg,
+      reversePnlTotal,
+      maxLossStreak,
+      maxLossStreakSegments,
+      qualifiedStreaks,
+      qualifiedStreakTrades,
+      qualifiedStreakPnl,
+    };
+  }, [activeResult]);
+
+  const hasReverseExitRule = Boolean(
+    active?.params.trendRegimeReversal ||
+      active?.params.breakoutReversal ||
+      active?.params.reversalOnTrend,
+  );
+  const reverseLossLabel = active?.params.trendRegimeReversal
+    ? '趋势市反手亏损额'
+    : active?.params.breakoutReversal
+      ? '突破止损亏损额'
+      : '趋势反转亏损额';
+  const reverseCountLabel = active?.params.trendRegimeReversal
+    ? '趋势市反手次数'
+    : active?.params.breakoutReversal
+      ? '突破止损次数'
+      : '趋势反转反手次数';
+  const reverseActionLabel = active?.params.trendRegimeReversal
+    ? '趋势市反手'
+    : active?.params.breakoutReversal
+      ? '突破止损'
+      : '趋势反转反手';
+  const lossSharePct = (amount: number) =>
+    lossStats.lossTotal < 0 ? (amount / lossStats.lossTotal) * 100 : 0;
+
+  useEffect(() => {
+    setLossListKind(null);
+  }, [activeId]);
+
+  const lossListModal =
+    lossListKind && lossListKind !== 'streaks' && active && activeResult
+      ? (() => {
+          const isStop = lossListKind === 'stop';
+          const isReverse = lossListKind === 'reverse';
+          const modalTrades = isStop
+            ? lossStats.stopTrades
+            : isReverse
+              ? lossStats.reverseTrades
+              : lossStats.maxLossStreak;
+          const streak = lossStats.maxLossStreak;
+          const title = isStop
+            ? `硬止损明细 · ${active.label}`
+            : isReverse
+              ? `${reverseActionLabel}明细 · ${active.label}`
+              : `最大连亏明细 · ${active.label}`;
+          const subtitle = isStop
+            ? `平仓原因为硬止损的轮次列表 · 止损档位 ${
+                active.params.stopLossPct !== null
+                  ? `${fixed(active.params.stopLossPct * 100, 2)}%`
+                  : '—'
+              } · 共 ${lossStats.stopTrades.length} 次`
+            : isReverse
+              ? `平仓原因为${reverseActionLabel}的轮次列表 · 共 ${lossStats.reverseTrades.length} 次（其中亏损 ${lossStats.reverseLossCycles.length} 轮）`
+              : `按平仓时间顺序首次出现的最长连亏区间 · 连续 ${streak.length} 轮${
+                  streak.length
+                    ? ` · ${formatDateTime(streak[0].exitTs)} → ${formatDateTime(
+                        streak[streak.length - 1].exitTs,
+                      )}`
+                    : ''
+                }${
+                  lossStats.maxLossStreakSegments > 1
+                    ? ` · 全周期共 ${lossStats.maxLossStreakSegments} 段达到 ${streak.length} 轮`
+                    : ''
+                }`;
+          return { title, subtitle, trades: modalTrades };
+        })()
+      : null;
+
   const selectScheme = (scheme: MartingaleScheme) => {
     if (scheme.id !== activeId) onSchemeChange(scheme.id);
   };
@@ -1165,12 +1855,12 @@ export function MartingaleView({
               <ArrowUpDown className="ui-icon" size={11} />
               {active?.params.trendFilter
                 ? active.params.trendRegimeReversal
-                  ? '多空双向（EMA20/60 + 趋势市止损反手）'
+                  ? '多空双向（15m EMA50 × 4H EMA80 + 趋势市止损反手）'
                   : active.params.breakoutReversal
-                    ? `多空双向（EMA20/60 + 突破止损 ${active.params.breakoutMode ?? ''}）`
+                    ? `多空双向（15m EMA50 × 4H EMA80 + 突破止损 ${active.params.breakoutMode ?? ''}）`
                     : active.params.reversalOnTrend
-                      ? '多空双向（EMA20/60 交叉反手）'
-                      : '多空双向（EMA20/60）'
+                      ? '多空双向（15m EMA50 × 4H EMA80 交叉反手）'
+                      : '多空双向（15m EMA50 × 4H EMA80）'
                 : '固定做多'}
             </span>
             <span className="strategy-tag">
@@ -1241,7 +1931,7 @@ export function MartingaleView({
                     {activeM1Diff ? (
                       <div className="rule-m1-diff-box">
                         <span className="rule-m1-diff-title">
-                          与 M1 经典的差异（重点）
+                          {activeM1Diff.title}
                         </span>
                         <ul className="rule-m1-diff-list">
                           {activeM1Diff.diffs.map((diff) => (
@@ -1282,8 +1972,8 @@ export function MartingaleView({
                 {data.params.atrMultiple}×{activeId === 'M3' || activeId === 'M3L' ? '' : '（仅 M3 / M3L 生效）'} · 维持保证金率{' '}
                 {(data.params.maintenanceMarginRate * 100).toFixed(1)}% ·
                 taker 手续费 {(data.params.feeRate * 100).toFixed(2)}% ·
-                ATR({data.params.atrPeriod}) · EMA({data.params.emaFast},{' '}
-                {data.params.emaSlow}) · 前 {data.params.warmupBars} 根仅预热 · 资金费{' '}
+                ATR({data.params.atrPeriod}) · 全站统一 15m EMA50 × 4H EMA80（图上 EMA50/1280 近似）·
+                前 {data.params.warmupBars} 根仅预热（4H EMA80 另需约 80 根 4H ≈ 13.3 天预热）· 资金费{' '}
                 {data.params.fundingInterval} 结算
               </p>
             ) : null}
@@ -1802,7 +2492,7 @@ export function MartingaleView({
                         text: '「峰值保证金」= 单轮最高保证金占用 USDT / 占当轮权益%；「最大敞口」= 单轮峰值持仓名义 USDT / 占当轮权益%；「爆仓」附爆仓轮亏损合计；「最大浮亏」= 单轮持仓期间相对本轮起始权益的最大浮亏（含费用与资金费），百分比相对 100,000 本金；「最大回撤」先列已实现回撤，再列按 15m 收盘估值的含浮亏回撤；「平均层数」= 每轮平均用到的持仓层数 / 全周期最高层数；「跳过加仓」= 可用保证金不足而放弃的加仓次数；「最小强平缓冲」= 全周期持仓期间价格距强平价的最小百分比，越小说明曾越接近强平。',
                       },
                       {
-                        text: '「反手离场」拆开显示趋势反转反手（M5 / M9：EMA20/60 金叉死叉，收盘平旧仓并反向开新仓；M9 还要求标准 6 趋势确认并放宽 VWAP 阈值且续单免重复确认；M10 沿用 M5、M11 沿用 M9 的反手与确认规则，并按 BOLL 趋势市切换本轮倍率）、趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 EMA20/60 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」= 回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。',
+                        text: '「反手离场」拆开显示趋势反转反手（M5 / M9：15m EMA50 × 4H EMA80 金叉死叉，收盘平旧仓并反向开新仓；M9 还要求标准 6 趋势确认并放宽 VWAP 阈值且续单免重复确认；M10 沿用 M5、M11 沿用 M9 的反手与确认规则，并按 BOLL 趋势市切换本轮倍率）、趋势市反手（M8：按所选趋势市口径判定方向，与持仓相反时当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追）与突破止损（M6 / M7：双向放量突破，持空遇向上突破 / 持多遇向下突破时方向相反才收盘止损；不在同一收盘价强制开仓，下一根 15m 按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向；持同向仓不操作），并附反手 / 止损平仓轮合计净盈亏；「突破信号」= 回测区间内满足突破共振条件的 15m K 线数（仅 M6 / M7 有）。',
                       },
                       { text: MARTINGALE_SCORE_TIP },
                     ],
@@ -1955,7 +2645,7 @@ export function MartingaleView({
                       : 0,
                     1,
                   )}%`}
-                  tip="持仓期间 EMA20 与 EMA60 在当根 15m 收盘确认金叉 / 死叉后，立即按收盘价平掉当前轮并按新趋势方向在同一收盘价开新一轮的次数；这是主动止损 / 反手而非止盈，亏损轮也会被截断，每次反手都同时产生平仓与开仓手续费。交叉前当根已止盈 / 强平的不计为反手。"
+                  tip="持仓期间 15m EMA50 与 4H EMA80 在当根 15m 收盘确认金叉 / 死叉后，立即按收盘价平掉当前轮并按新趋势方向在同一收盘价开新一轮的次数；这是主动止损 / 反手而非止盈，亏损轮也会被截断，每次反手都同时产生平仓与开仓手续费。交叉前当根已止盈 / 强平的不计为反手。"
                   tone={risk.reversals > 0 ? 'down' : undefined}
                 />
               ) : null}
@@ -1967,7 +2657,7 @@ export function MartingaleView({
                     stats.count ? (risk.reversals / stats.count) * 100 : 0,
                     1,
                   )}% · 止损轮盈亏 ${fixedSigned(exitStats.reversePnl, 2)}`}
-                  tip={`双向放量突破当根 15m 收盘确认时：向上突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K<80 + 突破前 20/50 根高点' : 'C2 主组合：量比 ≥4× + KDJ K<80 + 突破前 20/50 根高点 + ATR% 扩张'}）仅持空仓（方向相反）立即按收盘价平空止损；向下突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K>20 + 跌破前 20/50 根低点' : 'C2 主组合：量比 ≥4× + KDJ K>20 + 跌破前 20/50 根低点 + ATR% 扩张'}）仅持多仓（方向相反）立即按收盘价平多止损。不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。突破当根已止盈 / 强平的不计为止损。`}
+                  tip={`双向放量突破当根 15m 收盘确认时：向上突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K<80 + 突破前 20/50 根高点' : 'C2 主组合：量比 ≥4× + KDJ K<80 + 突破前 20/50 根高点 + ATR% 扩张'}）仅持空仓（方向相反）立即按收盘价平空止损；向下突破（${active.params.breakoutMode === 'C6' ? 'C6 强档：量比 ≥6× + KDJ K>20 + 跌破前 20/50 根低点' : 'C2 主组合：量比 ≥4× + KDJ K>20 + 跌破前 20/50 根低点 + ATR% 扩张'}）仅持多仓（方向相反）立即按收盘价平多止损。不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 15m EMA50 × 4H EMA80 趋势过滤重新判断开仓方向与时机。持同向仓（多遇向上 / 空遇向下）不平仓、不操作。突破当根已止盈 / 强平的不计为止损。`}
                   tone={risk.reversals > 0 ? 'down' : undefined}
                 />
               ) : null}
@@ -2007,14 +2697,14 @@ export function MartingaleView({
                     stats.count ? (active.breakout.reversals / stats.count) * 100 : 0,
                     1,
                   )}%`}
-                  tip="持空仓遇到向上突破、或持多仓遇到向下突破时被立即收盘止损的轮数；信号出现但当时持同向仓 / 空仓、或当根已先触发止盈 / 强平的都不计。止损后不在同一收盘价强制开仓，下一根按 M4 的 EMA20/60 重新判断开仓方向。"
+                  tip="持空仓遇到向上突破、或持多仓遇到向下突破时被立即收盘止损的轮数；信号出现但当时持同向仓 / 空仓、或当根已先触发止盈 / 强平的都不计。止损后不在同一收盘价强制开仓，下一根按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向。"
                   tone={active.breakout.reversals > 0 ? 'down' : undefined}
                 />
                 <RiskCard
                   label="止损轮合计盈亏"
                   value={fixedSigned(active.breakout.reversalPnl, 2)}
                   hint={`平均 ${fixedSigned(active.breakout.reversalAvgPnl, 2)} USDT / 轮`}
-                  tip="所有突破止损平仓轮的净盈亏合计（含手续费与资金费）。止损轮多是被截断的浮亏持仓（空遇向上 / 多遇向下），合计盈亏为负是预期行为；后续盈亏由下一根按 M4 的 EMA20/60 重新判断方向后正常开仓的轮次承担。"
+                  tip="所有突破止损平仓轮的净盈亏合计（含手续费与资金费）。止损轮多是被截断的浮亏持仓（空遇向上 / 多遇向下），合计盈亏为负是预期行为；后续盈亏由下一根按 M4 的 15m EMA50 × 4H EMA80 重新判断方向后正常开仓的轮次承担。"
                   tone={active.breakout.reversalPnl < 0 ? 'down' : undefined}
                 />
                 <RiskCard
@@ -2026,7 +2716,7 @@ export function MartingaleView({
                     1,
                   )}%`}
                   hint={`${active.breakout.reversalWins} / ${active.breakout.reversals} 轮平仓时仍盈利`}
-                  tip="突破止损平仓时尚未亏损的轮数占比；占比越低说明止损截断的浮亏越多——这正是「突破止损」的本意，但要结合下一根按 M4 的 EMA20/60 重新开仓后的止盈表现一起看。"
+                  tip="突破止损平仓时尚未亏损的轮数占比；占比越低说明止损截断的浮亏越多——这正是「突破止损」的本意，但要结合下一根按 M4 的 15m EMA50 × 4H EMA80 重新开仓后的止盈表现一起看。"
                 />
                 <RiskCard
                   label="历史向上突破口径命中"
@@ -2042,7 +2732,7 @@ export function MartingaleView({
                 />
               </section>
               <p className="chart-hint muted">
-                向上突破只对持空仓触发突破止损（持多同向不操作），向下突破只对持多仓触发突破止损（持空同向不操作），其他情况继续按 M4 规则执行。止损只平当前反向仓，不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向（EMA 未转向时可能继续原方向开仓）。
+                向上突破只对持空仓触发突破止损（持多同向不操作），向下突破只对持多仓触发突破止损（持空同向不操作），其他情况继续按 M4 规则执行。止损只平当前反向仓，不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向（15m EMA50 未上穿/下穿 4H EMA80时可能继续原方向开仓）。
               </p>
             </section>
           ) : null}
@@ -2125,6 +2815,7 @@ export function MartingaleView({
             from={data.from}
             to={data.to}
             hideReversals
+            omitLossCards
             countLabel="完成轮次"
             stopLossCount={
               active?.params.stopLossPct !== null
@@ -2135,6 +2826,365 @@ export function MartingaleView({
             onLocateTrade={tradeFocus.focusTrade}
             selectedTradeId={tradeFocus.selectedTradeId}
           />
+
+          <section
+            className="panel-block loss-stats-panel"
+            aria-label="亏损统计"
+          >
+            <h3>
+              亏损统计 · {active.label} ·{' '}
+              <span className="loss-stats-summary">
+                亏损 {lossStats.lossCycles.length} 轮 · 合计{' '}
+                {fixedSigned(lossStats.lossTotal, 2)} USDT
+              </span>
+            </h3>
+            <section className="stats-grid">
+              <RiskCard
+                label="盈亏比"
+                value={fixed(stats.profitFactor, 2)}
+                hint={`总盈利 ${fixed(
+                  lossStats.winTotal,
+                  0,
+                )} / 总亏损 ${fixed(Math.abs(lossStats.lossTotal), 0)}`}
+                tip={PAYOFF_RATIO_TIP}
+              />
+              <RiskCard
+                label="总亏损额"
+                value={
+                  lossStats.lossCycles.length
+                    ? fixedSigned(lossStats.lossTotal, 2)
+                    : '0.00'
+                }
+                hint={
+                  lossStats.lossCycles.length
+                    ? `亏损 ${lossStats.lossCycles.length} 轮 · 占完成轮次 ${fixed(
+                        stats.count
+                          ? (lossStats.lossCycles.length / stats.count) * 100
+                          : 0,
+                        1,
+                      )}% · 占本金 ${fixed(
+                        (Math.abs(lossStats.lossTotal) / data.params.principal) *
+                          100,
+                        2,
+                      )}%`
+                    : '本期无亏损轮'
+                }
+                tip="全周期所有已平仓且净盈亏 ≤ 0 的轮次，净亏损合计（USDT，已含手续费与资金费）；不含末尾未平仓位浮动。亏损轮次与胜率口径一致。"
+                tone={lossStats.lossTotal < 0 ? 'down' : undefined}
+              />
+              <RiskCard
+                label="亏损轮数"
+                value={`${lossStats.lossCycles.length}`}
+                hint={`占完成轮次 ${fixed(
+                  stats.count
+                    ? (lossStats.lossCycles.length / stats.count) * 100
+                    : 0,
+                  1,
+                )}% · ${stats.wins} 胜 / ${lossStats.lossCycles.length} 负`}
+                tip="全周期已平仓轮次中净盈亏 ≤ 0 的轮数（与胜率口径一致：盈利轮 = 净盈亏 > 0），占比 = 亏损轮数 ÷ 完成轮次。"
+                tone={lossStats.lossCycles.length > 0 ? 'down' : undefined}
+              />
+              <RiskCard
+                label="平均亏损（每轮）"
+                value={
+                  lossStats.avgLoss === null
+                    ? '—'
+                    : fixedSigned(lossStats.avgLoss, 2)
+                }
+                hint={
+                  lossStats.avgLoss === null
+                    ? '本期无亏损轮'
+                    : `USDT / 轮 · 共 ${lossStats.lossCycles.length} 个亏损轮${
+                        lossStats.avgWin !== null && lossStats.avgWin > 0
+                          ? ` · 约抵消 ${fixed(
+                              Math.abs(lossStats.avgLoss) / lossStats.avgWin,
+                              1,
+                            )} 轮平均盈利`
+                          : ''
+                      }`
+                }
+                tip="全部亏损轮的净亏损合计 ÷ 亏损轮数（已扣手续费与资金费）；可与主统计区的「平均盈利（每轮）」对比，看平均一轮亏损相当于抵消多少轮小盈利。"
+                tone={
+                  lossStats.avgLoss !== null && lossStats.avgLoss < 0
+                    ? 'down'
+                    : undefined
+                }
+              />
+              <RiskCard
+                label="硬止损次数"
+                value={
+                  active.params.stopLossPct === null
+                    ? '—'
+                    : `${risk.stopLosses}`
+                }
+                hint={
+                  active.params.stopLossPct === null
+                    ? '本方案不设硬止损 · 强平兜底'
+                    : `止损 ${fixed(
+                        active.params.stopLossPct * 100,
+                        2,
+                      )}% · 占完成轮次 ${fixed(
+                        stats.count ? (risk.stopLosses / stats.count) * 100 : 0,
+                        1,
+                      )}%`
+                }
+                tip={
+                  active.params.stopLossPct === null
+                    ? '本方案不设硬止损（由强平或对应反手规则兜底），因此硬止损次数为 —。'
+                    : '持仓期间价格相对均价反向触及硬止损线、触发整轮平仓止损的轮次；同一根 K 线若先触发止盈 / 强平，则按原有离场处理，不计入硬止损。'
+                }
+                tone={risk.stopLosses > 0 ? 'down' : undefined}
+                onClick={
+                  active.params.stopLossPct !== null &&
+                  lossStats.stopTrades.length > 0
+                    ? () => setLossListKind('stop')
+                    : undefined
+                }
+                clickHint="点击查看硬止损成交明细列表"
+              />
+              <RiskCard
+                label="硬止损亏损额"
+                value={
+                  active.params.stopLossPct === null ||
+                  lossStats.stopTrades.length === 0
+                    ? '—'
+                    : lossStats.stopLossCycles.length === 0
+                      ? '0.00'
+                      : fixedSigned(lossStats.stopLossTotal, 2)
+                }
+                hint={
+                  active.params.stopLossPct === null
+                    ? '本方案不设硬止损 · 强平兜底'
+                    : lossStats.stopTrades.length === 0
+                      ? `止损 ${fixed(
+                          active.params.stopLossPct * 100,
+                          2,
+                        )}% · 本期未触发`
+                      : lossStats.stopLossCycles.length === 0
+                        ? `${lossStats.stopTrades.length} 次硬止损均未亏损`
+                        : `${lossStats.stopLossCycles.length} 次亏损 / 共 ${lossStats.stopTrades.length} 次 · 平均 ${fixedSigned(
+                            lossStats.stopLossAvg ?? 0,
+                            2,
+                          )} · 占总亏损 ${fixed(
+                            lossSharePct(lossStats.stopLossTotal),
+                            1,
+                          )}%`
+                }
+                tip={
+                  active.params.stopLossPct === null ? (
+                    '本方案不设硬止损（由强平或对应反手规则兜底），因此硬止损亏损额为 —。'
+                  ) : (
+                    <>
+                      <p className="stop-loss-tip-note">
+                        平仓原因为硬止损（相对持仓均价反向{' '}
+                        {fixed(active.params.stopLossPct * 100, 2)}%）且净亏损的轮次，净亏损合计（含手续费与资金费）；共{' '}
+                        {lossStats.stopTrades.length} 次硬止损，合计净盈亏{' '}
+                        {fixedSigned(lossStats.stopPnlTotal, 2)} USDT；点击时间可在
+                        K 线图上居中定位。
+                      </p>
+                      <StopLossTradeList
+                        trades={lossStats.stopTrades}
+                        onLocateTrade={tradeFocus.focusTrade}
+                        selectedTradeId={tradeFocus.selectedTradeId}
+                      />
+                    </>
+                  )
+                }
+                tipMeta={
+                  active.params.stopLossPct === null
+                    ? '口径'
+                    : lossStats.stopTrades.length
+                      ? `${lossStats.stopTrades.length} 次 · 点击时间定位 K 线`
+                      : '口径'
+                }
+                tipWidth={430}
+                tone={
+                  lossStats.stopLossTotal < 0 ? 'down' : undefined
+                }
+              />
+              <RiskCard
+                label={reverseCountLabel}
+                value={
+                  !hasReverseExitRule || lossStats.reverseTrades.length === 0
+                    ? '—'
+                    : `${risk.reversals}`
+                }
+                hint={
+                  !hasReverseExitRule
+                    ? '本方案无反手 / 突破止损离场'
+                    : lossStats.reverseTrades.length === 0
+                      ? `${reverseActionLabel} · 本期未触发`
+                      : active.params.breakoutReversal
+                        ? `突破信号 ${active.breakout?.signals ?? 0} 根 · 占总轮次 ${fixed(
+                            stats.count
+                              ? (risk.reversals / stats.count) * 100
+                              : 0,
+                            1,
+                          )}% · 止损轮盈亏 ${fixedSigned(
+                            exitStats.reversePnl,
+                            2,
+                          )}`
+                        : `占总轮次 ${fixed(
+                            stats.count
+                              ? (risk.reversals / stats.count) * 100
+                              : 0,
+                            1,
+                          )}% · 反手轮盈亏 ${fixedSigned(
+                            exitStats.reversePnl,
+                            2,
+                          )} · 胜率 ${fixed(
+                            exitStats.reverse
+                              ? (exitStats.reverseWins / exitStats.reverse) * 100
+                              : 0,
+                            1,
+                          )}%`
+                }
+                tip={
+                  !hasReverseExitRule
+                    ? '本方案没有反手或突破止损离场规则，因此该项为 —。'
+                    : active.params.breakoutReversal
+                      ? `双向放量突破当根 15m 收盘确认时，持反向仓（空遇向上突破 / 多遇向下突破）立即按收盘价平旧轮止损的次数；突破当根已止盈 / 强平的不计为止损。突破信号 ${active.breakout?.signals ?? 0} 根，其中实际触发止损 ${risk.reversals} 次。`
+                      : active.params.trendRegimeReversal
+                        ? '持仓期间趋势市口径判定方向与当前持仓相反时，当根 15m 收盘立即按收盘价平旧轮并同价开新一轮的次数；亏损轮也会被截断，平仓与开仓分别收手续费。'
+                        : '持仓期间 15m EMA50 与 4H EMA80 在当根 15m 收盘确认金叉 / 死叉后，立即按收盘价平掉当前轮并按新趋势方向在同一收盘价开新一轮的次数；这是主动止损 / 反手而非止盈，亏损轮也会被截断，每次反手都同时产生平仓与开仓手续费。交叉前当根已止盈 / 强平的不计为反手。'
+                }
+                tone={risk.reversals > 0 ? 'down' : undefined}
+                onClick={
+                  hasReverseExitRule && lossStats.reverseTrades.length > 0
+                    ? () => setLossListKind('reverse')
+                    : undefined
+                }
+                clickHint={`点击查看${reverseActionLabel}成交明细列表`}
+              />
+              <RiskCard
+                label={reverseLossLabel}
+                value={
+                  !hasReverseExitRule || lossStats.reverseTrades.length === 0
+                    ? '—'
+                    : lossStats.reverseLossCycles.length === 0
+                      ? '0.00'
+                      : fixedSigned(lossStats.reverseLossTotal, 2)
+                }
+                hint={
+                  !hasReverseExitRule
+                    ? '本方案无反手 / 突破止损离场'
+                    : lossStats.reverseTrades.length === 0
+                      ? `${reverseActionLabel} · 本期未触发`
+                      : lossStats.reverseLossCycles.length === 0
+                        ? `${lossStats.reverseTrades.length} 次${reverseActionLabel}均未亏损`
+                        : `${lossStats.reverseLossCycles.length} 次亏损 / 共 ${lossStats.reverseTrades.length} 次 · 平均 ${fixedSigned(
+                            lossStats.reverseLossAvg ?? 0,
+                            2,
+                          )} · 占总亏损 ${fixed(
+                            lossSharePct(lossStats.reverseLossTotal),
+                            1,
+                          )}%`
+                }
+                tip={`平仓原因为${reverseActionLabel}且净亏损的轮次，净亏损合计（含手续费与资金费）；共 ${lossStats.reverseTrades.length} 次${reverseActionLabel}，合计净盈亏 ${fixedSigned(
+                  lossStats.reversePnlTotal,
+                  2,
+                )} USDT（盈利轮不计入亏损额）。M5 / M9 / M10 / M11 / M12 / M13 / M14 / M15 为 15m EMA50 × 4H EMA80 金叉死叉 / 趋势市趋势反转反手，M8 / M13 / M14 / M15 为趋势市反手，M6 / M7 为突破止损；被截断旧轮的亏损只计在离场轮，后续新轮盈亏另行统计。`}
+                tone={
+                  lossStats.reverseLossTotal < 0 ? 'down' : undefined
+                }
+              />
+              <RiskCard
+                label="爆仓亏损额"
+                value={
+                  risk.liquidations > 0
+                    ? fixedSigned(risk.liquidationLoss, 2)
+                    : '—'
+                }
+                hint={
+                  risk.liquidations > 0
+                    ? `爆仓 ${risk.liquidations} 次 · 占本金 ${fixed(
+                        (Math.abs(risk.liquidationLoss) /
+                          data.params.principal) *
+                          100,
+                        2,
+                      )}% · 占总亏损 ${fixed(
+                        lossSharePct(risk.liquidationLoss),
+                        1,
+                      )}%`
+                    : '本期无爆仓强平'
+                }
+                tip={
+                  isCross
+                    ? '平仓原因为强平爆仓的轮次净亏损合计（USDT，负数）；全仓模式下亏损由整个账户权益承担，可能远超单轮保证金预算。'
+                    : '平仓原因为强平爆仓的轮次净亏损合计（USDT，负数）；逐仓模式下本轮保证金基本归零，手续费与资金费照计。'
+                }
+                tone={
+                  risk.liquidationLoss < 0 ? 'down' : undefined
+                }
+              />
+              <RiskCard
+                label="单轮最大亏损"
+                value={fixedSigned(risk.worstCycleLoss, 2)}
+                hint={`占本金 ${fixed(risk.worstCycleLossPct, 2)}%${
+                  lossStats.avgLoss !== null && lossStats.avgLoss < 0
+                    ? ` · 约 ${fixed(
+                        Math.abs(risk.worstCycleLoss) /
+                          Math.abs(lossStats.avgLoss),
+                        1,
+                      )} 倍平均亏损`
+                    : ''
+                }`}
+                tip="全周期所有已平仓轮次中亏损最大的一轮净盈亏（含手续费与资金费）。"
+                tone={risk.worstCycleLoss < 0 ? 'down' : undefined}
+              />
+              <RiskCard
+                label="最大连亏"
+                value={`${stats.maxConsecutiveLosses} 轮`}
+                hint="按平仓时间顺序的连续亏损轮数峰值"
+                tip="按平仓时间顺序统计的最长连续亏损轮数（净盈亏 ≤ 0 计入连亏）。"
+                tone={
+                  stats.maxConsecutiveLosses >= 5 ? 'down' : undefined
+                }
+                onClick={
+                  lossStats.maxLossStreak.length > 0
+                    ? () => setLossListKind('maxStreak')
+                    : undefined
+                }
+                clickHint="点击查看最大连亏区间的成交明细列表"
+              />
+              <RiskCard
+                label={`总连亏（≥${LOSS_STREAK_THRESHOLD} 轮）`}
+                value={`${lossStats.qualifiedStreaks.length} 次`}
+                hint={
+                  lossStats.qualifiedStreaks.length
+                    ? `涉及 ${lossStats.qualifiedStreakTrades} 轮 · 亏损合计 ${fixedSigned(
+                        lossStats.qualifiedStreakPnl,
+                        2,
+                      )}`
+                    : `本期无连续亏损 ≥${LOSS_STREAK_THRESHOLD} 轮的区间`
+                }
+                tip={`按平仓时间顺序把净盈亏 ≤ 0 的轮次连续计数，连续亏损达到 ${LOSS_STREAK_THRESHOLD} 轮及以上记为 1 次连亏（不足 ${LOSS_STREAK_THRESHOLD} 轮的连亏段不计入）；只统计这些连亏区间内的轮次与亏损合计，与「最大连亏」取最长单段不同。点击弹出列表，按「第 1 次连亏 / 第 2 次连亏 …」归拢查看每一次包含的具体成交，点击任意一笔可定位 K 线。`}
+                tone={
+                  lossStats.qualifiedStreaks.length > 0 ? 'down' : undefined
+                }
+                onClick={
+                  lossStats.qualifiedStreaks.length > 0
+                    ? () => setLossListKind('streaks')
+                    : undefined
+                }
+                clickHint="点击查看每一次连亏及其包含的成交明细"
+              />
+              <RiskCard
+                label="最大回撤"
+                value={`${fixed(stats.maxDrawdown, 2)}%`}
+                hint={`已实现净值峰谷 · 含浮亏回撤 ${fixed(
+                  risk.maxMtMDrawdownPct,
+                  2,
+                )}%`}
+                tip={MAX_DRAWDOWN_TIP}
+                tone={stats.maxDrawdown > 0 ? 'down' : undefined}
+              />
+            </section>
+            <p className="chart-hint muted">
+              亏损口径集中归拢：亏损轮 = 净盈亏 ≤ 0
+              的已平仓轮次（与胜率分母一致），亏损额 = 该轮净亏损（已扣手续费与资金费，不含末尾未平仓浮动）；总亏损额为全部亏损轮合计，硬止损 / 趋势反转 / 爆仓亏损额只统计对应平仓原因中的净亏损轮，三者合计一般小于总亏损额（差额来自其他原因离场的亏损轮）；总连亏只归拢连续亏损 ≥{LOSS_STREAK_THRESHOLD} 轮的区间并按发生顺序计次，点击卡片可查看每一次连亏包含的具体成交。
+            </p>
+          </section>
 
           <section className="strategy-chart-wrap" ref={tradeFocus.chartSectionRef}>
             <div className="strategy-chart">
@@ -2155,7 +3205,11 @@ export function MartingaleView({
                 focusRequest={tradeFocus.focusRequest}
               />
             </div>
-            <IndicatorBar config={config} onChange={onConfigChange} />
+            <IndicatorBar
+              config={config}
+              onChange={onConfigChange}
+              timeframe={timeframe}
+            />
           </section>
 
           <section className="panel-block">
@@ -2168,7 +3222,7 @@ export function MartingaleView({
               label={active.label}
               count={trades.length}
               note={data.regimeNote}
-              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 ${fixed(data.params.marginBudget * data.params.leverage, 0)} USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : active.params.breakoutReversal ? '（突破止损时只收平空仓手续费，下一根按 M4 重新开仓时另收开仓费；持多同向不操作）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。平仓原因明确区分：止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（EMA20/60 金叉死叉，M5 / M9 / M10 / M11）/ 突破止损（持空遇向上 / 持多遇向下突破，M6 C2 / M7 C6）；爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
+              hint={`初始本金 100,000 USDT，${marginLabel} ${data.params.leverage}x、每轮保证金预算 ${data.params.marginBudget} USDT（满层名义 ${fixed(data.params.marginBudget * data.params.leverage, 0)} USDT）；每层开仓 / 加仓按该层名义 × ${fixed(data.params.feeRate * 100, 2)}% 收手续费，平仓按总数量 × 平仓价 × 同费率${active.params.reversalOnTrend ? '（趋势反转反手时平旧仓 + 同价开新仓分别收费）' : active.params.breakoutReversal ? '（突破止损时只收平空仓手续费，下一根按 M4 重新开仓时另收开仓费；持多同向不操作）' : ''}；所有方案按 8 小时结算点逐期计资金费（多头付正费率、空头收正费率），缺口按 0 未计并标注。平仓原因明确区分：止盈 / 硬止损 / 爆仓强平 / 趋势反转反手（15m EMA50 × 4H EMA80 金叉死叉，M5 / M9 / M10 / M11）/ 突破止损（持空遇向上 / 持多遇向下突破，M6 C2 / M7 C6）；爆仓轮按强平价成交，${isCross ? '全仓下亏损由整个账户权益承担' : '损失约等于本轮保证金（另加手续费与资金费）'}。`}
             />
             <div className="martingale-exit-summary" aria-label="离场与反手汇总">
               <div className="martingale-exit-chip">
@@ -2288,13 +3342,13 @@ export function MartingaleView({
       <ul className="disclaimer disclaimer-list panel-block">
         <li>
           全周期单段回测（2025-01-01 起全部数据
-          {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单（M3 按 EMA20/60 判多空方向，M3L 与 M1 相同固定做多），用最高 / 最低价处理加仓、强平与止盈 / 止损。
+          {days ? `，共 ${days} 天` : ''}连续，不做训练 / 验证切分）：交易所历史 15m 已收盘 K 线逐根回放，按当根收盘价开首单（M3 与 M4 系列均按 15m EMA50 × 4H EMA80 判多空方向，M3L 与 M1 相同固定做多），用最高 / 最低价处理加仓、强平与止盈 / 止损。
         </li>
         <li>
           算法加仓口径按各方案自身规则执行：M1 / M2 / M4 / M5 / M6 / M7 / M8 / M9 / M10 / M11 / M12 / M13 / M14 / M15 相对持仓均价固定间距加仓（最多{' '}
           {layers} 层），M3 / M3L 按上一根 15m 的{' '}
           {data?.params.atrMultiple ?? atrMultiple}×ATR(14) 动态间距（页面可选 2 / 3 / 4 / 6 / 8 / 10×，最多{' '}
-          {layers} 层；M3 多空双向、M3L 固定做多）；M5 在 EMA20/60 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M9 / M11 在 EMA 交叉反手基础上叠加标准 6 趋势确认（24h VWAP 偏离 ≥1.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；M9 / M11 将 VWAP 阈值放宽到 1.0%，M11 止盈续单不再重复趋势确认；M10 / M11 分别以 M5 / M9 为主策略，仅在每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL 带宽分位选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁），BOLL 不参与方向判断；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 EMA20/60 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的订单阶梯按当前所选层数（{layers}{' '}
+          {layers} 层；M3 多空双向、M3L 固定做多）；M5 在 15m EMA50 × 4H EMA80 金叉 / 死叉的当根 15m 收盘立即按收盘价平旧仓并同价反向开新仓；M9 / M11 在 15m EMA50 × 4H EMA80 交叉反手基础上叠加标准 6 趋势确认（24h VWAP 偏离 ≥1.5% + OBV 20 新高/低 + ATR% 扩张 + 排除 V 反插针），未确认保持空仓；M9 / M11 将 VWAP 阈值放宽到 1.0%，M11 止盈续单不再重复趋势确认；M10 / M11 分别以 M5 / M9 为主策略，仅在每轮开首单（含止盈续单与反手后重新开仓）时按 BOLL 带宽分位选择本轮倍率（趋势市 1.5x 软马丁 / 震荡市沿用 2x 二叉马丁），BOLL 不参与方向判断；M6 / M7 在双向放量突破（向上突破：收阳 + 突破前 20/50 根高点 + KDJ K&lt;80；向下突破：收阴 + 跌破前 20/50 根低点 + KDJ K&gt;20；C2 另需量比 ≥4× + ATR% 扩张，C6 需量比 ≥6×）的当根 15m 收盘确认时，向上突破只对持空仓、向下突破只对持多仓立即按收盘价平旧仓止损（只收平仓费），不在同一收盘价强制开仓，下一根 15m 收盘严格按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向与时机；持同向仓继续原策略；M8 持仓期间按所选三档趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向，同向不操作、方向相反时当根 15m 收盘立即按收盘价平旧轮并立即同价按趋势方向反手开新一轮（平仓与开仓分别收手续费），空仓不追信号；止损与亏损截断按原价计费、不计滑点；图表上 hover 到开仓点展开的订单阶梯按当前所选层数（{layers}{' '}
           层）与该方案实际间距动态生成：已成交层为回测实际成交价，未触发层为按当前持仓均价 / 首单价 / ATR 推算的规划点位。
         </li>
         <li>
@@ -2319,6 +3373,59 @@ export function MartingaleView({
         {data ? <li>{data.overfitNote}</li> : null}
         <li>结果仅用于评估规则与风险口径，不构成任何投资建议。</li>
       </ul>
+      {lossListModal ? (
+        <LossTradesModal
+          title={lossListModal.title}
+          subtitle={lossListModal.subtitle}
+          trades={lossListModal.trades}
+          lastBarTs={activeResult?.status?.barTs ?? data?.barTs ?? null}
+          reversalKind={
+            active?.params.trendRegimeReversal
+              ? 'trendRegime'
+              : active?.params.breakoutReversal
+                ? 'breakout'
+                : active?.params.reversalOnTrend
+                  ? 'trend'
+                  : null
+          }
+          breakoutMode={active?.params.breakoutMode ?? null}
+          onClose={() => setLossListKind(null)}
+          onTradeClick={(id, ts) => {
+            setLossListKind(null);
+            // 等弹窗卸载后再滚动到 K 线区块并定位，避免焦点回退 / 遮罩卸载打断滚动
+            window.requestAnimationFrame(() => {
+              void tradeFocus.focusTrade(id, ts);
+            });
+          }}
+          selectedTradeId={tradeFocus.selectedTradeId}
+        />
+      ) : null}
+      {lossListKind === 'streaks' && active && activeResult ? (
+        <LossStreakModal
+          title={`总连亏明细（≥${LOSS_STREAK_THRESHOLD} 轮）· ${active.label}`}
+          subtitle={`按平仓时间顺序归拢连续亏损 ≥${LOSS_STREAK_THRESHOLD} 轮的区间 · 共 ${lossStats.qualifiedStreaks.length} 次连亏 · 涉及 ${lossStats.qualifiedStreakTrades} 轮 · 累计亏损 ${fixedSigned(lossStats.qualifiedStreakPnl, 2)} USDT`}
+          groups={lossStats.qualifiedStreaks}
+          lastBarTs={activeResult.status?.barTs ?? data?.barTs ?? null}
+          reversalKind={
+            active.params.trendRegimeReversal
+              ? 'trendRegime'
+              : active.params.breakoutReversal
+                ? 'breakout'
+                : active.params.reversalOnTrend
+                  ? 'trend'
+                  : null
+          }
+          breakoutMode={active.params.breakoutMode ?? null}
+          onClose={() => setLossListKind(null)}
+          onTradeClick={(id, ts) => {
+            setLossListKind(null);
+            window.requestAnimationFrame(() => {
+              void tradeFocus.focusTrade(id, ts);
+            });
+          }}
+          selectedTradeId={tradeFocus.selectedTradeId}
+        />
+      ) : null}
       {scanOpen ? (
         <MartingaleScanModal
           schemeId={schemeId}

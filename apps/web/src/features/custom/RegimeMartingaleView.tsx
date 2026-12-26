@@ -328,7 +328,11 @@ export function RegimeMartingaleView({
                 focusRequest={tradeFocus.focusRequest}
               />
             </div>
-            <IndicatorBar config={config} onChange={onConfigChange} />
+            <IndicatorBar
+              config={config}
+              onChange={onConfigChange}
+              timeframe={timeframe}
+            />
           </section>
 
           <section className="panel-block">
