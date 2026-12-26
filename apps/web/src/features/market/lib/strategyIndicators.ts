@@ -45,7 +45,11 @@ const PRESETS: Record<
   | 'TM3'
   | 'TM4'
   | 'TM5'
-  | 'TM6',
+  | 'TM6'
+  | 'MM1'
+  | 'MM2'
+  | 'MM3'
+  | 'MM4',
   Partial<IndicatorConfig>
 > = {
   // A：区间波段只用 ADX(14) 判断能否建立区间，其余指标可在底部指标栏自行开启
@@ -221,6 +225,31 @@ const PRESETS: Record<
     rsi: { enabled: true, periods: [14] },
     atr: { enabled: true, period: 14 },
   },
+  // MM1–MM4：月度马丁，15m EMA20 方向 + BOLL 带宽分位 + 量能 + ATR
+  MM1: {
+    ema: { enabled: true, periods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  MM2: {
+    ema: { enabled: true, periods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  MM3: {
+    ema: { enabled: true, periods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
+  MM4: {
+    ema: { enabled: true, periods: [20] },
+    boll: { enabled: true, period: 20, mult: 2 },
+    volume: { enabled: true, maPeriods: [20] },
+    atr: { enabled: true, period: 14 },
+  },
   // M12：M9 趋势确认放宽版 + BOLL 宽幅软马丁
   M12: {
     ema: EMA_50_WITH_4H_80(),
@@ -287,7 +316,11 @@ export function strategyIndicators(
     | 'TM3'
     | 'TM4'
     | 'TM5'
-    | 'TM6',
+    | 'TM6'
+    | 'MM1'
+    | 'MM2'
+    | 'MM3'
+    | 'MM4',
 ): IndicatorConfig {
   return { ...ALL_OFF, ...PRESETS[strategy] };
 }

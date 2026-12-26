@@ -2305,6 +2305,106 @@ const TREND_RESONANCE_META: Record<
   },
 };
 
+const MONTHLY_MARTINGALE_META = {
+  MM1: {
+    title: 'MM1 · P3 基准（月度马丁）',
+    threshold: 80,
+    trendMult: 1.2,
+    rangeMult: 2.2,
+    layers: 5,
+    spacing: 0.9,
+  },
+  MM2: {
+    title: 'MM2 · P3-Elite 收益增强（月度马丁）',
+    threshold: 50,
+    trendMult: 1.1,
+    rangeMult: 2.2,
+    layers: 5,
+    spacing: 1.1,
+  },
+  MM3: {
+    title: 'MM3 · P3-Plus 高收益（月度马丁）',
+    threshold: 60,
+    trendMult: 1.1,
+    rangeMult: 2.2,
+    layers: 5,
+    spacing: 0.9,
+  },
+  MM4: {
+    title: 'MM4 · P3-Max 极致收益（月度马丁）',
+    threshold: 60,
+    trendMult: 1.1,
+    rangeMult: 1.9,
+    layers: 4,
+    spacing: 0.9,
+  },
+} as const;
+
+function guideMonthlyMartingale(
+  view: 'MM1' | 'MM2' | 'MM3' | 'MM4',
+): StrategyGuide {
+  const meta = MONTHLY_MARTINGALE_META[view];
+  return {
+    key: view,
+    title: meta.title,
+    summary: `${meta.title} 属于「十一、月度马丁」：15m EMA20 ≥ 4H EMA50 做多、否则做空；普通开首单需通过标准 6 收紧确认（24h VWAP 偏离 ≥ 1.2% + OBV 20 根新高/低 + ATR% 扩张 + 排除 V 反）；每轮开首单按 BOLL(20,2) 带宽近 96 根分位判定：≥ ${meta.threshold}% 用 ${meta.trendMult}x / 否则 ${meta.rangeMult}x，最多 ${meta.layers} 层、固定 ${meta.spacing}% 间距、固定 0.8% 止盈；触发止盈后滚动续单且续单同样需标准 6 确认；不设硬止损、不做趋势市反手 / EMA 交叉反手 / 突破止损。全周期 24 个自然月已实现净盈亏全部为正，但月末含浮亏可能为负，需按月度明细页核对浮仓。`,
+    entries: [
+      entry('ema', {
+        params: '15m EMA(20) × 4H EMA(50)，只用已收盘 4H 柱，盘中不变',
+        steps: [
+          {
+            stage: '过滤',
+            text: '每轮开首单时看当根已收盘 15m EMA20 与最近已收盘 4H EMA50：15m EMA20 ≥ 4H EMA50 做多、否则做空；一轮持仓中途不因 EMA 变化换向，续单时方向延续上一轮。',
+          },
+        ],
+        pitfalls: [
+          '方向只过滤首单，不代表持仓期间趋势不变；本策略不使用 EMA 交叉反手，方向逆转时仍靠固定止盈与后续续单切换。',
+        ],
+      }),
+      entry('obv', {
+        params: '标准 6（accurate）：VWAP 24h 偏离 ≥ 1.2% + OBV 创 20 根新高/低 + ATR%(14) 扩张 + 排除 V 反',
+        steps: [
+          {
+            stage: '过滤',
+            text: '普通空仓开首单与止盈续单都要求标准 6 信号与方向一致：做多需 24h VWAP 偏离 ≥ 1.2%、OBV 创 20 根新高、ATR%(14) 高于近 20 根 ATR% 均值且非 V 反插针；做空镜像。未确认保持空仓、下一根 15m 再判。',
+          },
+        ],
+        pitfalls: [
+          '确认只是开仓闸门，不保证单边行情不回调；连续确认失败时会长期空仓，导致部分月份收益很薄或为 0。',
+        ],
+      }),
+      entry('boll', {
+        params: `BOLL(20,2) 带宽近 96 根 15m 分位；阈值 ${meta.threshold}%（≥ 阈值 ${meta.trendMult}x / 否则 ${meta.rangeMult}x）`,
+        steps: [
+          {
+            stage: '开仓',
+            text: `每轮开首单时按当根 BOLL(20,2) 带宽在近 96 根中的分位选择本轮倍率：≥ ${meta.threshold}% 判为趋势市用 ${meta.trendMult}x 软马丁，< ${meta.threshold}% 用 ${meta.rangeMult}x；一轮内倍率固定，续单时重新判定。`,
+          },
+        ],
+        pitfalls: [
+          '趋势市倍率更低、震荡市倍率更高，切换阈值直接改变首单名义与尾部风险；阈值附近参数存在明显阶跃，不宜随意外推。',
+        ],
+      }),
+      entry('atr', {
+        params: `最多 ${meta.layers} 层，固定间距 ${meta.spacing}%，固定止盈 0.8%`,
+        steps: [
+          {
+            stage: '开仓',
+            text: `多头相对持仓均价每下跌 ${meta.spacing}%、空头每上涨 ${meta.spacing}% 按本轮固定倍率加仓，最多 ${meta.layers} 层；每轮满层名义上限 200,000 USDT。`,
+          },
+          {
+            stage: '平仓',
+            text: '多头均价 +0.8%、空头均价 −0.8% 固定止盈；触发后立即按止盈价滚动续单并保留底仓，续单需重新通过标准 6 确认。不设硬止损，不设趋势市反手 / EMA 交叉反手 / 突破止损，全仓强平兜底。',
+          },
+        ],
+        pitfalls: [
+          '单轮最大浮亏约 27%–33% 本金、最差轮次持仓 15–46 天；月度已实现全正的前提是“不设硬止损、以浮亏等待止盈”，加 5% 止损会使多月转负。月末含浮亏权益可能为负，且手续费占本金 35%–45%，对滑点与费率非常敏感。',
+        ],
+      }),
+    ],
+  };
+}
+
 function guideTrendResonance(
   view: 'TM1' | 'TM2' | 'TM3' | 'TM4' | 'TM5' | 'TM6',
 ): StrategyGuide {
@@ -2431,6 +2531,14 @@ export function buildStrategyGuide(input: {
   if (view === 'T2') return guideT2(config);
   if (view === 'T3') return guideT3(config);
   if (view === 'RM') return guideRegimeMartingale();
+  if (
+    view === 'MM1' ||
+    view === 'MM2' ||
+    view === 'MM3' ||
+    view === 'MM4'
+  ) {
+    return guideMonthlyMartingale(view);
+  }
   if (
     view === 'TM1' ||
     view === 'TM2' ||

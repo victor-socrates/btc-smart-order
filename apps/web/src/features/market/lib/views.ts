@@ -51,7 +51,11 @@ export type View =
   | 'TM3'
   | 'TM4'
   | 'TM5'
-  | 'TM6';
+  | 'TM6'
+  | 'MM1'
+  | 'MM2'
+  | 'MM3'
+  | 'MM4';
 
 /** 策略实际用到的技术项；indicator 有值时可在策略页一键开启对应指标 */
 export interface TechItem {
@@ -463,6 +467,54 @@ export const VIEW_TABS: ViewTab[] = [
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
+  {
+    id: 'MM1',
+    label: 'MM1 · P3 基准',
+    icon: Layers,
+    tech: [
+      { label: '15m EMA20 × 4H EMA50 · 方向过滤', id: 'ema', indicator: 'ema' },
+      { label: '标准 6 确认（VWAP 1.2% + OBV + ATR%）' },
+      { label: 'BOLL(20,2) 带宽分位 · 80% 阈值', id: 'boll', indicator: 'boll' },
+      { label: '5 层 × 固定 0.9% 间距 × 固定 0.8% 止盈', id: 'atr', indicator: 'atr' },
+      { label: '月度已实现盈亏 + 月末市值权益', id: 'kline' },
+    ],
+  },
+  {
+    id: 'MM2',
+    label: 'MM2 · P3-Elite 收益增强',
+    icon: Layers,
+    tech: [
+      { label: '15m EMA20 × 4H EMA50 · 方向过滤', id: 'ema', indicator: 'ema' },
+      { label: '标准 6 确认（VWAP 1.2% + OBV + ATR%）' },
+      { label: 'BOLL(20,2) 带宽分位 · 50% 阈值', id: 'boll', indicator: 'boll' },
+      { label: '5 层 × 固定 1.1% 间距 × 固定 0.8% 止盈', id: 'atr', indicator: 'atr' },
+      { label: '月度已实现盈亏 + 月末市值权益', id: 'kline' },
+    ],
+  },
+  {
+    id: 'MM3',
+    label: 'MM3 · P3-Plus 高收益',
+    icon: ShieldAlert,
+    tech: [
+      { label: '15m EMA20 × 4H EMA50 · 方向过滤', id: 'ema', indicator: 'ema' },
+      { label: '标准 6 确认（VWAP 1.2% + OBV + ATR%）' },
+      { label: 'BOLL(20,2) 带宽分位 · 60% 阈值', id: 'boll', indicator: 'boll' },
+      { label: '5 层 × 固定 0.9% 间距 × 固定 0.8% 止盈', id: 'atr', indicator: 'atr' },
+      { label: '月度已实现盈亏 + 月末市值权益', id: 'kline' },
+    ],
+  },
+  {
+    id: 'MM4',
+    label: 'MM4 · P3-Max 极致收益',
+    icon: ShieldAlert,
+    tech: [
+      { label: '15m EMA20 × 4H EMA50 · 方向过滤', id: 'ema', indicator: 'ema' },
+      { label: '标准 6 确认（VWAP 1.2% + OBV + ATR%）' },
+      { label: 'BOLL(20,2) 带宽分位 · 60% 阈值', id: 'boll', indicator: 'boll' },
+      { label: '4 层 × 固定 0.9% 间距 × 固定 0.8% 止盈', id: 'atr', indicator: 'atr' },
+      { label: '月度已实现盈亏 + 月末市值权益', id: 'kline' },
+    ],
+  },
 ];
 
 export const VIEW_IDS: View[] = VIEW_TABS.map((tab) => tab.id);
@@ -520,7 +572,8 @@ export type ViewGroupId =
   | 'fearGreed'
   | 'martingale'
   | 'regimeMartingale'
-  | 'trendResonance';
+  | 'trendResonance'
+  | 'monthlyMartingale';
 
 export interface ViewGroup {
   id: ViewGroupId;
@@ -562,6 +615,11 @@ export const VIEW_GROUPS: ViewGroup[] = [
     id: 'trendResonance',
     label: '十、多周期趋势共振马丁',
     views: ['TM1', 'TM2', 'TM3', 'TM4', 'TM5', 'TM6'],
+  },
+  {
+    id: 'monthlyMartingale',
+    label: '十一、月度马丁',
+    views: ['MM1', 'MM2', 'MM3', 'MM4'],
   },
 ];
 

@@ -6,6 +6,8 @@ import type {
   RegimeMartingaleResponse,
   TrendResonanceResponse,
   TrendResonanceScheme,
+  MonthlyMartingaleResponse,
+  MonthlyMartingaleScheme,
 } from '@/types/custom';
 
 /** 策略总流程的阶段：数据 → 过滤 → 开仓 → 平仓 → 执行口径 */
@@ -47,6 +49,11 @@ export const SUMMARY_GROUPS: { id: string; label: string; keys: string[] }[] = [
     id: 'trendResonance',
     label: '十、多周期趋势共振马丁',
     keys: ['TM1', 'TM2', 'TM3', 'TM4', 'TM5', 'TM6'],
+  },
+  {
+    id: 'monthlyMartingale',
+    label: '十一、月度马丁',
+    keys: ['MM1', 'MM2', 'MM3', 'MM4'],
   },
 ];
 
@@ -519,6 +526,58 @@ export const STRATEGY_BASES: Record<string, StrategyBase> = {
       '4H 已收盘 K 线（向前预热 180 天）：EMA50 / EMA200 / ADX(14)',
       '1H 已收盘 K 线：BOLL(20,2) + RSI(14) 入场确认与 ATR(14) 间距',
       '15m BOLL(20,2) 中轨用于回归离场',
+      '8h 资金费率历史',
+    ],
+  },
+  MM1: {
+    key: 'MM1',
+    label: 'MM1 · P3 基准（月度马丁）',
+    regime: 'both',
+    description:
+      '月度马丁基准版本（P3）：15m EMA20 × 4H EMA50 定方向，普通开首单与止盈续单都需标准 6 确认（VWAP 1.2% + OBV + ATR% + 排除 V 反）；每轮按 BOLL(20,2) 带宽分位 ≥80% 用 1.2x、否则 2.2x，5 层、固定 0.9% 间距、固定 0.8% 止盈，触发止盈滚动续单；不设硬止损、不做反手。2025-01 至 2026-12 共 24 个自然月已实现净盈亏全部为正。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      '15m EMA20 + 4H EMA50（4H 仅用已收盘柱）',
+      'BOLL(20,2) 带宽 96 根分位 + 标准 6 确认（24h VWAP / OBV / ATR% / RSI）',
+      '8h 资金费率历史',
+    ],
+  },
+  MM2: {
+    key: 'MM2',
+    label: 'MM2 · P3-Elite 收益增强（月度马丁）',
+    regime: 'both',
+    description:
+      'P3 收益增强版（P3-Elite）：方向、标准 6 确认（VWAP 1.2%）、止盈续单与不设硬止损不变；BOLL 带宽分位阈值降到 50%，≥50% 用 1.1x、否则 2.2x；5 层、固定 1.1% 间距、固定 0.8% 止盈。24 个月全部已实现正收益，单轮最大浮亏 27.13% 略低于 P3 基准。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      '15m EMA20 + 4H EMA50（4H 仅用已收盘柱）',
+      'BOLL(20,2) 带宽 96 根分位 + 标准 6 确认（24h VWAP / OBV / ATR% / RSI）',
+      '8h 资金费率历史',
+    ],
+  },
+  MM3: {
+    key: 'MM3',
+    label: 'MM3 · P3-Plus 高收益（月度马丁）',
+    regime: 'both',
+    description:
+      'P3 高收益版（P3-Plus）：方向、标准 6 确认（VWAP 1.2%）不变；BOLL 带宽分位阈值 60%，≥60% 用 1.1x、否则 2.2x；5 层、固定 0.9% 间距、固定 0.8% 止盈，止盈续单开启且续单需标准 6 确认；不设硬止损、不做反手。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      '15m EMA20 + 4H EMA50（4H 仅用已收盘柱）',
+      'BOLL(20,2) 带宽 96 根分位 + 标准 6 确认（24h VWAP / OBV / ATR% / RSI）',
+      '8h 资金费率历史',
+    ],
+  },
+  MM4: {
+    key: 'MM4',
+    label: 'MM4 · P3-Max 极致收益（月度马丁）',
+    regime: 'both',
+    description:
+      'P3 极致收益版（P3-Max）：方向、标准 6 确认（VWAP 1.2%）不变；BOLL 带宽分位阈值 60%，≥60% 用 1.1x、否则 1.9x；4 层、固定 0.9% 间距、固定 0.8% 止盈，止盈续单开启且续单需标准 6 确认；不设硬止损、不做反手，单轮最大浮亏 33.47%、含浮亏回撤 24.45%。',
+    data: [
+      '2025-01-01 起全部 15m 已收盘 K 线（前 60 根预热）',
+      '15m EMA20 + 4H EMA50（4H 仅用已收盘柱）',
+      'BOLL(20,2) 带宽 96 根分位 + 标准 6 确认（24h VWAP / OBV / ATR% / RSI）',
       '8h 资金费率历史',
     ],
   },
@@ -1244,6 +1303,62 @@ export function buildFearGreedSteps(input: {
     {
       stage: '执行',
       items: EXECUTION_ITEMS,
+    },
+  ];
+}
+
+/** 十一、月度马丁：按当前子策略的接口规则 / 参数生成五阶段流程 */
+export function buildMonthlyMartingaleSteps(input: {
+  scheme: MonthlyMartingaleScheme | null;
+  data: MonthlyMartingaleResponse | null;
+  loading?: boolean;
+}): FlowStep[] {
+  const { scheme, data, loading } = input;
+  const placeholder = loading ? '正在加载月度马丁回测…' : '暂无回测数据';
+  if (!scheme || !data) {
+    return [
+      { stage: '数据', items: [placeholder] },
+      { stage: '过滤', items: [placeholder] },
+      { stage: '开仓', items: [placeholder] },
+      { stage: '平仓', items: [placeholder] },
+      { stage: '执行', items: [placeholder] },
+    ];
+  }
+  const p = scheme.params;
+  const summary = scheme.monthlySummary;
+  return [
+    {
+      stage: '数据',
+      items: STRATEGY_BASES[scheme.id].data,
+    },
+    {
+      stage: '过滤',
+      items: [
+        `方向（${p.directionLabel}）：15m EMA20 ≥ 4H EMA50 做多、否则做空，多空双向；一轮中途不变。`,
+        `标准 6 确认（VWAP ≥ ${p.confirmVwapPct}% + OBV 20 根新高/低 + ATR%(14) 扩张 + 排除 V 反）：普通开首单与止盈续单都要求与方向一致，未确认保持空仓。`,
+      ],
+    },
+    {
+      stage: '开仓',
+      items: [
+        `BOLL(20,2) 带宽分位阈值 ${p.regimeThresholdPct}%：≥ 阈值用 ${p.trendMultiplier}x 软马丁、否则 ${p.rangeMultiplier}x，一轮内倍率固定。`,
+        `最多 ${p.maxLayers} 层，固定间距 ${Number((p.spacingPct * 100).toFixed(2))}%；满层名义 ${p.totalNotional.toLocaleString('en-US')} USDT（每轮保证金 ${p.marginBudget.toLocaleString('en-US')} USDT × ${p.leverage}x）。`,
+      ],
+    },
+    {
+      stage: '平仓',
+      items: [
+        `固定止盈 ${Number((p.takeProfitPct * 100).toFixed(2))}%（相对持仓均价）；触发止盈后立即按止盈价滚动续单，续单仍需标准 6 确认。`,
+        '不设硬止损，不做趋势市反手 / EMA 交叉反手 / 突破止损；全仓权益推导强平价兜底。',
+      ],
+    },
+    {
+      stage: '执行',
+      items: [
+        `固定本金 ${data.params.principal.toLocaleString('en-US')} USDT，全仓 ${p.leverage}x；维持保证金率 ${(data.params.maintenanceMarginRate * 100).toFixed(1)}%，taker 手续费 ${(data.params.feeRate * 100).toFixed(2)}%，按 8 小时结算点逐期计资金费。`,
+        `月度统计：${summary.totalMonths} 个自然月已实现正收益 ${summary.positiveMonths}/${summary.totalMonths}（最差 ${summary.minMonth?.month ?? '--'} ${(summary.minMonth?.pnl ?? 0).toFixed(2)} USDT）；月末含浮亏正收益 ${summary.mtmPositiveMonths}/${summary.totalMonths}（最差 ${summary.minMtmMonth?.month ?? '--'} ${(summary.minMtmMonth?.pnl ?? 0).toFixed(2)} USDT）。`,
+        ...scheme.riskNotes.slice(0, 3),
+      ],
     },
   ];
 }

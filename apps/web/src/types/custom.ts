@@ -792,3 +792,149 @@ export interface TrendResonanceResponse {
   riskNotes: string[];
   overfitNote: string;
 }
+
+/* ============================ 十一、月度马丁 ============================ */
+
+export type MonthlyMartingaleSchemeId = 'MM1' | 'MM2' | 'MM3' | 'MM4';
+
+export interface MonthlyMartingaleMonth {
+  month: string;
+  year: number;
+  monthNumber: number;
+  from: number;
+  to: number;
+  startingEquity: number;
+  endingEquity: number;
+  realizedBalance: number;
+  floatingPnl: number;
+  highEquity: number;
+  lowEquity: number;
+  maxEquityDrawdownPct: number;
+  realizedPnl: number;
+  mtmPnl: number;
+  mtmReturnPct: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  profitFactor: number;
+  expectancy: number;
+  grossProfit: number;
+  grossLoss: number;
+  fees: number;
+  fundingCost: number;
+  bestTrade: number | null;
+  worstTrade: number | null;
+  avgLayers: number;
+  maxLayers: number;
+  avgHoldingBars: number;
+  maxHoldingBars: number;
+  takeProfits: number;
+  stopLosses: number;
+  reversals: number;
+  liquidations: number;
+  maxFloatingLoss: number;
+  maxFloatingLossPct: number;
+  openPosition: {
+    side: MartingaleSide;
+    layers: number;
+    avgPrice: number;
+    qty: number;
+    notional: number;
+    unrealizedPnl: number;
+    fundingCost: number;
+  } | null;
+}
+
+export interface MonthlyMartingaleScheme {
+  id: MonthlyMartingaleSchemeId;
+  label: string;
+  shortLabel: string;
+  category: string;
+  summary: string;
+  rules: string[];
+  riskNotes: string[];
+  params: {
+    directionLabel: string;
+    fastPeriod: number;
+    slowPeriod: number;
+    confirmVwapPct: number;
+    trendMultiplier: number;
+    rangeMultiplier: number;
+    regimeThresholdPct: number;
+    regimeTakeProfitScale: number;
+    maxLayers: number;
+    spacingPct: number;
+    takeProfitPct: number;
+    stopLossPct: number | null;
+    leverage: number;
+    marginMode: MartingaleMarginMode;
+    marginBudget: number;
+    layerNotionals: number[];
+    trendLayerNotionals: number[];
+    totalNotional: number;
+  };
+  result: MartingaleResult;
+  monthly: MonthlyMartingaleMonth[];
+  monthlySummary: {
+    totalMonths: number;
+    positiveMonths: number;
+    zeroMonths: number;
+    negativeMonths: number;
+    monthlyWinRatePct: number;
+    minMonth: { month: string; pnl: number } | null;
+    maxMonth: { month: string; pnl: number } | null;
+    averageMonthlyPnl: number;
+    mtmPositiveMonths: number;
+    mtmZeroMonths: number;
+    mtmNegativeMonths: number;
+    minMtmMonth: { month: string; pnl: number } | null;
+    maxMtmMonth: { month: string; pnl: number } | null;
+    maxMonthDrawdownPct: number;
+    maxMonthDrawdownMonth: string | null;
+    maxMonthEndFloating: number;
+    maxMonthEndFloatingMonth: string | null;
+    maxFloatingLoss: number;
+    maxFloatingLossPct: number;
+    maxFloatingLossMonth: string | null;
+    bestTrade: number | null;
+    worstTrade: number | null;
+    totalFees: number;
+    totalFundingCost: number;
+    totalTrades: number;
+  };
+  fees: number;
+  yearly: { year: number; pnl: number; trades: number }[];
+}
+
+export interface MonthlyMartingaleResponse {
+  days: number;
+  timeframe: '15m';
+  source: string;
+  bars: number;
+  from: number;
+  to: number;
+  barTs: number;
+  generatedAt: number;
+  label: string;
+  summary: string;
+  params: {
+    principal: number;
+    leverage: number;
+    marginMode: MartingaleMarginMode;
+    marginBudget: number;
+    feeRate: number;
+    maintenanceMarginRate: number;
+    warmupBars: number;
+    fundingInterval: string;
+  };
+  funding: {
+    points: number;
+    from: number | null;
+    to: number | null;
+    note: string;
+  };
+  schemes: MonthlyMartingaleScheme[];
+  riskNotes: string[];
+  overfitNote: string;
+}

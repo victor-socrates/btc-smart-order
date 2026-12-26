@@ -12,7 +12,11 @@ import { FearGreedView } from '@/features/custom/FearGreedView';
 import { MartingaleView } from '@/features/custom/MartingaleView';
 import { RegimeMartingaleView } from '@/features/custom/RegimeMartingaleView';
 import { TrendResonanceView } from '@/features/custom/TrendResonanceView';
-import type { TrendResonanceSchemeId } from '@/types/custom';
+import { MonthlyMartingaleView } from '@/features/custom/MonthlyMartingaleView';
+import type {
+  MonthlyMartingaleSchemeId,
+  TrendResonanceSchemeId,
+} from '@/types/custom';
 import type { MartingaleSchemeId } from '@/types/custom';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
@@ -406,6 +410,16 @@ export function MarketView() {
               theme={theme}
               colorMode={colorMode}
               schemeId={view as TrendResonanceSchemeId}
+              onSchemeChange={setView}
+            />
+          </ErrorBoundary>
+        ) : view === 'MM1' ||
+          view === 'MM2' ||
+          view === 'MM3' ||
+          view === 'MM4' ? (
+          <ErrorBoundary resetKey={view} title="月度马丁视图渲染失败">
+            <MonthlyMartingaleView
+              schemeId={view as MonthlyMartingaleSchemeId}
               onSchemeChange={setView}
             />
           </ErrorBoundary>

@@ -23,6 +23,7 @@ import { useFearGreedStrategy } from '@/features/custom/hooks/useFearGreedStrate
 import { useMartingale } from '@/features/custom/hooks/useMartingale';
 import { useRegimeMartingale } from '@/features/custom/hooks/useRegimeMartingale';
 import { useTrendResonance } from '@/features/custom/hooks/useTrendResonance';
+import { useMonthlyMartingale } from '@/features/custom/hooks/useMonthlyMartingale';
 import { MartingaleScoreBadge } from '@/features/custom/MartingaleScoreBadge';
 import {
   MARTINGALE_SCORE_TIP,
@@ -34,7 +35,11 @@ import { useBacktest } from '@/features/signals/hooks/useBacktest';
 import { useSignals } from '@/features/signals/hooks/useSignals';
 import type { GuideRegime } from '@/features/strategy-guide/guideDocs';
 import type { SimResult } from '@/types/backtest';
-import type { KdjRiskSchemeId, MartingaleResult } from '@/types/custom';
+import type {
+  KdjRiskSchemeId,
+  MartingaleResult,
+  MonthlyMartingaleSchemeId,
+} from '@/types/custom';
 import type { StrategyId } from '@/types/signals';
 import {
   STRATEGY_BASES,
@@ -46,6 +51,7 @@ import {
   buildMartingaleSteps,
   buildRegimeMartingaleSteps,
   buildTrendResonanceSteps,
+  buildMonthlyMartingaleSteps,
   buildSteps,
   type FlowStage,
   type FlowStep,
@@ -86,10 +92,18 @@ const TREND_RESONANCE_IDS = [
   'TM6',
 ] as const;
 
+const MONTHLY_MARTINGALE_IDS: MonthlyMartingaleSchemeId[] = [
+  'MM1',
+  'MM2',
+  'MM3',
+  'MM4',
+];
+
 const isMartingaleKey = (key: string) =>
   key === 'RM' ||
   (MARTINGALE_IDS as readonly string[]).includes(key) ||
-  (TREND_RESONANCE_IDS as readonly string[]).includes(key);
+  (TREND_RESONANCE_IDS as readonly string[]).includes(key) ||
+  (MONTHLY_MARTINGALE_IDS as readonly string[]).includes(key);
 
 /** 从回测结果中取出合约马丁格尔结果（含 risk 字段）用于综合评分 */
 const asMartingaleResult = (
@@ -592,6 +606,7 @@ export function StrategySummaryPage() {
     trendResonanceStopLossTier,
     trendResonanceMarginBudget,
   );
+  const monthlyMartingaleBacktest = useMonthlyMartingale();
   /** 吸顶表头与横向滚动表体各自成表，表体横向滚动时同步表头的滚动位置 */
   const tableHeadRef = useRef<HTMLDivElement>(null);
   const handleTableBodyScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -1014,6 +1029,68 @@ export function StrategySummaryPage() {
       };
     });
 
+    const monthlyMartingale = monthlyMartingaleBacktest.data;
+    MONTHLY_MARTINGALE_IDS.forEach((id) => {
+      const base = STRATEGY_BASES[id];
+      const scheme =
+        monthlyMartingale?.schemes.find((item) => item.id === id) ?? null;
+      const result = scheme?.result ?? null;
+      const risk = result?.risk;
+      cardMap[id] = {
+        key: id,
+        label: scheme?.label ?? base.label,
+        regime: 'both',
+        description: scheme?.summary ?? base.description,
+        steps: buildMonthlyMartingaleSteps({
+          scheme,
+          data: monthlyMartingale ?? null,
+          loading: monthlyMartingaleBacktest.isLoading,
+        }),
+        stats: [
+          {
+            key: id,
+            label: '',
+            result,
+            note:
+              result && risk && scheme
+                ? `${scheme.params.directionLabel} · 标准 6 VWAP ${fixed(
+                    scheme.params.confirmVwapPct,
+                    1,
+                  )}% · BOLL ≥ ${scheme.params.regimeThresholdPct}% 用 ${
+                    scheme.params.trendMultiplier
+                  }x / 否则 ${scheme.params.rangeMultiplier}x · ${
+                    scheme.params.maxLayers
+                  } 层 · 间距 ${fixed(
+                    scheme.params.spacingPct * 100,
+                    2,
+                  )}% · 止盈 ${fixed(
+                    scheme.params.takeProfitPct * 100,
+                    2,
+                  )}% · 无硬止损 · 月度已实现正收益 ${
+                    scheme.monthlySummary.positiveMonths
+                  }/${scheme.monthlySummary.totalMonths}（最差 ${
+                    scheme.monthlySummary.minMonth?.month ?? '--'
+                  } ${fixedSigned(scheme.monthlySummary.minMonth?.pnl ?? 0, 2)} USDT）· 月末含浮亏负月 ${
+                    scheme.monthlySummary.mtmNegativeMonths
+                  } 个 · 单轮最大浮亏 ${fixed(
+                    risk.maxFloatingLoss,
+                    2,
+                  )} USDT（${fixed(
+                    risk.maxFloatingLossPct,
+                    2,
+                  )}% 本金）· 含浮亏最大回撤 ${fixed(
+                    risk.maxMtMDrawdownPct,
+                    2,
+                  )}%`
+                : undefined,
+            from: monthlyMartingale?.from ?? null,
+            to: monthlyMartingale?.to ?? null,
+          },
+        ],
+        loading: monthlyMartingaleBacktest.isLoading,
+      };
+    });
+
     return SUMMARY_GROUPS.map((group) => ({
       id: group.id,
       label: group.label,
@@ -1061,6 +1138,8 @@ export function StrategySummaryPage() {
     regimeBacktest.isLoading,
     trendResonanceBacktest.data,
     trendResonanceBacktest.isLoading,
+    monthlyMartingaleBacktest.data,
+    monthlyMartingaleBacktest.isLoading,
     trendResonanceLeverage,
     trendResonanceLayers,
     trendResonanceTakeProfit,
@@ -1109,6 +1188,9 @@ export function StrategySummaryPage() {
     trendResonanceBacktest.error
       ? `多周期趋势共振马丁回测加载失败：${(trendResonanceBacktest.error as Error).message}`
       : null,
+    monthlyMartingaleBacktest.error
+      ? `月度马丁回测加载失败：${(monthlyMartingaleBacktest.error as Error).message}`
+      : null,
   ].filter(Boolean) as string[];
   const degraded = sentimentBacktest.data?.degraded ?? [];
   const windowFrom =
@@ -1122,6 +1204,7 @@ export function StrategySummaryPage() {
     martingaleBacktest.data?.from ??
     regimeBacktest.data?.from ??
     trendResonanceBacktest.data?.from ??
+    monthlyMartingaleBacktest.data?.from ??
     null;
   const windowTo =
     signalsBacktest.data?.to ??
@@ -1134,6 +1217,7 @@ export function StrategySummaryPage() {
     martingaleBacktest.data?.to ??
     regimeBacktest.data?.to ??
     trendResonanceBacktest.data?.to ??
+    monthlyMartingaleBacktest.data?.to ??
     null;
   const anyLoading =
     overview.isLoading ||
@@ -1146,7 +1230,8 @@ export function StrategySummaryPage() {
     fearGreedBacktest.isLoading ||
     martingaleBacktest.isLoading ||
     regimeBacktest.isLoading ||
-    trendResonanceBacktest.isLoading;
+    trendResonanceBacktest.isLoading ||
+    monthlyMartingaleBacktest.isLoading;
 
   return (
     <div className="strategy-page summary-page">

@@ -282,6 +282,36 @@ export interface MartingaleRiskSummary {
   liquidationLoss: number;
 }
 
+export interface MartingaleMonthlySnapshot {
+  /** 自然月（UTC+8）YYYY-MM */
+  month: string;
+  year: number;
+  monthNumber: number;
+  /** 该月最后一根 15m K 线时间戳 */
+  ts: number;
+  /** 月初权益（上月最后收盘市值权益，首月为 100,000） */
+  startingEquity: number;
+  /** 月末收盘市值权益（余额 + 未实现盈亏 − 预估平仓费 − 已计资金费） */
+  endingEquity: number;
+  /** 月末已实现余额（不含浮仓） */
+  realizedBalance: number;
+  /** 月末浮动盈亏（含预估平仓费与资金费） */
+  floatingPnl: number;
+  highEquity: number;
+  lowEquity: number;
+  /** 月内按 15m 收盘市值权益计算的峰值到谷值最大回撤（%） */
+  maxDrawdownPct: number;
+  openPosition: {
+    side: MartingaleSide;
+    layers: number;
+    avgPrice: number;
+    qty: number;
+    notional: number;
+    unrealizedPnl: number;
+    fundingCost: number;
+  } | null;
+}
+
 export interface MartingaleResult {
   mode: 'atr' | 'reverse';
   marginMode: MartingaleMarginMode;
@@ -297,6 +327,8 @@ export interface MartingaleResult {
   status: SimStatus | null;
   trades: MartingaleTrade[];
   equity: SimEquityPoint[];
+  /** 每月月末收盘的市值权益快照（含浮仓，UTC+8 自然月；仅月度马丁等主引擎返回） */
+  monthlyMtm?: MartingaleMonthlySnapshot[];
 }
 
 interface OpenCycle {
@@ -544,6 +576,46 @@ export function runMartingale(input: {
   const equity: SimEquityPoint[] = [
     { ts: candles[0]?.timestamp ?? 0, balance: MARTINGALE_START_BALANCE },
   ];
+
+  /** 自然月边界（UTC+8），用于记录每月月末市值权益快照 */
+  const monthOffsetMs = 8 * 60 * 60_000;
+  const monthBounds: {
+    key: string;
+    year: number;
+    monthNumber: number;
+    start: number;
+    end: number;
+  }[] = [];
+  if (candles.length) {
+    const firstDate = new Date(candles[0].timestamp + monthOffsetMs);
+    let yearCursor = firstDate.getUTCFullYear();
+    let monthCursor = firstDate.getUTCMonth();
+    const lastTs = candles[candles.length - 1].timestamp;
+    for (;;) {
+      const start = Date.UTC(yearCursor, monthCursor, 1) - monthOffsetMs;
+      const nextStart = Date.UTC(yearCursor, monthCursor + 1, 1) - monthOffsetMs;
+      monthBounds.push({
+        key: `${yearCursor}-${pad2(monthCursor + 1)}`,
+        year: yearCursor,
+        monthNumber: monthCursor + 1,
+        start,
+        end: nextStart,
+      });
+      if (nextStart > lastTs) break;
+      monthCursor += 1;
+      if (monthCursor >= 12) {
+        monthCursor = 0;
+        yearCursor += 1;
+      }
+    }
+  }
+  const monthlyMtm: MartingaleMonthlySnapshot[] = [];
+  let monthIdx = 0;
+  let monthStartEquity = MARTINGALE_START_BALANCE;
+  let monthHighEquity = MARTINGALE_START_BALANCE;
+  let monthLowEquity = MARTINGALE_START_BALANCE;
+  let monthPeakEquity = MARTINGALE_START_BALANCE;
+  let monthMaxDrawdownPct = 0;
 
   const totalFunding = { cost: 0, paid: 0, received: 0, periods: 0, missing: 0 };
   let totalRealized = 0;
@@ -1543,6 +1615,76 @@ export function runMartingale(input: {
     if (!(cycle as OpenCycle | null) && !closedThisBar && i >= warmupBars) {
       openCycle(i, bar);
     }
+
+    // 每月最后一根 15m 收盘记录市值权益快照（含浮仓，用于月度统计与详情展示）
+    if (monthBounds.length) {
+      while (
+        monthIdx < monthBounds.length - 1 &&
+        bar.timestamp >= monthBounds[monthIdx].end
+      ) {
+        monthIdx += 1;
+      }
+      const curMonthBound = monthBounds[monthIdx];
+      const snapshotCycle = cycle as OpenCycle | null;
+      let monthMtm = balance;
+      let openPosition: MartingaleMonthlySnapshot['openPosition'] = null;
+      if (snapshotCycle) {
+        const avg = snapshotCycle.costBasis / snapshotCycle.qty;
+        const gross = unrealizedGross(
+          snapshotCycle.side,
+          snapshotCycle.qty,
+          avg,
+          bar.close,
+        );
+        const closeFee = snapshotCycle.qty * bar.close * feeRate;
+        monthMtm = balance + gross - closeFee - snapshotCycle.fundingCost;
+        openPosition = {
+          side: snapshotCycle.side,
+          layers: snapshotCycle.layers,
+          avgPrice: Number(avg.toFixed(4)),
+          qty: Number(snapshotCycle.qty.toFixed(8)),
+          notional: Number(snapshotCycle.costBasis.toFixed(2)),
+          unrealizedPnl: Number(
+            (gross - closeFee - snapshotCycle.fundingCost).toFixed(2),
+          ),
+          fundingCost: Number(snapshotCycle.fundingCost.toFixed(4)),
+        };
+      }
+      if (monthMtm > monthHighEquity) monthHighEquity = monthMtm;
+      if (monthMtm < monthLowEquity) monthLowEquity = monthMtm;
+      if (monthMtm > monthPeakEquity) monthPeakEquity = monthMtm;
+      if (monthPeakEquity > 0) {
+        monthMaxDrawdownPct = Math.max(
+          monthMaxDrawdownPct,
+          ((monthPeakEquity - monthMtm) / monthPeakEquity) * 100,
+        );
+      }
+      const nextBar = candles[i + 1];
+      const isMonthEnd =
+        !nextBar || nextBar.timestamp >= curMonthBound.end || i === lastIndex;
+      if (isMonthEnd) {
+        monthlyMtm.push({
+          month: curMonthBound.key,
+          year: curMonthBound.year,
+          monthNumber: curMonthBound.monthNumber,
+          ts: bar.timestamp,
+          startingEquity: Number(monthStartEquity.toFixed(2)),
+          endingEquity: Number(monthMtm.toFixed(2)),
+          realizedBalance: Number(balance.toFixed(2)),
+          floatingPnl: Number((monthMtm - balance).toFixed(2)),
+          highEquity: Number(monthHighEquity.toFixed(2)),
+          lowEquity: Number(monthLowEquity.toFixed(2)),
+          maxDrawdownPct: Number(monthMaxDrawdownPct.toFixed(2)),
+          openPosition,
+        });
+        monthIdx += 1;
+        monthStartEquity = monthMtm;
+        monthHighEquity = monthMtm;
+        monthLowEquity = monthMtm;
+        monthPeakEquity = monthMtm;
+        monthMaxDrawdownPct = 0;
+      }
+    }
   }
 
   // 末尾浮动持仓
@@ -1690,6 +1832,7 @@ export function runMartingale(input: {
     status,
     trades,
     equity,
+    monthlyMtm,
   };
 }
 

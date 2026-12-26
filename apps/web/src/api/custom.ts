@@ -22,6 +22,7 @@ import type {
   TrendResonanceResponse,
   TrendResonanceStopLossTier,
   TrendResonanceTakeProfitTier,
+  MonthlyMartingaleResponse,
 } from '@/types/custom';
 
 /** 首次要翻页取两年 15m + 1h 历史，给足超时时间 */
@@ -210,6 +211,15 @@ export async function fetchTrendResonance(
       },
       timeout: 420_000,
     },
+  );
+  return data;
+}
+
+/** 十一、月度马丁：固定 4 套方案（MM1–MM4），一次返回全部 24 个月逐月明细与月末市值权益 */
+export async function fetchMonthlyMartingale(): Promise<MonthlyMartingaleResponse> {
+  const { data } = await api.get<MonthlyMartingaleResponse>(
+    '/custom/monthly-martingale',
+    { timeout: 420_000 },
   );
   return data;
 }

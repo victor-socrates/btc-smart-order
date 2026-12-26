@@ -9,6 +9,7 @@ import { FearGreedStrategyService } from './fear-greed-strategy.service';
 import { MartingaleService } from './martingale.service';
 import { RegimeMartingaleService } from './regime-martingale.service';
 import { TrendResonanceMartingaleService } from './trend-resonance-martingale.service';
+import { MonthlyMartingaleService } from './monthly-martingale.service';
 
 @Module({
   imports: [MarketModule, SentimentModule, PulseModule],
@@ -20,6 +21,7 @@ import { TrendResonanceMartingaleService } from './trend-resonance-martingale.se
     MartingaleService,
     RegimeMartingaleService,
     TrendResonanceMartingaleService,
+    MonthlyMartingaleService,
   ],
 })
 export class CustomModule {}

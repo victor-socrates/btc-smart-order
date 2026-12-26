@@ -8,6 +8,7 @@ import {
 } from './martingale.service';
 import { RegimeMartingaleService } from './regime-martingale.service';
 import { TrendResonanceMartingaleService } from './trend-resonance-martingale.service';
+import { MonthlyMartingaleService } from './monthly-martingale.service';
 
 @Controller('custom')
 export class CustomController {
@@ -18,6 +19,7 @@ export class CustomController {
     private readonly martingale: MartingaleService,
     private readonly regimeMartingale: RegimeMartingaleService,
     private readonly trendResonance: TrendResonanceMartingaleService,
+    private readonly monthlyMartingale: MonthlyMartingaleService,
   ) {}
 
   /** 六、KDJ 双周期拐点共振（两年窗口，A/B/C 口径 × 反手 + 风控方案；leverage=1|3|5|8|10；margin=isolated|cross；risk=baseline|atr20|atr25|pct5|trend|trend_atr25） */
@@ -111,6 +113,12 @@ export class CustomController {
       stopLossPct,
       marginBudget: Number(budget) || 10_000,
     });
+  }
+
+  /** 十一、月度马丁（4 套方案 MM1–MM4：P3 基准 / P3-Elite 收益增强 / P3-Plus 高收益 / P3-Max 极致收益；固定全仓 10x、每轮保证金预算 20,000 U、24 个自然月逐月明细 + 月末市值权益） */
+  @Get('monthly-martingale')
+  monthlyMartingaleBacktest() {
+    return this.monthlyMartingale.run();
   }
 
   @Get('martingale')
