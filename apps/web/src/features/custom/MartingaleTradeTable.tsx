@@ -279,6 +279,7 @@ function exitReasonInfo(
   trade: MartingaleTrade,
   reversalKind: ReversalKind | null,
   breakoutMode: string | null,
+  trendRegimeStopOnly = false,
 ): { label: string; tone: 'tp' | 'stop' | 'liquidation' | 'reverse'; tip: string } {
   if (trade.reason === 'reverse') {
     /** 优先按该笔交易的实际触发来源展示，老数据缺少 reverseKind 时退回方案级默认类型 */
@@ -305,10 +306,17 @@ function exitReasonInfo(
       };
     }
     if (kind === 'trendRegime') {
+      if (trendRegimeStopOnly) {
+        return {
+          label: '趋势市反向止损',
+          tone: 'reverse',
+          tip: '趋势市反向止损（M8）：持仓期间按所选趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d / 稳健 7d）判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮止损（只收平仓手续费）；不在同一收盘价强制开仓，下一根 15m 收盘按 15m EMA50 × 4H EMA80 趋势过滤重新判断方向与开仓时机；空仓不追信号。',
+        };
+      }
       return {
         label: '趋势市反手',
         tone: 'reverse',
-        tip: '趋势市止损反手（M8 / M13–M15）：持仓期间按所选趋势市口径（早识别标准 8b / 最高正确率标准 6 / 两段式 8b+6/7d）判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费，空仓不追信号。',
+        tip: '趋势市止损反手（M13–M15）：持仓期间按标准 6（VWAP 1.5%）趋势信号判断方向；同向不操作，方向相反时在信号确认的当根 15m 收盘立即按收盘价平掉当前轮，并立刻以同一收盘价按趋势信号方向开新一轮；平仓与开仓分别收手续费，空仓不追信号。',
       };
     }
     if (kind === 'trend') {
@@ -380,6 +388,7 @@ export function MartingaleTradeTable({
   lastBarTs,
   reversalKind = null,
   breakoutMode = null,
+  trendRegimeStopOnly = false,
   onTradeClick,
   selectedTradeId = null,
 }: {
@@ -388,6 +397,8 @@ export function MartingaleTradeTable({
   lastBarTs?: number | null;
   reversalKind?: ReversalKind | null;
   breakoutMode?: string | null;
+  /** 趋势市反向信号是否只平仓不强开（M8 为 true，M13–M15 为 false） */
+  trendRegimeStopOnly?: boolean;
   /** 点击成交行：回传行标识与开仓时间戳，用于在 K 线图上定位 */
   onTradeClick?: (id: string, ts: number) => void;
   selectedTradeId?: string | null;
@@ -466,7 +477,12 @@ export function MartingaleTradeTable({
           {virtualRows.map((virtualRow) => {
             const trade = trades[virtualRow.index];
             const liquidated = trade.reason === 'liquidation';
-            const reasonInfo = exitReasonInfo(trade, reversalKind, breakoutMode);
+            const reasonInfo = exitReasonInfo(
+              trade,
+              reversalKind,
+              breakoutMode,
+              trendRegimeStopOnly,
+            );
             const clickable = Boolean(onTradeClick);
             const selected = selectedTradeId === trade.id;
             return (

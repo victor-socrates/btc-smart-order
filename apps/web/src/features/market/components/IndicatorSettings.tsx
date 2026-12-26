@@ -623,6 +623,22 @@ export function IndicatorSettings({ config, onChange, timeframe }: Props) {
                 }
               />
             </div>
+
+            <div className="ind-row">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={config.obv.enabled}
+                  onChange={(event) =>
+                    update({
+                      obv: { ...config.obv, enabled: event.target.checked },
+                    })
+                  }
+                />
+                <span>OBV</span>
+              </label>
+              <span className="hint">能量潮 · 涨加跌减 · 无平滑</span>
+            </div>
           </div>
 
           <div className="panel-foot">

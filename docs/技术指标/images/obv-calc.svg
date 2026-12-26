@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-label="OBV 手算例子：涨加、跌减、平不变">
+<rect x="1" y="1" width="958" height="478" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">OBV 手算例子：涨加、跌减、平不变</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">逐根比较收盘价与前一根 → 加 / 减当根成交量，累计得到 OBV</text>
+<line x1="32.0" y1="84.0" x2="928.0" y2="84.0" stroke="#E8EDF3" stroke-width="1"/>
+<rect x="48.0" y="112.0" width="560.0" height="232.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="49.0" y="113.0" width="558.0" height="38.0" rx="9" fill="#F1F5F9"/>
+<text x="70" y="137" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">K 线</text>
+<text x="168" y="137" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">收盘价</text>
+<text x="278" y="137" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">方向</text>
+<text x="388" y="137" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">成交量</text>
+<text x="496" y="137" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">OBV</text>
+<text x="70" y="170" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 1 根</text>
+<text x="168" y="170" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">100.0</text>
+<text x="278" y="170" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">起点</text>
+<text x="388" y="170" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">50</text>
+<text x="496" y="170" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">0</text>
+<line x1="64.0" y1="180.0" x2="592.0" y2="180.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 2 根</text>
+<text x="168" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">101.0</text>
+<text x="278" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#166534" text-anchor="start">涨 +</text>
+<text x="388" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">80</text>
+<text x="496" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">80</text>
+<line x1="64.0" y1="208.0" x2="592.0" y2="208.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 3 根</text>
+<text x="168" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">100.5</text>
+<text x="278" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#B91C1C" text-anchor="start">跌 −</text>
+<text x="388" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">60</text>
+<text x="496" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">20</text>
+<line x1="64.0" y1="236.0" x2="592.0" y2="236.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="254" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 4 根</text>
+<text x="168" y="254" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">101.5</text>
+<text x="278" y="254" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#166534" text-anchor="start">涨 +</text>
+<text x="388" y="254" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">90</text>
+<text x="496" y="254" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">110</text>
+<line x1="64.0" y1="264.0" x2="592.0" y2="264.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 5 根</text>
+<text x="168" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">101.5</text>
+<text x="278" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">平</text>
+<text x="388" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">70</text>
+<text x="496" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">110</text>
+<line x1="64.0" y1="292.0" x2="592.0" y2="292.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">第 6 根</text>
+<text x="168" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">102.5</text>
+<text x="278" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#166534" text-anchor="start">涨 +</text>
+<text x="388" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#0F172A" text-anchor="start">100</text>
+<text x="496" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#1E40AF" text-anchor="start">210</text>
+<rect x="640.0" y="112.0" width="272.0" height="232.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="658" y="142" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">① 方向</text>
+<text x="720" y="142" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#166534" text-anchor="start">收盘 &gt; 前收 → 加成交量</text>
+<text x="658" y="174" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#B91C1C" text-anchor="start">收盘 &lt; 前收 → 减成交量</text>
+<text x="658" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">收盘 = 前收 → 不变</text>
+<text x="658" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">② 累计</text>
+<text x="720" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="start">OBV = 前面所有加减的累计和</text>
+<text x="658" y="270" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">③ 新高</text>
+<text x="720" y="270" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#1E40AF" text-anchor="start">OBV 高于前 20 根最大值</text>
+<text x="658" y="302" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#94A3B8" text-anchor="start">（本页为演示，按前 5 根看）</text>
+<rect x="200.0" y="362.0" width="560.0" height="28.0" rx="14" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/><text x="480" y="380.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#166534" text-anchor="middle">第 6 根 OBV 210 &gt; 前 5 根最大值 110 → 创阶段新高（项目口径：前 20 根）</text>
+<rect x="32.0" y="400.0" width="896.0" height="64.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="50" y="425" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">第 3 根下跌减掉 60、第 5 根收盘持平不减不加；OBV 是累计值，起点不同数值不同，但「是否创新高 / 新低」只看最近窗口。</text>
+<text x="50" y="447" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">项目里 OBV 创 20 根新高 / 新低是标准 6 与标准 7d 的共同量能项，与 15m EMA50 × 4H EMA80 方向同向确认。</text>
+</svg>

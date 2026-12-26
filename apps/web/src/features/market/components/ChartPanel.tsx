@@ -27,6 +27,7 @@ import type { RegimeEvidence } from '@/types/backtest';
 import {
   createChartStyles,
   createPalette,
+  emaLineColorFor,
   type ColorMode,
   type Palette,
   type Theme,
@@ -38,6 +39,7 @@ import { buildHtfEmaLookup } from '@/features/market/lib/htfEma';
 import { tdSequential } from '@/features/market/lib/td';
 import { adxSeries } from '@/features/market/lib/adx';
 import { cciSeries } from '@/features/market/lib/cci';
+import { obvSeries } from '@/features/market/lib/obv';
 import {
   atrSeries,
   donchianSeries,
@@ -221,6 +223,7 @@ const SUB_PANES = [
   'pane_atr',
   'pane_vol',
   'pane_mavol',
+  'pane_obv',
   'pane_td',
 ] as const;
 
@@ -242,6 +245,7 @@ const SUB_PANE_HEIGHTS: Record<(typeof SUB_PANES)[number], number> = {
   pane_atr: 120,
   pane_vol: 146,
   pane_mavol: 110,
+  pane_obv: 110,
   pane_td: 110,
 };
 
@@ -279,6 +283,8 @@ function enabledSubPanes(config: IndicatorConfig): (typeof SUB_PANES)[number][] 
         return config.volume.enabled;
       case 'pane_mavol':
         return config.mavol.enabled;
+      case 'pane_obv':
+        return config.obv.enabled;
       case 'pane_td':
         return config.td.enabled;
       default:
@@ -424,6 +430,21 @@ registerIndicator({
     });
   },
 });
+/**
+ * OBV：能量潮，算法与后端同源（lib/obv.ts）。
+ * 收盘涨加当根成交量、跌减当根成交量、持平不变，首根为 0，逐根累加、无平滑。
+ */
+registerIndicator({
+  name: 'OBV',
+  shortName: 'OBV',
+  precision: 0,
+  figures: [{ key: 'obv', title: 'OBV: ', type: 'line' }],
+  calc: (dataList) => {
+    const series = obvSeries(dataList);
+    return dataList.map((_, index) => ({ obv: series[index] }));
+  },
+});
+
 /**
  * ADX：自定义指标模板，算法与后端回测同源（lib/adx.ts）。
  * 只输出 ADX 一条线，由实例 styles 跟随后端主题色。
@@ -1154,8 +1175,8 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
         calcParams: config.ema.periods,
         precision: 1,
         styles: {
-          lines: config.ema.periods.map((_, i) =>
-            lineStyle(palette.ema[i % palette.ema.length]),
+          lines: config.ema.periods.map((period, i) =>
+            lineStyle(emaLineColorFor(period, i)),
           ),
         },
       },
@@ -1436,6 +1457,17 @@ function applyIndicators(chart: Chart, config: IndicatorConfig, palette: Palette
       },
       false,
       { id: 'pane_mavol', height: SUB_PANE_HEIGHTS.pane_mavol, minHeight: 44 },
+    );
+  }
+  if (config.obv.enabled) {
+    chart.createIndicator(
+      {
+        name: 'OBV',
+        precision: 0,
+        styles: { lines: palette.obv.map((color) => lineStyle(color)) },
+      },
+      false,
+      { id: 'pane_obv', height: SUB_PANE_HEIGHTS.pane_obv, minHeight: 44 },
     );
   }
   if (config.td.enabled) {
@@ -1819,6 +1851,7 @@ export function ChartPanel({
             timeframeMs(htfTimeframe),
             htfPeriod,
             candlesRef.current,
+            timeframeMs(timeframe),
           )
         : null,
     // 只在首尾 K 线时间戳变化时重建：盘中 tick 只改最后一根收盘价，不影响对齐结果
@@ -2936,7 +2969,14 @@ export function ChartPanel({
     };
 
     if (config.ma.enabled) pushOverlay('MA', palette.ma, config.ma.periods, 1);
-    if (config.ema.enabled) pushOverlay('EMA', palette.ema, config.ema.periods, 1);
+    if (config.ema.enabled) {
+      pushOverlay(
+        'EMA',
+        config.ema.periods.map((period, i) => emaLineColorFor(period, i)),
+        config.ema.periods,
+        1,
+      );
+    }
     if (config.ema.htf?.enabled) {
       const data = readIndicator(chart, 'candle_pane', 'HTF_EMA', activeIndex);
       if (data) {
@@ -3161,6 +3201,9 @@ export function ChartPanel({
         `MAVOL(${config.mavol.periods.join(',')})`,
         2,
       );
+    }
+    if (config.obv.enabled) {
+      pushSubPane('pane_obv', 'OBV', palette.obv, 'OBV', 0);
     }
 
     // 副图按 pane 的实际纵向位置排序，保证图例贴在各副图左上角

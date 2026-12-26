@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="VWAP：滚动成交量加权均价与价格偏离">
+<rect x="1" y="1" width="958" height="538" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">VWAP：滚动成交量加权均价与价格偏离</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">把典型价按成交量加权，得到「平均成交成本」；看收盘价相对它的偏离（合成示例）</text>
+<line x1="32.0" y1="84.0" x2="928.0" y2="84.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="490.0" y1="98.0" x2="516.0" y2="98.0" stroke="#334155" stroke-width="2.6"/><text x="522" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">收盘价</text>
+<line x1="596.0" y1="98.0" x2="622.0" y2="98.0" stroke="#2563EB" stroke-width="2.6"/><text x="628" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">滚动 VWAP</text>
+<line x1="718.0" y1="98.0" x2="744.0" y2="98.0" stroke="#F59E0B" stroke-width="2.6" stroke-dasharray="5 4"/><text x="750" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">±1.5% 偏离阈值</text>
+<line x1="84.0" y1="322.0" x2="886.0" y2="322.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="326" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">97.2</text>
+<line x1="84.0" y1="272.0" x2="886.0" y2="272.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="275.99999999999994" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">100.1</text>
+<line x1="84.0" y1="222.0" x2="886.0" y2="222.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="226.0000000000001" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">102.9</text>
+<line x1="84.0" y1="172.0" x2="886.0" y2="172.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="176.00000000000006" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">105.8</text>
+<line x1="84.0" y1="122.0" x2="886.0" y2="122.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="126" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">108.6</text>
+<rect x="403.4" y="122.0" width="339.8" height="200.0" rx="4" fill="#EFF6FF" opacity="0.9"/>
+<line x1="84.0" y1="322.0" x2="886.0" y2="322.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="84.0" y1="272.0" x2="886.0" y2="272.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="84.0" y1="222.0" x2="886.0" y2="222.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="84.0" y1="172.0" x2="886.0" y2="172.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="84.0" y1="122.0" x2="886.0" y2="122.0" stroke="#E8EDF3" stroke-width="1"/>
+<rect x="448.4" y="130.0" width="250.0" height="24.0" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/><text x="573.3559322033898" y="146.14" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#1E40AF" text-anchor="middle">偏离 ≥ +1.5% → 看多门槛</text>
+<path d="M84.0 270.5 L97.6 272.3 L111.2 274.0 L124.8 275.6 L138.4 274.7 L152.0 277.5 L165.6 277.7 L179.2 280.3 L192.7 278.7 L206.3 277.5 L219.9 283.3 L233.5 288.2 L247.1 294.0 L260.7 297.1 L274.3 306.1 L287.9 309.4 L301.5 313.2 L315.1 305.5 L328.7 298.4 L342.3 290.3 L355.9 285.9 L369.5 278.4 L383.1 269.3 L396.6 260.4 L410.2 256.3 L423.8 250.7 L437.4 242.7 L451.0 236.2 L464.6 227.4 L478.2 219.2 L491.8 215.3 L505.4 207.3 L519.0 199.8 L532.6 191.9 L546.2 184.7 L559.8 180.1 L573.4 172.4 L586.9 163.9 L600.5 157.9 L614.1 151.1 L627.7 142.8 L641.3 137.4 L654.9 130.8 L668.5 133.0 L682.1 133.7 L695.7 136.2 L709.3 136.5 L722.9 137.2 L736.5 138.6 L750.1 141.1 L763.7 140.9 L777.3 140.0 L790.8 139.3 L804.4 138.6 L818.0 137.6 L831.6 135.8 L845.2 136.5 L858.8 136.7 L872.4 134.3 L886.0 136.7" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M342.3 287.8 L355.9 288.2 L369.5 288.4 L383.1 287.6 L396.6 285.8 L410.2 284.0 L423.8 281.7 L437.4 279.2 L451.0 276.7 L464.6 273.2 L478.2 269.8 L491.8 265.8 L505.4 261.5 L519.0 256.8 L532.6 251.5 L546.2 246.7 L559.8 242.0 L573.4 236.6 L586.9 229.5 L600.5 223.0 L614.1 216.9 L627.7 209.7 L641.3 203.4 L654.9 196.1 L668.5 190.9 L682.1 185.8 L695.7 180.6 L709.3 175.8 L722.9 171.9 L736.5 167.5 L750.1 164.0 L763.7 159.9 L777.3 156.3 L790.8 152.9 L804.4 149.6 L818.0 146.9 L831.6 144.3 L845.2 141.7 L858.8 139.7 L872.4 138.1 L886.0 137.1" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round"/>
+<rect x="815.0" y="106.1" width="86.0" height="22.0" rx="11" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/><text x="858" y="121.06660048748994" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#1E40AF" text-anchor="middle">VWAP 107.76</text>
+<text x="84" y="350" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">偏离 % =（收盘 ÷ VWAP − 1）× 100</text>
+<line x1="84.0" y1="407.0" x2="886.0" y2="407.0" stroke="#94A3B8" stroke-width="1.1"/>
+<line x1="84.0" y1="390.1" x2="886.0" y2="390.1" stroke="#F59E0B" stroke-width="1.4" stroke-dasharray="6 4"/>
+<line x1="84.0" y1="423.9" x2="886.0" y2="423.9" stroke="#F59E0B" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="894" y="394.125" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#B45309" text-anchor="start">+1.5%</text>
+<text x="894" y="411" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#64748B" text-anchor="start">0</text>
+<text x="894" y="427.875" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" fill="#B45309" text-anchor="start">−1.5%</text>
+<path d="M342.3 408.6 L355.9 405.5 L369.5 400.5 L383.1 395.2 L396.6 390.6 L410.2 389.1 L423.8 387.0 L437.4 383.5 L451.0 380.9 L464.6 377.6 L478.2 374.6 L491.8 374.7 L505.4 372.4 L519.0 370.7 L532.6 369.1 L546.2 367.8 L559.8 367.9 L573.4 366.6 L586.9 365.8 L600.5 366.4 L614.1 366.0 L627.7 365.6 L641.3 366.2 L654.9 366.8 L668.5 371.5 L682.1 375.1 L695.7 379.9 L709.3 383.1 L722.9 386.0 L736.5 389.5 L750.1 393.2 L763.7 395.5 L777.3 397.2 L790.8 398.9 L804.4 400.4 L818.0 401.4 L831.6 402.0 L845.2 403.9 L858.8 405.2 L872.4 404.7 L886.0 406.8" fill="none" stroke="#2563EB" stroke-width="1.9" stroke-linejoin="round"/>
+<circle cx="410.2" cy="389.1" r="3.2" fill="#2563EB"/>
+<circle cx="423.8" cy="387.0" r="3.2" fill="#2563EB"/>
+<circle cx="437.4" cy="383.5" r="3.2" fill="#2563EB"/>
+<circle cx="451.0" cy="380.9" r="3.2" fill="#2563EB"/>
+<circle cx="464.6" cy="377.6" r="3.2" fill="#2563EB"/>
+<circle cx="478.2" cy="374.6" r="3.2" fill="#2563EB"/>
+<circle cx="491.8" cy="374.7" r="3.2" fill="#2563EB"/>
+<circle cx="505.4" cy="372.4" r="3.2" fill="#2563EB"/>
+<circle cx="519.0" cy="370.7" r="3.2" fill="#2563EB"/>
+<circle cx="532.6" cy="369.1" r="3.2" fill="#2563EB"/>
+<circle cx="546.2" cy="367.8" r="3.2" fill="#2563EB"/>
+<circle cx="559.8" cy="367.9" r="3.2" fill="#2563EB"/>
+<circle cx="573.4" cy="366.6" r="3.2" fill="#2563EB"/>
+<circle cx="586.9" cy="365.8" r="3.2" fill="#2563EB"/>
+<circle cx="600.5" cy="366.4" r="3.2" fill="#2563EB"/>
+<circle cx="614.1" cy="366.0" r="3.2" fill="#2563EB"/>
+<circle cx="627.7" cy="365.6" r="3.2" fill="#2563EB"/>
+<circle cx="641.3" cy="366.2" r="3.2" fill="#2563EB"/>
+<circle cx="654.9" cy="366.8" r="3.2" fill="#2563EB"/>
+<circle cx="668.5" cy="371.5" r="3.2" fill="#2563EB"/>
+<circle cx="682.1" cy="375.1" r="3.2" fill="#2563EB"/>
+<circle cx="695.7" cy="379.9" r="3.2" fill="#2563EB"/>
+<circle cx="709.3" cy="383.1" r="3.2" fill="#2563EB"/>
+<circle cx="722.9" cy="386.0" r="3.2" fill="#2563EB"/>
+<circle cx="736.5" cy="389.5" r="3.2" fill="#2563EB"/>
+<rect x="32.0" y="478.0" width="896.0" height="46.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="50" y="503" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">滚动窗口内每一根的典型价按成交量加权：放量那几根的典型价对 VWAP 拉动更大，缩量 K 线几乎拉不动。</text>
+<text x="50" y="525" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">项目口径：24h 滚动 VWAP = 最近 96 根 15m（图中用 20 根窗口仅为便于观察）；标准 6 要求 |偏离| ≥ 1.5%。</text>
+</svg>

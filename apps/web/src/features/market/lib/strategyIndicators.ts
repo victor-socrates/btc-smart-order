@@ -9,6 +9,13 @@ import type { IndicatorConfig } from './indicators';
  * 大单没有独立图表开关，仍以策略页「技术项」文字说明呈现；
  * BOLL / DC / KC / ENE / SAR / 一目均衡表 / 鳄鱼线 / ATR 均已接入主图或副图与指标栏。
  */
+/** 15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘计算，盘中不变） */
+const EMA_50_WITH_4H_80 = (): IndicatorConfig['ema'] => ({
+  enabled: true,
+  periods: [50],
+  htf: { enabled: true, timeframe: '4h', period: 80 },
+});
+
 const PRESETS: Record<
   | StrategyId
   | 'K1'
@@ -45,9 +52,9 @@ const PRESETS: Record<
   A: {
     adx: { enabled: true, period: 14 },
   },
-  // B：15m EMA50 × 4H EMA80（图上 EMA50/1280 近似）+ MACD + KDJ + 量能 1.2×MA10 + ADX(14)
+  // B：15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘）+ MACD + KDJ + 量能 1.2×MA10 + ADX(14)
   B: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     macd: { enabled: true, fast: 12, slow: 26, signal: 9 },
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
     adx: { enabled: true, period: 14 },
@@ -84,82 +91,84 @@ const PRESETS: Record<
   },
   // K2：恐惧指数极值确认，纯阈值开单，不叠加任何图表指标
   K2: {},
-  // T1：15m EMA50 × 4H EMA80 趋势反手（图上 EMA50/1280 近似）
+  // T1：15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘）趋势反手
   T1: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
   },
   // T2：15m MA50 × 4H MA80 趋势反手（图上 MA50/1280 近似）
   T2: {
     ma: { enabled: true, periods: [50, 1280] },
   },
-  // T3：滞回带 / 周期对照，15m EMA50 × 4H EMA80/100 与 15m EMA25 × 4H EMA100（图上 EMA1280/1600 近似）
+  // T3：滞回带 / 周期对照，默认展示 15m EMA50 实线 + 4H EMA80 虚线基线
   T3: {
-    ema: { enabled: true, periods: [50, 1280, 1600, 25] },
+    ema: EMA_50_WITH_4H_80(),
   },
   // M1 / M2：经典与软马丁只用 K 线高低收，不叠加图表指标
   M1: {},
   M2: {},
-  // M3：ATR 动态间距 + 15m EMA50 × 4H EMA80 多空双向（图上 EMA50/1280 近似）
+  // M3：ATR 动态间距 + 15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘）多空双向
   M3: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
   },
   // M3L：固定做多，ATR 只参与算法间距计算，不叠加图表指标
   M3L: {},
-  // M4：趋势过滤 2x 马丁，主图展示 15m EMA50 × 4H EMA80（15m EMA1280 近似）
+  // M4：趋势过滤 2x 马丁，主图展示 15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘）
   M4: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
   },
-  // M5：M4 的交叉反手变体，15m EMA50 × 4H EMA80
+  // M5：M4 的交叉反手变体，15m EMA50 实线 + 4H EMA80 虚线（大周期已收盘）
   M5: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
   },
-  // M6：突破止损 C2 主组合，15m EMA50 × 4H EMA80 判方向 + KDJ(9,3,3) 参与突破过滤
+  // M6：突破止损 C2 主组合，15m EMA50 实线 + 4H EMA80 虚线判方向 + KDJ(9,3,3) 与量比（20 根均量）参与突破过滤
   M6: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
+    volume: { enabled: true, maPeriods: [20] },
   },
   // M7：突破止损 C6 强档，口径与 M6 一致
   M7: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     kdj: { enabled: true, n: 9, k: 3, d: 3 },
+    volume: { enabled: true, maPeriods: [20] },
   },
-  // M8：趋势市止损反手，主图保留 15m EMA50 × 4H EMA80，ADX/RSI 参与趋势判定
+  // M8：趋势市反向止损，主图保留 15m EMA50 实线 + 4H EMA80 虚线，ADX/RSI 参与趋势判定
   M8: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     adx: { enabled: true, period: 14 },
     rsi: { enabled: true, periods: [14] },
   },
-  // M9：15m EMA50 × 4H EMA80 交叉反手 + 标准 6 趋势确认放宽版，展示 EMA(50,1280) 与量能
+  // M9：15m EMA50 × 4H EMA80 交叉反手 + 标准 6 趋势确认放宽版，展示 15m EMA50 + 4H EMA80 虚线与量能
   M9: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     volume: { enabled: true, maPeriods: [20] },
   },
-  // M10：BOLL 带宽分位闸门 + 15m EMA50 × 4H EMA80 方向过滤
+  // M10：BOLL 带宽分位闸门 + 15m EMA50 实线 + 4H EMA80 虚线方向过滤
   M10: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     boll: { enabled: true, period: 20, mult: 2 },
   },
-  // M11：M9 的 BOLL 倍率切换变体，15m EMA50 × 4H EMA80 + 量能 + BOLL
+  // M11：M9 的 BOLL 倍率切换变体，15m EMA50 实线 + 4H EMA80 虚线 + 量能 + BOLL
   M11: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     volume: { enabled: true, maPeriods: [20] },
     boll: { enabled: true, period: 20, mult: 2 },
   },
-  // M13 / M14 / M15：M4 系列精选混合方案，展示 15m EMA50 × 4H EMA80（图上 EMA1280）+ BOLL + 量能 + ATR
+  // M13 / M14 / M15：M4 系列精选混合方案，展示 15m EMA50 实线 + 4H EMA80 虚线 + BOLL + 量能 + ATR
   M13: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     boll: { enabled: true, period: 20, mult: 2 },
     volume: { enabled: true, maPeriods: [20] },
     atr: { enabled: true, period: 14 },
   },
   M14: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     boll: { enabled: true, period: 20, mult: 2 },
     volume: { enabled: true, maPeriods: [20] },
     atr: { enabled: true, period: 14 },
   },
   M15: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     boll: { enabled: true, period: 20, mult: 2 },
     volume: { enabled: true, maPeriods: [20] },
     atr: { enabled: true, period: 14 },
@@ -214,7 +223,7 @@ const PRESETS: Record<
   },
   // M12：M9 趋势确认放宽版 + BOLL 宽幅软马丁
   M12: {
-    ema: { enabled: true, periods: [50, 1280] },
+    ema: EMA_50_WITH_4H_80(),
     volume: { enabled: true, maPeriods: [20] },
     boll: { enabled: true, period: 20, mult: 2 },
   },
@@ -241,6 +250,7 @@ const ALL_OFF: IndicatorConfig = {
   atr: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
+  obv: { enabled: false },
 };
 
 /**

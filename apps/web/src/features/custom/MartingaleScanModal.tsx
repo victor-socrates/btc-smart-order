@@ -65,6 +65,14 @@ function scoreOf(data: MartingaleScanResponse, candidate: MartingaleScanCandidat
 
 const STOP_LABEL = (stop: number | null) => (stop === null ? '—' : `${stop}%`);
 
+/** M8 四档趋势市判定口径：页面与参数扫描弹层共用同一组选项 */
+export const M8_RULE_OPTIONS: { value: MartingaleTrendRule; label: string }[] = [
+  { value: 'early', label: '早识别 8b（均衡）' },
+  { value: 'accurate', label: '最高正确率 6（偏晚）' },
+  { value: 'two_stage', label: '两段式 8b+6/7d（保守）' },
+  { value: 'steady', label: '稳健 7d（高召回低风险）' },
+];
+
 export function MartingaleScanModal({
   schemeId,
   schemeLabel,
@@ -79,13 +87,14 @@ export function MartingaleScanModal({
   const [error, setError] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<'score' | 'net'>('score');
   const [only90, setOnly90] = useState(false);
+  const [trendRule, setTrendRule] = useState<MartingaleTrendRule>(m8Rule);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
     setData(null);
-    fetchMartingaleScan(schemeId, marginMode, m8Rule, atrMultiple, marginBudget)
+    fetchMartingaleScan(schemeId, marginMode, trendRule, atrMultiple, marginBudget)
       .then((response) => {
         if (!cancelled) setData(response);
       })
@@ -98,7 +107,7 @@ export function MartingaleScanModal({
     return () => {
       cancelled = true;
     };
-  }, [schemeId, marginMode, m8Rule, atrMultiple, marginBudget]);
+  }, [schemeId, marginMode, trendRule, atrMultiple, marginBudget]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -257,14 +266,34 @@ export function MartingaleScanModal({
                   按净盈亏排序
                 </button>
               </div>
-              <label className="scan-filter">
-                <input
-                  type="checkbox"
-                  checked={only90}
-                  onChange={(event) => setOnly90(event.target.checked)}
-                />
-                只看评分 ≥90（{eligible.filter((item) => item.score >= 90).length} 组）
-              </label>
+              <div className="scan-toolbar-actions">
+                {schemeId === 'M8' ? (
+                  <label className="scan-rule-select">
+                    <span>趋势口径</span>
+                    <select
+                      aria-label="M8 趋势市判定口径"
+                      value={trendRule}
+                      onChange={(event) =>
+                        setTrendRule(event.target.value as MartingaleTrendRule)
+                      }
+                    >
+                      {M8_RULE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <label className="scan-filter">
+                  <input
+                    type="checkbox"
+                    checked={only90}
+                    onChange={(event) => setOnly90(event.target.checked)}
+                  />
+                  只看评分 ≥90（{eligible.filter((item) => item.score >= 90).length} 组）
+                </label>
+              </div>
             </div>
 
             <div className="scan-table-wrap">

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="OBV：用累计成交量方向确认量价配合">
+<rect x="1" y="1" width="958" height="538" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">OBV：用累计成交量方向确认量价配合</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">收盘高于前一根 → 加成交量；低于 → 减成交量；持平 → 不变（合成示例）</text>
+<line x1="32.0" y1="84.0" x2="928.0" y2="84.0" stroke="#E8EDF3" stroke-width="1"/>
+<line x1="480.0" y1="98.0" x2="506.0" y2="98.0" stroke="#334155" stroke-width="2.6"/><text x="512" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">收盘价</text>
+<line x1="586.0" y1="98.0" x2="612.0" y2="98.0" stroke="#2563EB" stroke-width="2.6"/><text x="618" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">OBV 累计值</text>
+<circle cx="732" cy="98" r="4.5" fill="#2563EB"/><text x="752" y="102" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#64748B" text-anchor="start">OBV 创 20 根新高</text>
+<text x="84" y="110" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">价格</text>
+<line x1="84.0" y1="288.0" x2="924.0" y2="288.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="292" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">99.7</text>
+<line x1="84.0" y1="247.0" x2="924.0" y2="247.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="250.99999999999991" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">101.4</text>
+<line x1="84.0" y1="206.0" x2="924.0" y2="206.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="209.99999999999983" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">103.2</text>
+<line x1="84.0" y1="165.0" x2="924.0" y2="165.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="169.00000000000009" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">105.0</text>
+<line x1="84.0" y1="124.0" x2="924.0" y2="124.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="128" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">106.8</text>
+<path d="M84.0 278.1 L98.2 278.8 L112.5 274.8 L126.7 272.5 L140.9 272.5 L155.2 267.7 L169.4 262.6 L183.7 258.0 L197.9 258.7 L212.1 258.2 L226.4 252.9 L240.6 249.7 L254.8 247.1 L269.1 243.4 L283.3 241.3 L297.6 242.0 L311.8 242.0 L326.0 242.3 L340.3 239.0 L354.5 235.1 L368.7 227.7 L383.0 227.0 L397.2 224.5 L411.5 222.4 L425.7 220.8 L439.9 218.9 L454.2 217.1 L468.4 216.4 L482.6 210.4 L496.9 206.2 L511.1 202.5 L525.4 197.9 L539.6 195.4 L553.8 193.1 L568.1 188.4 L582.3 186.1 L596.5 180.6 L610.8 177.1 L625.0 172.3 L639.3 167.9 L653.5 168.1 L667.7 170.2 L682.0 171.1 L696.2 170.2 L710.4 173.2 L724.7 169.7 L738.9 171.8 L753.2 168.6 L767.4 168.1 L781.6 165.6 L795.9 166.3 L810.1 166.7 L824.3 170.2 L838.6 158.0 L852.8 162.6 L867.1 150.6 L881.3 154.5 L895.5 142.2 L909.8 145.7 L924.0 133.2" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="84" y="322" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">OBV 累计值</text>
+<line x1="84.0" y1="458.0" x2="924.0" y2="458.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="462" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">-183</text>
+<line x1="84.0" y1="417.3" x2="924.0" y2="417.3" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="421.3333333333333" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">1,846</text>
+<line x1="84.0" y1="376.7" x2="924.0" y2="376.7" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="380.6666666666667" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">3,876</text>
+<line x1="84.0" y1="336.0" x2="924.0" y2="336.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="74" y="340" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11" font-weight="400" fill="#94A3B8" text-anchor="end">5,905</text>
+<path d="M84.0 454.3 L98.2 456.4 L112.5 454.4 L126.7 452.3 L140.9 452.3 L155.2 450.1 L169.4 447.6 L183.7 445.5 L197.9 447.6 L212.1 445.5 L226.4 443.5 L240.6 441.3 L254.8 439.1 L269.1 436.8 L283.3 434.8 L297.6 436.9 L311.8 436.9 L326.0 438.7 L340.3 434.5 L354.5 429.9 L368.7 425.4 L383.0 420.8 L397.2 416.4 L411.5 411.9 L425.7 407.1 L439.9 402.9 L454.2 398.2 L468.4 393.3 L482.6 388.5 L496.9 383.8 L511.1 379.0 L525.4 374.5 L539.6 369.6 L553.8 364.9 L568.1 359.8 L582.3 355.3 L596.5 351.1 L610.8 346.2 L625.0 341.9 L639.3 337.6 L653.5 340.0 L667.7 342.0 L682.0 344.7 L696.2 342.3 L710.4 344.4 L724.7 341.8 L738.9 344.1 L753.2 342.0 L767.4 339.8 L781.6 337.7 L795.9 340.0 L810.1 342.7 L824.3 352.8 L838.6 350.8 L852.8 360.6 L867.1 357.9 L881.3 367.7 L895.5 365.2 L909.8 375.0 L924.0 372.8" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round"/>
+<circle cx="368.7" cy="425.4" r="3.6" fill="#2563EB"/>
+<circle cx="383.0" cy="420.8" r="3.6" fill="#2563EB"/>
+<circle cx="397.2" cy="416.4" r="3.6" fill="#2563EB"/>
+<circle cx="411.5" cy="411.9" r="3.6" fill="#2563EB"/>
+<circle cx="425.7" cy="407.1" r="3.6" fill="#2563EB"/>
+<circle cx="439.9" cy="402.9" r="3.6" fill="#2563EB"/>
+<circle cx="454.2" cy="398.2" r="3.6" fill="#2563EB"/>
+<circle cx="468.4" cy="393.3" r="3.6" fill="#2563EB"/>
+<circle cx="482.6" cy="388.5" r="3.6" fill="#2563EB"/>
+<circle cx="496.9" cy="383.8" r="3.6" fill="#2563EB"/>
+<circle cx="511.1" cy="379.0" r="3.6" fill="#2563EB"/>
+<circle cx="525.4" cy="374.5" r="3.6" fill="#2563EB"/>
+<circle cx="539.6" cy="369.6" r="3.6" fill="#2563EB"/>
+<circle cx="553.8" cy="364.9" r="3.6" fill="#2563EB"/>
+<circle cx="568.1" cy="359.8" r="3.6" fill="#2563EB"/>
+<circle cx="582.3" cy="355.3" r="3.6" fill="#2563EB"/>
+<circle cx="596.5" cy="351.1" r="3.6" fill="#2563EB"/>
+<circle cx="610.8" cy="346.2" r="3.6" fill="#2563EB"/>
+<circle cx="625.0" cy="341.9" r="3.6" fill="#2563EB"/>
+<circle cx="639.3" cy="337.6" r="3.6" fill="#2563EB"/>
+<line x1="639.3" y1="332.6" x2="600.0" y2="306.0" stroke="#93C5FD" stroke-width="1.3" stroke-dasharray="4 3"/>
+<rect x="477.0" y="294.0" width="246.0" height="24.0" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/><text x="600" y="310.14" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#1E40AF" text-anchor="middle">OBV 创 20 根新高 → 量能项通过</text>
+<line x1="920.0" y1="127.2" x2="760.0" y2="214.0" stroke="#FCD34D" stroke-width="1.3" stroke-dasharray="4 3"/>
+<rect x="645.0" y="202.0" width="230.0" height="24.0" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/><text x="760" y="218.14" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="11.5" font-weight="600" fill="#92400E" text-anchor="middle">价格新高、OBV 未新高 → 背离</text>
+<circle cx="924.0" cy="133.2" r="4.5" fill="#F59E0B"/>
+<rect x="32.0" y="480.0" width="896.0" height="44.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="50" y="505" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">OBV 只把「收盘涨跌方向 × 成交量」逐根累加：上涨且放量 → 累加得多；上涨但缩量 → 累加得少。</text>
+<text x="50" y="527" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">项目用法：OBV 高于前 20 根最大值 = 创 20 根新高（做多量能项）；跌破前 20 根最小值 = 新低（做空镜像）。</text>
+</svg>

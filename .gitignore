@@ -10,3 +10,4 @@ apps/api/prisma/*.db
 .turbo
 .idea
 .trae
+.trae-html-share-packages/

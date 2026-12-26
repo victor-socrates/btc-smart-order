@@ -867,7 +867,9 @@ export function StrategySummaryPage() {
       const result = scheme?.result ?? null;
       const risk = result?.risk;
       const reversalLabel = scheme?.params.trendRegimeReversal
-        ? '趋势市反手'
+        ? scheme.params.trendRegimeStopOnly
+          ? '趋势市反向止损'
+          : '趋势市反手'
         : scheme?.params.breakoutReversal
           ? `突破止损${scheme.params.breakoutMode ? ` ${scheme.params.breakoutMode}` : ''}`
           : scheme?.params.reversalOnTrend

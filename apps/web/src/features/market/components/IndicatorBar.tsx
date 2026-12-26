@@ -7,7 +7,6 @@ import {
   Check,
   Layers,
   MoreHorizontal,
-  SlidersHorizontal,
   TrendingUp,
 } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
@@ -17,6 +16,7 @@ import {
   getEmaHtf,
   type IndicatorConfig,
 } from '@/features/market/lib/indicators';
+import { emaLineColorFor } from '@/features/market/lib/chartTheme';
 import {
   TIMEFRAME_SPECS,
   getTimeframeSpec,
@@ -99,6 +99,7 @@ const GROUPS: BarGroup[] = [
       { key: 'vpvr', label: 'VPVR', kind: 'main' },
       { key: 'volume', label: 'VOLUME', kind: 'sub' },
       { key: 'mavol', label: 'MAVOL', kind: 'sub' },
+      { key: 'obv', label: 'OBV', kind: 'sub' },
     ],
   },
 ];
@@ -135,6 +136,7 @@ const DOC_ID: Partial<Record<ItemKey, TechId>> = {
   vpvr: 'vpvr',
   volume: 'volume',
   mavol: 'mavol',
+  obv: 'obv',
   td: 'td',
 };
 
@@ -143,7 +145,7 @@ const DOC_ID: Partial<Record<ItemKey, TechId>> = {
  * 分类口径与「指标文档」侧栏一致：趋势类、通道 / 波动、摆动 / 动量、量能类；
  * 趋势类里的一目均衡表 / 鳄鱼线 / SAR 收进「⋯」更多菜单，点击后浮窗勾选开关；
  * 主图（MA / EMA / 一目均衡表 / 鳄鱼线 / SAR / BOLL / DC / KC / ENE / VPVR）可以同时叠多个，
- * 副图（MACD / ADX / ATR / KDJ / RSI / CCI / TD / VOLUME / MAVOL）各占一块独立副图，
+ * 副图（MACD / ADX / ATR / KDJ / RSI / CCI / TD / VOLUME / MAVOL / OBV）各占一块独立副图，
  * 每个指标标签下方附带时间属性（偏领先 / 居中 / 滞后 / 最滞后 / 实时）。
  */
 export function IndicatorBar({ config, onChange, timeframe }: Props) {
@@ -312,10 +314,6 @@ export function IndicatorBar({ config, onChange, timeframe }: Props) {
   return (
     <>
       <div className="indicator-bar" role="toolbar" aria-label="指标">
-      <span className="indicator-bar-label">
-        <SlidersHorizontal className="ui-icon" size={12} />
-        指标
-      </span>
       <button
         type="button"
         className="indicator-doc-library"
@@ -568,6 +566,11 @@ export function IndicatorBar({ config, onChange, timeframe }: Props) {
                             <Check className="ui-icon" size={12} />
                           ) : null}
                         </span>
+                        <span
+                          className="ema-line-swatch"
+                          style={{ background: emaLineColorFor(period) }}
+                          aria-hidden="true"
+                        />
                         <span className="indicator-more-label">
                           EMA{period}
                         </span>
@@ -592,6 +595,10 @@ export function IndicatorBar({ config, onChange, timeframe }: Props) {
                   <span className="indicator-more-check">
                     {emaHtf.enabled ? <Check className="ui-icon" size={12} /> : null}
                   </span>
+                  <span
+                    className="ema-line-swatch htf"
+                    aria-hidden="true"
+                  />
                   <span className="indicator-more-label">
                     {emaHtf.enabled
                       ? `${getTimeframeSpec(emaHtf.timeframe).label} EMA${emaHtf.period}`

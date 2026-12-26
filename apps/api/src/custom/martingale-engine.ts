@@ -115,8 +115,10 @@ export interface MartingaleConfig {
   skipConfirmOnRollover?: boolean;
   /** 突破止损：放量向上 / 向下突破信号当根收盘确认时，持反向仓（空遇向上 / 多遇向下）立即收盘平仓止损；平仓后下一根按 M4 的 15m EMA50 × 4H EMA80 重新判断开仓方向；持同向仓不受影响 */
   breakoutReversal?: boolean;
-  /** 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；同向不动、空仓不追 */
+  /** 趋势市反向/止损反手：趋势市信号与持仓方向相反时，当根收盘价平旧轮；同向不动、空仓不追 */
   trendRegimeReversal?: boolean;
+  /** 仅平仓不强开（M8）：趋势市信号与持仓相反时当根收盘只平旧轮，不在同一收盘价强制开仓，下一根 15m 收盘按 EMA 趋势过滤重新判断方向与开仓时机；M13–M15 不设此开关，仍立即同价反手 */
+  trendRegimeStopOnly?: boolean;
   /** 止盈滚动续单（M4 及其变体）：触发止盈后不等下一根 15m，多层只平掉超出首单名义的部分、留底仓无缝开新一轮；单层全平并同价重开 */
   rolloverOnTakeProfit?: boolean;
   /** 止盈滚动续单时按当时 15m EMA50 × 4H EMA80 重新判定新一轮方向（M4 基础策略）；同向沿用滚动续单，反向则整轮全平后同价按新方向开首单 */
@@ -466,6 +468,7 @@ export function runMartingale(input: {
     skipConfirmOnRollover = false,
     breakoutReversal = false,
     trendRegimeReversal = false,
+    trendRegimeStopOnly = false,
     rolloverOnTakeProfit = false,
     recheckTrendOnRollover = false,
     maintenanceMarginRate,
@@ -1004,13 +1007,17 @@ export function runMartingale(input: {
           ? '爆仓强平'
           : reason === 'reverse'
             ? reverseKind === 'trendRegime'
-              ? '趋势市反手'
+              ? trendRegimeStopOnly
+                ? '趋势市反向止损'
+                : '趋势市反手'
               : reverseKind === 'breakout'
                 ? '突破止损'
                 : reverseKind === 'emaCross'
                   ? '趋势反转反手'
                   : trendRegimeReversal
-                    ? '趋势市反手'
+                    ? trendRegimeStopOnly
+                      ? '趋势市反向止损'
+                      : '趋势市反手'
                     : breakoutReversal
                       ? '突破止损'
                       : reversalOnTrend
@@ -1371,8 +1378,10 @@ export function runMartingale(input: {
       processBar(i, bar);
     }
 
-    // 趋势市止损反手（M8）：趋势市信号与持仓方向相反时，当根收盘价平旧轮并立即同价反手开新一轮；
-    // 同向不操作，空仓不追信号；当根已先触发止盈 / 强平的不再反手；止盈滚动续单当根也不二次反手。
+    // 趋势市反向止损（M8）/ 趋势市止损反手（M13–M15）：趋势市信号与持仓方向相反时，当根收盘价平旧轮；
+    // M8 选择「仅反向止损」（trendRegimeStopOnly=true）：不在同一收盘价强制开仓，下一根 15m 收盘按 EMA 趋势过滤重新判断方向与开仓时机；
+    // M13–M15 保留「当根收盘立即同价反手开新一轮」。同向不操作，空仓不追信号；当根已先触发止盈 / 强平的不再处理；
+    // 止盈滚动续单当根也不二次处理。
     const beforeTrend = cycle as OpenCycle | null;
     if (!rolledThisBar && beforeTrend && trendRegimeReversal && trends) {
       const nextSide: MartingaleSide | null =
@@ -1384,19 +1393,29 @@ export function runMartingale(input: {
       if (nextSide && nextSide !== beforeTrend.side) {
         const dirText = nextSide === 'long' ? '向上' : '向下';
         const sideText = beforeTrend.side === 'long' ? '多头' : '空头';
-        const note = `触发趋势市反手：当根 15m 收盘确认${dirText}趋势信号，${timeLabel(
-          bar.timestamp,
-        )} 收盘立即平掉当前${sideText}轮，并以同一收盘价按${dirText}方向反手开新一轮`;
-        closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note, {
-          reverseKind: 'trendRegime',
-        });
-        reversals += 1;
-        openCycle(
-          i,
-          bar,
-          `触发趋势市反手：平掉${sideText}轮后按${dirText}方向同价开新一轮`,
-          nextSide,
-        );
+        if (trendRegimeStopOnly) {
+          const note = `触发趋势市反向止损：当根 15m 收盘确认${dirText}趋势信号，${timeLabel(
+            bar.timestamp,
+          )} 收盘立即平掉当前${sideText}轮（只收平仓手续费）；本轮结束后不在同一收盘价强制开仓，下一根 15m 收盘按 ${trendFastLabel} × ${trendSlowLabel} 趋势过滤重新判断开仓方向与时机`;
+          closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note, {
+            reverseKind: 'trendRegime',
+          });
+          reversals += 1;
+        } else {
+          const note = `触发趋势市反手：当根 15m 收盘确认${dirText}趋势信号，${timeLabel(
+            bar.timestamp,
+          )} 收盘立即平掉当前${sideText}轮，并以同一收盘价按${dirText}方向反手开新一轮`;
+          closeCycle(beforeTrend, bar.close, bar.timestamp, 'reverse', i, note, {
+            reverseKind: 'trendRegime',
+          });
+          reversals += 1;
+          openCycle(
+            i,
+            bar,
+            `触发趋势市反手：平掉${sideText}轮后按${dirText}方向同价开新一轮`,
+            nextSide,
+          );
+        }
       }
     }
 

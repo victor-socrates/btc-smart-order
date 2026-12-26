@@ -323,7 +323,7 @@ export interface MartingaleTrade {
   balanceAfter: number;
   pnlPct: number;
   reason: TradeReason;
-  /** reason = reverse 时的实际触发来源：trendRegime 趋势市反手 / emaCross 趋势反转反手 / breakout 突破止损 */
+  /** reason = reverse 时的实际触发来源：trendRegime 趋势市反向止损（M8）或趋势市反手（M13–M15）/ emaCross 趋势反转反手 / breakout 突破止损 */
   reverseKind?: 'trendRegime' | 'emaCross' | 'breakout';
   marginMode: MartingaleMarginMode;
   barsHeld: number;
@@ -456,6 +456,8 @@ export interface MartingaleScheme {
     reversalOnTrend: boolean;
     breakoutReversal: boolean;
     trendRegimeReversal: boolean;
+    /** 趋势市信号反向时只平仓、不在同一收盘价强制开仓（M8）；为 false 时同价反手（M13–M15） */
+    trendRegimeStopOnly: boolean;
     trendRule: MartingaleTrendRule | null;
     rolloverOnTakeProfit: boolean;
     recheckTrendOnRollover: boolean;

@@ -12,6 +12,7 @@ export function buildHtfEmaLookup(
   htfMs: number,
   period: number,
   localCandles: Candle[],
+  localBarMs = 15 * 60_000,
 ): Map<number, number> | null {
   if (!htfCandles.length || !localCandles.length || period < 1) return null;
   const sorted = htfCandles
@@ -45,9 +46,12 @@ export function buildHtfEmaLookup(
   const lookup = new Map<number, number>();
   let htfIndex = -1;
   for (const local of localCandles) {
+    // 当前周期 K 线时间戳是开盘时间；该根 K 线的指标值按收盘时点计算，
+    // 因此大周期只需在其收盘时刻 ≤ 当前 K 线收盘时刻时生效（与回测引擎同口径，避免晚一根 15m）。
+    const localCloseAt = local.timestamp + localBarMs;
     while (
       htfIndex + 1 < sorted.length &&
-      closeAts[htfIndex + 1] <= local.timestamp
+      closeAts[htfIndex + 1] <= localCloseAt
     ) {
       htfIndex += 1;
     }

@@ -102,7 +102,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: '策略 B · 趋势回调',
     icon: TrendingUp,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'MACD(12,26,9)', id: 'macd', indicator: 'macd' },
       { label: 'KDJ(9,3,3)', id: 'kdj', indicator: 'kdj' },
       { label: '成交量/MA10', id: 'volume', indicator: 'volume' },
@@ -189,7 +189,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: 'EMA 双均线趋势反手',
     icon: TrendingUp,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -207,7 +207,7 @@ export const VIEW_TABS: ViewTab[] = [
     label: '均线滞回带 / 周期对照',
     icon: TrendingUp,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80/100', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线（对照含 4H EMA100）', id: 'ema', indicator: 'ema' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
@@ -225,7 +225,7 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M3L',
-    label: 'M3L · ATR 动态间距马丁 2x（固定做多）',
+    label: 'M3L · 固定做多 · ATR(14) 动态间距 2x 摊平 · 硬止损（无趋势过滤）',
     icon: ShieldAlert,
     tech: [
       { label: 'ATR(14)', id: 'atr', indicator: 'atr' },
@@ -234,58 +234,58 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M3',
-    label: 'M3 · ATR 动态间距马丁 2x（多空双向）',
+    label: 'M3 · 多空双向 · EMA50/80 定向 · ATR(14) 动态间距 2x 摊平 · 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'ATR(14)', id: 'atr', indicator: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M4',
-    label: 'M4 · EMA 无止损马丁 2x',
+    label: 'M4 · EMA50/80 趋势过滤 · 1% 等距 2x 摊平 · 无硬止损 · 止盈续单重判方向',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M5',
-    label: 'M5 · EMA 交叉反手马丁',
+    label: 'M5 · M4 基础 + EMA50/80 金叉死叉反手 · 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M6',
-    label: 'M6 · M4 突破止损 C2',
+    label: 'M6 · M4 基础 + C2 放量突破反向止损（量比≥4×）· 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'KDJ(9,3,3) · 突破过滤', id: 'kdj', indicator: 'kdj' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M7',
-    label: 'M7 · M4 突破止损 C6',
+    label: 'M7 · M4 基础 + C6 强档突破反向止损（量比≥6×）· 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'KDJ(9,3,3) · 突破过滤', id: 'kdj', indicator: 'kdj' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M8',
-    label: 'M8 · M4 趋势市反手',
+    label: 'M8 · M4 基础 + 趋势市反向止损（四档趋势口径，下一根 15m 按 EMA50/80 重判方向与开仓时机）· 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'ADX(14) + DI · 趋势强度与方向', id: 'adx', indicator: 'adx' },
       { label: 'RSI(14) · 两段式确认', id: 'rsi', indicator: 'rsi' },
       { label: '成交量 / 量比', id: 'volume', indicator: 'volume' },
@@ -296,10 +296,10 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M9',
-    label: 'M9 · EMA 交叉反手趋势加速 2x',
+    label: 'M9 · M5 基础 + 标准 6 趋势确认（VWAP 1.0%）· 止盈续单重判方向',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
@@ -307,20 +307,20 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M10',
-    label: 'M10 · M5 趋势市软马丁切换',
+    label: 'M10 · M5 基础 + BOLL 带宽分位≥60% 切 1.5x 软马丁 / 否则 2x',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
       { label: 'K 线主图（仅已收盘）', id: 'kline' },
     ],
   },
   {
     id: 'M11',
-    label: 'M11 · M9 趋势市软马丁切换',
+    label: 'M11 · M9 基础 + BOLL 带宽分位≥60% 切 1.5x 软马丁 / 否则 2x',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 1.0%）', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
@@ -329,10 +329,10 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M12',
-    label: 'M12 · M9 趋势确认软马丁',
+    label: 'M12 · M9 基础 + 标准 6 放宽确认（VWAP 0.7%）+ BOLL 分位≥50% 切 1.9x / 2x',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与交叉反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: '成交量 / OBV / 24h VWAP（标准 6 放宽至 0.7%）', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
       { label: 'BOLL(20,2) · 带宽分位（仅选本轮倍率）', id: 'boll', indicator: 'boll' },
@@ -341,10 +341,10 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M13',
-    label: 'M13 · 趋势确认精选马丁 2x',
+    label: 'M13 · 趋势确认精选：标准 6 确认 VWAP 3.5% + 交叉反手需持仓≥8 根且带宽≥30% + BOLL≥60% 切 1.9x/2x · 7 层 · 止盈 1% / 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
       { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
@@ -353,10 +353,10 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M14',
-    label: 'M14 · 高收益均衡趋势马丁 2x',
+    label: 'M14 · 高收益均衡：标准 6 确认 VWAP 3.0% + 0.8% 间距 + 交叉反手需持仓≥8 根且带宽≥30% + BOLL≥70% 切 1.9x/2x · 7 层 · 止盈 1% / 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
       { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },
@@ -365,10 +365,10 @@ export const VIEW_TABS: ViewTab[] = [
   },
   {
     id: 'M15',
-    label: 'M15 · 超高胜率趋势确认马丁 2x',
+    label: 'M15 · 超高胜率：标准 6 确认 VWAP 3.5% + 交叉反手需持仓≥32 根且带宽≥40% + BOLL≥60% 切 1.9x/2x · 7 层 · 止盈 0.6% / 硬止损',
     icon: ShieldAlert,
     tech: [
-      { label: 'EMA(50,1280) · 15m EMA50 × 4H EMA80 方向与反手', id: 'ema', indicator: 'ema' },
+      { label: '15m EMA50 实线 + 4H EMA80 虚线', id: 'ema', indicator: 'ema' },
       { label: 'BOLL(20,2) · 带宽分位（倍率切换与反手过滤）', id: 'boll', indicator: 'boll' },
       { label: '成交量 / 24h VWAP / OBV · 标准 6 确认', id: 'volume', indicator: 'volume' },
       { label: 'ATR(14) · 波动扩张', id: 'atr', indicator: 'atr' },

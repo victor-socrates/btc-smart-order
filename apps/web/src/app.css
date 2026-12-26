@@ -1051,40 +1051,30 @@ button {
   flex: none;
 }
 
-/* 三级导航：M4 系列子策略（归拢 M4 / M5 / M6 / M7 / M8 / M9） */
+/* 三级导航：M3 / M4 系列子策略（名称较长，允许方案按钮换行排列） */
 .martingale-m4-subtabs {
-  align-items: center;
+  align-items: flex-start;
+  gap: 8px;
   padding: 8px 14px;
   background: color-mix(in srgb, var(--panel) 42%, var(--bg));
+  overflow-x: visible;
 }
 
 .martingale-m4-subtabs .segmented-control {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
   background: color-mix(in srgb, var(--bg) 55%, var(--panel));
 }
 
-.martingale-doc-btn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 400;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.martingale-doc-btn:hover,
-.martingale-doc-btn:focus-visible {
-  border-color: color-mix(in srgb, var(--muted) 45%, var(--border));
-  background: color-mix(in srgb, var(--tab-active) 55%, transparent);
-  color: var(--text);
+.martingale-m4-subtabs .segmented-control .view-tab {
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 5px 12px;
+  white-space: normal;
+  line-height: 1.35;
+  text-align: left;
 }
 
 .segmented-control {
@@ -1669,11 +1659,7 @@ button {
   opacity: 0.8;
 }
 
-/* 合约马丁格尔：亏损相关统计集中归拢的独立分组 */
-.loss-stats-panel {
-  border-left: 2px solid color-mix(in srgb, var(--down) 55%, var(--border));
-}
-
+/* 合约马丁格尔：风险指标标题里的亏损汇总（亏损轮数 · 合计） */
 .loss-stats-summary {
   color: var(--down);
   font-family: var(--font-num);
@@ -1681,9 +1667,81 @@ button {
   font-weight: 600;
 }
 
-.loss-stats-panel .chart-hint {
-  margin-top: 8px;
-  line-height: 1.6;
+/* M4 系列亏损统计横向对比表：嵌在候选方案对比面板内，复用候选方案对比表样式 */
+.martingale-loss-compare {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.martingale-loss-compare-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.martingale-loss-compare-title .muted {
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+/* 亏损统计对比表列数多：压缩列宽并允许补充说明在列内换行，保证桌面端一屏显示、不横向滚动 */
+.martingale-compare-table.martingale-loss-compare-table {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.martingale-compare-table.martingale-loss-compare-table th {
+  padding: 5px 4px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.martingale-compare-table.martingale-loss-compare-table td {
+  padding: 5px 4px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-compare-name {
+  font-size: 11px;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-cell-main {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-cell-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 9.5px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-type-tokens {
+  gap: 0 4px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-type-token {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.martingale-compare-table.martingale-loss-compare-table .martingale-score {
+  font-size: 10px;
+  padding: 2px 4px;
 }
 
 /* 亏损统计卡片可点击：打开对应成交明细弹窗 */
@@ -2007,6 +2065,26 @@ button {
   line-height: 1.45;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+/* 状态面板内追加的分区（如合约马丁的当前持仓风险）：与状态网格同处一块面板，用虚线分隔 */
+.status-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.status-extra-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.status-extra .stat-card {
+  background: var(--panel);
 }
 
 .trade-row.floating-row td {
@@ -3134,19 +3212,6 @@ button {
   display: none;
 }
 
-.indicator-bar-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-size: 11px;
-  letter-spacing: 1px;
-  color: var(--muted);
-  padding-right: 8px;
-  margin-right: 2px;
-  border-right: 1px solid var(--border);
-}
-
 .indicator-group {
   display: flex;
   align-items: center;
@@ -3452,7 +3517,29 @@ button {
 }
 
 .ema-period-grid .indicator-more-item {
+  gap: 5px;
   padding: 6px 4px 6px 8px;
+}
+
+/* EMA 菜单里的线条颜色示意：实线对应主图 EMA，虚线对应跨周期 EMA */
+.ema-line-swatch {
+  flex: none;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  opacity: 0.78;
+}
+
+.indicator-more-row.active .ema-line-swatch {
+  opacity: 1;
+}
+
+.ema-line-swatch.htf {
+  height: 0;
+  border-top: 2px dashed var(--text);
+  border-radius: 0;
+  background: transparent;
+  opacity: 0.85;
 }
 
 /* 跨周期 EMA：大周期选择 + 周期输入（EMA 浮窗与指标设置共用） */
@@ -5453,6 +5540,36 @@ button {
   color: #94a3b8;
   font-size: 12px;
   cursor: pointer;
+}
+
+.scan-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.scan-rule-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.scan-rule-select select {
+  background: #111a30;
+  border: 1px solid #2b3a5a;
+  border-radius: 6px;
+  color: #cbd5e1;
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.scan-rule-select select:focus-visible {
+  outline: 1px solid #38bdf8;
+  outline-offset: 1px;
 }
 
 .scan-table-wrap {

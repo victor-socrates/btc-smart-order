@@ -481,6 +481,19 @@ export const BASE_DOCS = {
     read: '成交量柱在均线上方=放量，下方=缩量。',
     generalPitfalls: ['盘面图表显示用，不参与任何策略的开仓与平仓判断。'],
   },
+  obv: {
+    name: 'OBV · 能量潮',
+    regime: 'both',
+    regimeNote:
+      '震荡市与趋势市都适用：用 OBV 是否创 20 根新高 / 新低确认量能方向是否与价格同向。',
+    what: '把成交量按收盘涨跌方向带符号累加：收盘涨加成交量、跌减成交量、持平不变。',
+    formula:
+      'OBV_t = OBV_{t−1} ± 成交量_t（涨加、跌减、平不变，首根为 0）；项目判断 OBV 创 20 根新高 / 新低：当根 OBV 高于前 20 根（不含当根）最大值 / 低于最小值。',
+    read: 'OBV 创 20 根新高且价格走强 = 量价同向的多头量能确认；价格新高但 OBV 未新高 = 量价背离；空头镜像。',
+    generalPitfalls: [
+      'OBV 是累计值，起点不同水平不同，只看是否创 20 根新高 / 新低；它不判断趋势强度，也不能区分主动买卖。',
+    ],
+  },
 } satisfies Record<string, BaseDoc>;
 
 export type DocId = keyof typeof BASE_DOCS;

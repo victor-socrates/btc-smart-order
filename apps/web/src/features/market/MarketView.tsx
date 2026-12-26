@@ -13,10 +13,6 @@ import { MartingaleView } from '@/features/custom/MartingaleView';
 import { RegimeMartingaleView } from '@/features/custom/RegimeMartingaleView';
 import { TrendResonanceView } from '@/features/custom/TrendResonanceView';
 import type { TrendResonanceSchemeId } from '@/types/custom';
-import {
-  StrategyDescriptionDialog,
-  type StrategyDescriptionSection,
-} from '@/features/custom/StrategyDescriptionDialog';
 import type { MartingaleSchemeId } from '@/types/custom';
 import { SentimentView } from '@/features/sentiment/SentimentView';
 import { IndicatorGuideDialog } from '@/features/strategy-guide/IndicatorGuideDialog';
@@ -65,11 +61,6 @@ export function MarketView() {
     useState<SentimentStrategyTab>('S1');
   const [guideOpen, setGuideOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  /** 合约马丁格尔页面较长策略说明，收进子策略栏右侧「策略说明」对话框 */
-  const [martingaleHelp, setMartingaleHelp] = useState<
-    StrategyDescriptionSection[] | null
-  >(null);
-  const [martingaleHelpOpen, setMartingaleHelpOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -80,12 +71,6 @@ export function MarketView() {
   const showLoadingCover = market.loading && market.candles.length === 0;
   /** 当前视图所属的一级分类：一级选中态与二级行的显隐都由它决定 */
   const activeGroup = groupOfView(view);
-
-  useEffect(() => {
-    if (activeGroup.id !== 'martingale' || summaryOpen) {
-      setMartingaleHelpOpen(false);
-    }
-  }, [activeGroup.id, summaryOpen]);
 
   // 盘面与情绪页用用户自己的选择；策略页用该策略实际计算的指标组合
   const displayConfig =
@@ -280,17 +265,6 @@ export function MarketView() {
                 >
                   {familyTabButtons}
                 </div>
-                {martingaleHelp ? (
-                  <button
-                    type="button"
-                    className="martingale-doc-btn"
-                    aria-haspopup="dialog"
-                    onClick={() => setMartingaleHelpOpen(true)}
-                  >
-                    <BookOpen className="ui-icon" size={13} />
-                    策略说明
-                  </button>
-                ) : null}
               </nav>
             ) : null}
           </>
@@ -474,7 +448,6 @@ export function MarketView() {
               colorMode={colorMode}
               schemeId={view as MartingaleSchemeId}
               onSchemeChange={setView}
-              onDescriptionChange={setMartingaleHelp}
             />
           </ErrorBoundary>
         ) : (
@@ -501,13 +474,6 @@ export function MarketView() {
         />
       ) : null}
 
-      {martingaleHelpOpen && martingaleHelp && activeGroup.id === 'martingale' ? (
-        <StrategyDescriptionDialog
-          title="八、合约马丁格尔"
-          sections={martingaleHelp}
-          onClose={() => setMartingaleHelpOpen(false)}
-        />
-      ) : null}
     </div>
   );
 }

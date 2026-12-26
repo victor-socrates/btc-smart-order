@@ -29,6 +29,7 @@ export interface IndicatorConfig {
   atr: { enabled: boolean; period: number };
   td: { enabled: boolean };
   mavol: { enabled: boolean; periods: number[] };
+  obv: { enabled: boolean };
 }
 
 /** EMA 常用周期候选：设置面板里全部罗列、点击多选，也可以在输入框里自定义其他周期 */
@@ -51,7 +52,7 @@ export function getEmaHtf(ema: IndicatorConfig['ema']): EmaHigherTimeframe {
 /**
  * 默认组合（首次访问，没有本地记录时）：
  * 主图 EMA(5,10,30,60,120)；副图 RSI(6,12,24) + MACD(12,26,9) + KDJ(9,3,3) + 成交量(MA5,MA10)。
- * MA / BOLL / DC / KC / ENE / SAR / 一目均衡表 / 鳄鱼线 / CCI / ADX / TD / MAVOL 默认关闭，可在底部指标栏或「指标设置」里打开。
+ * MA / BOLL / DC / KC / ENE / SAR / 一目均衡表 / 鳄鱼线 / CCI / ADX / TD / MAVOL / OBV 默认关闭，可在底部指标栏或「指标设置」里打开。
  */
 export const DEFAULT_INDICATORS: IndicatorConfig = {
   ma: { enabled: false, periods: [5, 10, 30] },
@@ -73,6 +74,7 @@ export const DEFAULT_INDICATORS: IndicatorConfig = {
   atr: { enabled: false, period: 14 },
   td: { enabled: false },
   mavol: { enabled: false, periods: [5, 10] },
+  obv: { enabled: false },
 };
 
 /**
@@ -112,6 +114,7 @@ export function normalizeIndicators(input: unknown): IndicatorConfig {
     atr: merge('atr'),
     td: merge('td'),
     mavol: merge('mavol'),
+    obv: merge('obv'),
   };
 }
 

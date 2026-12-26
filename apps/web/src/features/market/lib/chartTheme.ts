@@ -1,3 +1,4 @@
+import { EMA_PERIOD_PRESETS } from './indicators';
 import {
   CandleType,
   LineType,
@@ -58,23 +59,37 @@ export interface Palette {
   atr: string[];
   vol: string[];
   td: string[];
+  obv: string[];
+}
+
+/** 主图 EMA 周期线颜色（按已选周期排序后的第 N 条线取对应颜色；IndicatorBar 菜单色条复用） */
+export const EMA_LINE_COLORS = [
+  '#30d2b3',
+  '#ffb400',
+  '#28afe3',
+  '#b2df8a',
+  '#ed4a54',
+  '#e848b9',
+  '#b07cf5',
+  '#ff9f43',
+  '#7dd3fc',
+  '#f472b6',
+  '#a3e635',
+  '#facc15',
+];
+
+/**
+ * EMA 周期 → 固定线条颜色：每个常用周期（EMA5 / EMA10 / … / EMA1280）始终使用同一颜色，
+ * 不随同时勾选的其他周期改变；自定义周期按其在已选列表中的序号回退取色。
+ */
+export function emaLineColorFor(period: number, fallbackIndex = 0): string {
+  const presetIndex = EMA_PERIOD_PRESETS.indexOf(period);
+  const colorIndex = presetIndex >= 0 ? presetIndex : fallbackIndex;
+  return EMA_LINE_COLORS[colorIndex % EMA_LINE_COLORS.length];
 }
 
 const INDICATOR_COLORS = {
-  ema: [
-    '#30d2b3',
-    '#ffb400',
-    '#28afe3',
-    '#b2df8a',
-    '#ed4a54',
-    '#e848b9',
-    '#b07cf5',
-    '#ff9f43',
-    '#7dd3fc',
-    '#f472b6',
-    '#a3e635',
-    '#facc15',
-  ],
+  ema: EMA_LINE_COLORS,
   rsi: ['#30d2b3', '#ffb400', '#e848b9'],
   kdj: ['#30d2b3', '#ffb400', '#e848b9'],
   macd: ['#30d2b3', '#ffb400'],
@@ -140,6 +155,7 @@ export function createPalette(theme: Theme, colorMode: ColorMode): Palette {
     vol: light ? ['#2abb93', '#ffb400'] : ['#dddddd', '#ded645'],
     // TD：买入结构 / 卖出结构 / 买入计数 / 卖出计数
     td: [up, down, '#ffb400', '#b07cf5'],
+    obv: ['#28afe3'],
   };
 }
 

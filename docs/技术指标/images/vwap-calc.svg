@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-label="VWAP 手算例子：3 根 K 线的加权均价与偏离">
+<rect x="1" y="1" width="958" height="478" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<text x="32" y="42" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start">VWAP 手算例子：3 根 K 线的加权均价与偏离</text>
+<text x="32" y="68" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="13" font-weight="400" fill="#64748B" text-anchor="start">典型价 (高+低+收)÷3 按成交量加权 → 得到 VWAP，再看收盘价偏离它多少</text>
+<line x1="32.0" y1="84.0" x2="928.0" y2="84.0" stroke="#E8EDF3" stroke-width="1"/>
+<rect x="48.0" y="112.0" width="560.0" height="232.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="49.0" y="113.0" width="558.0" height="40.0" rx="9" fill="#F1F5F9"/>
+<text x="70" y="138" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">K 线</text>
+<text x="198" y="138" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">典型价 (H+L+C)÷3</text>
+<text x="368" y="138" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">成交量</text>
+<text x="488" y="138" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="start">典型价 × 成交量</text>
+<text x="70" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#334155" text-anchor="start">第 1 根</text>
+<text x="198" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">100.0</text>
+<text x="368" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">120</text>
+<text x="488" y="178" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">12,000</text>
+<line x1="64.0" y1="194.0" x2="592.0" y2="194.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="220" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#334155" text-anchor="start">第 2 根</text>
+<text x="198" y="220" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">102.0</text>
+<text x="368" y="220" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">200</text>
+<text x="488" y="220" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">20,400</text>
+<line x1="64.0" y1="236.0" x2="592.0" y2="236.0" stroke="#E8EDF3" stroke-width="1"/>
+<text x="70" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#334155" text-anchor="start">第 3 根</text>
+<text x="198" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">104.0</text>
+<text x="368" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">80</text>
+<text x="488" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#0F172A" text-anchor="start">8,320</text>
+<line x1="64.0" y1="278.0" x2="592.0" y2="278.0" stroke="#E8EDF3" stroke-width="1"/>
+<rect x="56.0" y="298.0" width="544.0" height="38.0" rx="8" fill="#EFF6FF"/>
+<text x="70" y="322" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#1E40AF" text-anchor="start">合计</text>
+<text x="198" y="322" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#64748B" text-anchor="start">—</text>
+<text x="368" y="322" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#1E40AF" text-anchor="start">400</text>
+<text x="488" y="322" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#1E40AF" text-anchor="start">40,720</text>
+<rect x="640.0" y="112.0" width="272.0" height="232.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="658" y="142" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">① 典型价</text>
+<text x="718" y="142" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="start">(最高 + 最低 + 收盘) ÷ 3</text>
+<text x="658" y="174" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">② VWAP</text>
+<text x="718" y="174" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="start">Σ(典型价 × 成交量) ÷ Σ成交量</text>
+<text x="658" y="206" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#1E40AF" text-anchor="start">= 40,720 ÷ 400 = 101.80</text>
+<text x="658" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">③ 偏离</text>
+<text x="718" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#0F172A" text-anchor="start">(收盘 ÷ VWAP − 1) × 100%</text>
+<text x="658" y="270" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#1E40AF" text-anchor="start">= (104.00 ÷ 101.80 − 1) × 100%</text>
+<text x="658" y="302" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="400" fill="#1E40AF" text-anchor="start">= +2.16%</text>
+<rect x="245.0" y="362.0" width="470.0" height="28.0" rx="14" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/><text x="480" y="380.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12.5" font-weight="600" fill="#166534" text-anchor="middle">偏离 +2.16% ≥ +1.5% → 标准 6 的多头 VWAP 项通过</text>
+<rect x="32.0" y="400.0" width="896.0" height="64.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="50" y="425" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#64748B" text-anchor="start">成交量越大的 K 线，它的典型价对 VWAP 的拉动越大；收盘 104.00 明显高于加权均价 101.80。</text>
+<text x="50" y="447" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',system-ui,-apple-system,sans-serif" font-size="12" font-weight="400" fill="#64748B" text-anchor="start">做空镜像：偏离 ≤ −1.5%；M9 / M11 放宽到 ±1.0%，M12 放宽到 ±0.7%，M13–M15 收紧到 ±3.0% / ±3.5%。</text>
+</svg>

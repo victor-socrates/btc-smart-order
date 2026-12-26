@@ -32,7 +32,9 @@ export type IndicatorDocKey =
   | 'cci'
   | 'td'
   | 'vpvr'
-  | 'mavol';
+  | 'mavol'
+  | 'vwap'
+  | 'obv';
 
 interface DocDefinition {
   key: IndicatorDocKey;
@@ -164,6 +166,20 @@ const DOC_DEFINITIONS: DocDefinition[] = [
     title: 'MAVOL · 成交量均线',
     group: '量能类',
     techIds: ['mavol'],
+  },
+  {
+    key: 'vwap',
+    file: 'VWAP-量能-典型价与成交量-滚动均价与价格偏离-滞后-高.md',
+    title: 'VWAP · 成交量加权平均价',
+    group: '量能类',
+    techIds: [],
+  },
+  {
+    key: 'obv',
+    file: 'OBV-量能-成交量与收盘价-累积量能与量价方向-实时.md',
+    title: 'OBV · 能量潮',
+    group: '量能类',
+    techIds: ['obv'],
   },
 ];
 

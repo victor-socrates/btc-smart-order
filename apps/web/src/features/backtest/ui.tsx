@@ -1,5 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Activity, Info, LoaderCircle, Repeat, ShieldCheck } from 'lucide-react';
 import { Tooltip, type TooltipProps } from '@/components/Tooltip';
 import {
@@ -293,12 +299,15 @@ export function StatusPanel({
   refreshing,
   modeLabel,
   reverseReasonLabel,
+  children,
 }: {
   status: SimStatus | null;
   refreshing?: boolean;
   modeLabel?: string;
   /** 反手平仓的明确文案（如「突破止损 C2」），不传则回退为「反手」 */
   reverseReasonLabel?: string;
+  /** 追加入同一面板内的分区（如合约马丁的当前持仓风险），避免拆成两块独立面板 */
+  children?: ReactNode;
 }) {
   if (!status) {
     return null;
@@ -407,6 +416,7 @@ export function StatusPanel({
           </span>
         </div>
       </div>
+      {children ? <div className="status-extra">{children}</div> : null}
     </section>
   );
 }
@@ -847,7 +857,7 @@ export function StatsCards({
   to: number | null;
   /** 合约马丁格尔等没有反手口径的页面：只保留资金费卡，不显示反手次数 */
   hideReversals?: boolean;
-  /** 合约马丁格尔页把盈亏比 / 最大回撤 / 硬止损 / 最大连亏等亏损相关卡集中到独立「亏损统计」分组，主统计卡不再重复展示 */
+  /** 合约马丁格尔页把盈亏比 / 最大回撤 / 硬止损 / 最大连亏等亏损相关卡并入「风险指标」面板，主统计卡不再重复展示 */
   omitLossCards?: boolean;
   countLabel?: string;
   /** 设置了硬止损时传入触发次数与止损比例，用于在统计卡中展示硬止损次数 */
